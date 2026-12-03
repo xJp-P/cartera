@@ -46,7 +46,7 @@
 // paridad contra `buildSchedule` es la que lo fija.
 
 import {
-  computeLiquidacion, diasEntre, esDiario, interesPeriodoParcial, tasaDelPeriodo, MODALIDAD_DIARIA,
+  computeLiquidacion, diasEntre, esDiario, interesPeriodoParcial, tasaDelPeriodo, MODALIDAD_DIARIA, diasDelPeriodo,
 } from './dominio.js';
 import {
   pmt, filasPreview, aplicarTransitoriaPreview, fechaPagoFrecuencia, primerPagoRegular, inicioPeriodoRegular,
@@ -116,6 +116,8 @@ export function trasladoDe(loan, pays, fecha, opc){
     var sinCuotas = !prox && loan.modalidad !== 'Intereses';
     var dias = (liq.enGracia || sinCuotas) ? 0 : Math.max(0, diasEntre(desde, fecha));
     corrido = { aplica: !liq.enGracia && !sinCuotas, sinCuotas: sinCuotas, desde: desde, dias: dias,
+      // El numero de la ultima cuota ya facturada: desde ahi sigue el calendario de "si siguen como van".
+      n: facturadas.length ? (+facturadas[facturadas.length - 1].cuotaN || 0) : 0,
       diasPeriodo: prox ? Math.max(0, diasEntre(desde, prox.fechaPago)) : 0,
       proximo: prox ? prox.fechaPago : null, faltan: prox ? Math.max(0, diasEntre(fecha, prox.fechaPago)) : 0,
       interesCuota: prox ? Math.round(prox.interesPeriodo) : 0,
@@ -163,6 +165,28 @@ export function trasladoDe(loan, pays, fecha, opc){
   };
 }
 
+// El interes que cobraria un prestamo de solo intereses si sigue como va, desde su ultima cuota
+// facturada (la `n`, del `desde`) hasta `horizonte`: UNA cuota normal por cada fecha de su propio
+// calendario que cae hasta el horizonte, y los dias que sobran despues de la ultima, prorrateados con
+// la formula del motor. Asi se mide igual que el prestamo nuevo, que cobra cuotas: contar los dias
+// / 30 sobre todo el tramo cobraba un año como 365/30 meses (12,17 cuotas en vez de 12) y la
+// comparativa inventaba una diferencia (en un caso real, el 40% de la que anunciaba).
+// La guarda `f > ultima` es defensa: con un calendario corrido (un cambio de dia de pago) una
+// fecha de la cuota n+1 podria no pasar del `desde`, y se contaria un periodo que ya se cobro.
+function interesIntereses(l, cap, n, desde, horizonte){
+  if (!horizonte || !(cap > 0)) return 0;
+  var freq = l.frecuencia || 'Mensual', tasa = +l.tasaMensual || 0;
+  var base = l.fechaBaseCronograma || l.fechaInicio, dia = +l.diaPago || +String(l.fechaInicio).slice(8, 10);
+  var porCuota = interesPeriodoParcial(cap, tasa, freq, diasDelPeriodo(freq));
+  var total = 0, ultima = desde;
+  for (var k = n + 1, guarda = 0; guarda < 2000; k++, guarda++) {
+    var f = fechaPagoFrecuencia(base, k, dia, freq);
+    if (!f || f > horizonte) break;
+    if (f > ultima) { total += porCuota; ultima = f; }
+  }
+  return total + interesPeriodoParcial(cap, tasa, freq, Math.max(0, diasEntre(ultima, horizonte)));
+}
+
 // ── SI SIGUEN COMO VAN ───────────────────────────────────────────────────────
 // Para comparar: lo que falta por cobrar de cada prestamo y su cuota normal por mes. Un credito
 // de Intereses o abierto no tiene fin: se proyecta hasta `horizonte` (la ultima cuota del nuevo),
@@ -177,9 +201,10 @@ export function situacionActual(traslados, fecha, horizonte){
       // Intereses: lo vencido + el capital + el interes desde la ultima cuota facturada hasta el
       // horizonte. Abierto: el capital + el devengo a la fecha + el interes de la fecha al horizonte.
       var desdeH = esDiario(l) ? fecha : (t.corrido.desde || fecha);
-      var diasH = horizonte ? Math.max(0, diasEntre(desdeH, horizonte)) : 0;
       falta = t.capital + t.aCapital + (esDiario(l) ? t.intVencido : t.vencido) - (esDiario(l) ? t.abonado : 0) +
-        interesPeriodoParcial(t.capital + t.aCapital, +l.tasaMensual || 0, esDiario(l) ? 'Mensual' : freq, diasH);
+        (esDiario(l)
+          ? interesPeriodoParcial(t.capital + t.aCapital, +l.tasaMensual || 0, 'Mensual', horizonte ? Math.max(0, diasEntre(desdeH, horizonte)) : 0)
+          : interesIntereses(l, t.capital + t.aCapital, t.corrido.n || 0, desdeH, horizonte));
       porMes += Math.round((t.capital + t.aCapital) * (+l.tasaMensual || 0) / 100);
       if (horizonte && (!ultima || horizonte > ultima)) ultima = horizonte;
     } else {
@@ -291,6 +316,18 @@ export function planUnificacion(loans, pays, hoy, opc){
   // es interes, y con lo abonado aplicado primero a los intereses causados: `capitalRef`).
   var capitalReal = traslados.reduce(function(s, t){ return s + t.capitalRef; }, 0);
   var cuotaNormal = filas.length > 1 ? filas[1].cuota : (filas[0] ? filas[0].cuota : 0);
+  // POR QUE los intereses por cobrar cambian al unificar (post-4.1.7, pedido del PO: la comparativa
+  // decia "Ganarias $X menos" sin decir que era). Lo que se deja de cobrar por decision: el interes ya
+  // corrido que no se marca, lo que se condona y la ganancia pactada de un pago unico que no se
+  // traslada. El `resto` es lo que cambia por las condiciones del nuevo (tasa, plazo, capitalizar).
+  var difInt = diario ? null : cobro - actual.total;
+  var porque = diario ? null : {
+    corrido: corridoTotal - corridoCobrado,
+    diasCorridos: traslados.filter(function(t){ return !t.conCorrido && t.corrido.monto > 0; }).map(function(t){ return t.corrido.dias; }),
+    condonado: destino === 'condonar' ? interes : 0,
+    gananciaPU: traslados.reduce(function(s, t){ return s + (t.conPU ? 0 : (t.gananciaPU || 0)); }, 0)
+  };
+  if (porque) porque.resto = difInt + porque.corrido + porque.condonado + porque.gananciaPU;
   var vencidas = filas.filter(function(f){ return f.fecha && f.fecha < hoy; }).length;
   return {
     hoy: hoy, fecha: fecha, retroactiva: fecha < hoy, limites: lim, errorFecha: errorFecha,
@@ -307,6 +344,7 @@ export function planUnificacion(loans, pays, hoy, opc){
     actual: actual,
     gananciaHoy: actual.total - capitalReal,
     gananciaNuevo: diario ? null : cobro - capitalReal,
-    diferencia: diario ? null : (cobro - capitalReal) - (actual.total - capitalReal)
+    diferencia: diario ? null : (cobro - capitalReal) - (actual.total - capitalReal),
+    porque: porque
   };
 }

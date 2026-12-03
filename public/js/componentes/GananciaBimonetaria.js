@@ -3,8 +3,8 @@
 // REGLA DEL PO (cuentas bimonetarias, 2026-09-13):
 //   - "Recibido en USD": los dolares que entraron como ganancia. El cliente paga lo pactado: si
 //     pago USD 50 de interes, la ganancia en dolares ES USD 50, y la TRM no la toca.
-//   - "Consolidado en COP": esa misma ganancia llevada a pesos, que SI castiga la perdida por TRM
-//     (con piso en cero por cuota, ver `gananciaDe`).
+//   - "Consolidado en COP": esa misma ganancia llevada a pesos, con el efecto de la TRM: la perdida
+//     (con piso en cero por cuota, ver `gananciaDe`) y, desde post-4.1.7, lo que la TRM dejo a favor.
 //
 // Son dos cifras distintas y por eso van LADO A LADO y rotuladas. La version anterior ponia los
 // dolares como sub-linea azul debajo de los pesos, y esa posicion se lee como "la conversion de
@@ -20,11 +20,13 @@ import { usdPiezas } from './CifraUSD.js';
 //   - Prestamo (0%): la cifra en pesos es el EFECTO TRM de caja, con su signo.
 //   - piso aplicado: alguna cuota perdio por cambio mas que su interes, y eso NO se resto.
 //   - perdida por TRM dentro del interes: la cifra en pesos ya viene neta.
+//   - TRM a favor (post-4.1.7): la cifra en pesos la incluye, y la nota dice cuanto.
 export function notaCOPGanancia(gp, esPrestamo, efectoCOP){
-  if (esPrestamo) return efectoCOP < 0 ? 'Sin interés · TRM bajo al cobrar'
+  if (esPrestamo) return efectoCOP < 0 ? 'Sin interés · TRM bajó al cobrar'
                        : efectoCOP > 0 ? 'Sin interés · TRM subió al cobrar' : 'Sin interés · sin variación TRM';
   if (gp && gp.pisoAplicado) return 'La pérdida por TRM solo descuenta hasta los intereses de cada cuota';
   if (gp && gp.cop < gp.interes) return 'Neta de la pérdida por TRM';
+  if (gp && gp.cop > gp.interes) return 'Incluye + ' + fmt(gp.cop - gp.interes) + (gp.perdida < 0 ? ' neto' : '') + ' a favor por la TRM';
   return null;
 }
 

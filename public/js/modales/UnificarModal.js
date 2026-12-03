@@ -166,6 +166,23 @@ export function UnificarModal(props){
   }
   var dif = plan && plan.diferencia;
   var alarga = plan && N.ultima && plan.actual.ultima && N.ultima > plan.actual.ultima;
+  // La diferencia en intereses y su porque (post-4.1.7, pedido del PO: «Ganarías $X menos» no decia
+  // que era la cifra). Cada razon con su monto; lo que no se explica por una decision es el `resto`,
+  // que sale de las condiciones del prestamo nuevo.
+  var hastaTxt = N && N.ultima ? ' hasta el ' + fCorta(N.ultima) : '';
+  var Q = plan && plan.porque, razones = [];
+  if (Q && dif) {
+    if (Q.corrido > 0) {
+      var dc = Q.diasCorridos;
+      razones.push(M(Q.corrido) + ' son los días de interés que ya corrieron desde la última cuota' + (dc.length > 1 ? ' de cada préstamo' : '') +
+        ' (' + (dc.length > 1 ? dc.slice(0, -1).join(', ') + ' y ' + dc[dc.length - 1] : dc[0]) + ' días). No se cobran salvo que marques «Cobrar el interés que ya corrió».');
+    }
+    if (Q.condonado > 0) razones.push(M(Q.condonado) + ' son los intereses que se condonan.');
+    if (Q.gananciaPU > 0) razones.push(M(Q.gananciaPU) + ' es la ganancia pactada del pago único que no se traslada.');
+    if (Math.abs(Q.resto) >= 1 && (razones.length || (Q.resto > 0 && alarga)))
+      razones.push(M(Math.abs(Q.resto)) + (Q.resto > 0 ? ' más' : ' menos') + ' por las condiciones del préstamo nuevo (tasa, plazo o intereses sumados al capital)' +
+        (Q.resto > 0 && alarga ? ': el capital queda prestado más tiempo.' : '.'));
+  }
 
   return h(Modal, { onClose: props.onClose, wide: true, tall: true },
     h('div', null, h('div', { className: 'v4m-tit' }, 'Unificar préstamos'),
@@ -257,11 +274,12 @@ export function UnificarModal(props){
             h('td', null, h('b', null, M(N.porMes)), N.primeraCuota !== N.cuota && h('small', null, 'la primera: ' + M(N.primeraCuota)))),
           h('tr', null, h('td', null, 'Último pago'), h('td', null, fCorta(plan.actual.ultima)), h('td', null, fCorta(N.ultima))),
           h('tr', null, h('td', null, 'Total por cobrar'), h('td', null, M(plan.actual.total)), h('td', null, M(N.totalCobro))),
-          h('tr', { className: 'gan' }, h('td', null, 'Ganancia por cobrar'), h('td', null, M(plan.gananciaHoy)), h('td', null, h('b', null, M(plan.gananciaNuevo)))))),
+          h('tr', { className: 'gan' }, h('td', null, 'Intereses por cobrar', N.ultima && h('small', null, 'hasta el ' + fCorta(N.ultima))),
+            h('td', null, M(plan.gananciaHoy)), h('td', null, h('b', null, M(plan.gananciaNuevo)))))),
       h('div', { className: 'un-dif ' + (dif > 0 ? 'mas' : dif < 0 ? 'menos' : '') },
-        dif === 0 ? 'Ganarías lo mismo que si siguen como van.'
-          : h('span', null, 'Ganarías ', h('b', null, M(Math.abs(dif)) + (dif > 0 ? ' más' : ' menos')), ' que si siguen como van',
-            dif > 0 && alarga ? ': el capital queda prestado más tiempo (hasta el ' + fCorta(N.ultima) + ').' : '.')),
+        h('div', null, dif === 0 ? 'Unificado cobras los mismos intereses' + hastaTxt + ' que si siguen como van.'
+          : ['Unificado cobras ', h('b', { key: 'b' }, M(Math.abs(dif)) + (dif > 0 ? ' más' : ' menos')), ' de intereses' + hastaTxt + ' que si siguen como van.']),
+        razones.length > 0 && h('ul', { className: 'un-dif-l' }, razones.map(function(r, i){ return h('li', { key: i }, r); }))),
       plan.actual.proyectado && h('div', { className: 'un-hint' }, 'Los préstamos sin plazo fijo se proyectan hasta el último pago del nuevo.'),
       h('button', { className: 'un-ver', onClick: function(){ setVerCrono(!verCrono); } },
         verCrono ? 'Ocultar el cronograma del préstamo nuevo' : 'Ver el cronograma del préstamo nuevo', h(Ico, { name: verCrono ? 'chevdown' : 'chevright', size: 13, sw: 2.3 })),

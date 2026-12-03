@@ -95,7 +95,9 @@ function main() {
                       // Ganancia real (regla del PO, 2026-09-13): tablero y Rendimiento.
                       'gananciaDe', 'gananciaDePrestamo',
                       // Dolares por pago (post-4.1.4): flujo de caja y "Total recibido" en dolares.
-                      'dolaresPorPago', 'dolaresRecibidos'];
+                      'dolaresPorPago', 'dolaresRecibidos',
+                      // La nota bajo la ganancia en pesos (post-4.1.7: dice lo que la TRM dejo a favor).
+                      'notaCOPGanancia'];
   const faltantes = [];
   NECESARIOS.forEach(function (n) {
     if (typeof simbolos[n] === 'function') H[n] = simbolos[n];
@@ -1270,9 +1272,9 @@ function main() {
 
   // ══════════════════════════════════════════════════════════════════════════
   // 9. gananciaDe — la GANANCIA REAL (regla del PO, 2026-09-13)
-  // Una fila gana  max(0, interes cobrado + perdida cambiaria). La perdida se descuenta del
-  // interes de ESA fila; si se lo come, la fila aporta cero y no resta al mes. Una subida de
-  // TRM no suma (la formula del PO nombra solo el efecto negativo). En COP no hay efecto.
+  // Una fila gana  max(0, interes cobrado + efecto cambiario). La perdida se descuenta del
+  // interes de ESA fila; si se lo come, la fila aporta cero y no resta al mes. Desde post-4.1.7
+  // (decision del PO) una subida de TRM SI suma. En COP no hay efecto.
   // ══════════════════════════════════════════════════════════════════════════
   R.seccion('9. gananciaDe(pay, esUSD) — ganancia real: interes menos perdida cambiaria, piso 0');
   {
@@ -1284,21 +1286,26 @@ function main() {
       const g = H.gananciaDe(p, usd);
       const imp = H.imputarCobros(p);
       const perdida = usd ? imp.eventos.reduce(function (a, e) { return a + (e.ajuste < 0 ? e.ajuste : 0); }, 0) : 0;
+      const aFavor = usd ? imp.eventos.reduce(function (a, e) { return a + (e.ajuste > 0 ? e.ajuste : 0); }, 0) : 0;
       const sumaEv = g.eventos.reduce(function (a, e) { return a + e.ganancia; }, 0);
       if (g.total < 0) viol.negativa.push({ id: p.id, total: g.total });
       if (sumaEv !== g.total) viol.suma.push({ id: p.id, total: g.total, sumaEventos: sumaEv });
       if (!usd && g.total !== imp.totales.interes) viol.cop.push({ id: p.id, total: g.total, interes: imp.totales.interes });
-      if (usd && g.total !== Math.max(0, imp.totales.interes + perdida))
-        viol.usd.push({ id: p.id, total: g.total, interes: imp.totales.interes, perdida: perdida });
+      if (usd && g.total !== Math.max(0, imp.totales.interes + perdida + aFavor))
+        viol.usd.push({ id: p.id, total: g.total, interes: imp.totales.interes, perdida: perdida, aFavor: aFavor });
       if (perdida < 0) nPerdidaUSD++;
       if (usd && imp.totales.interes + perdida < 0) nPiso++;
       if (esAbono(p) && perdida < 0) nAbonoPerdida++;
       if (p.estadoPago !== 'Pagado' && imp.eventos.length) nParcialVivo++;
       // GENERALIZACION: en una cuota regular Pagada, fuera del piso, vale lo mismo que la
       // formula que reemplaza (`montoCOPRecibido - capital` en USD, `interesPeriodo` en COP).
-      if (p.estadoPago === 'Pagado' && !esAbono(p) && !(usd && imp.totales.interes + perdida < 0)) {
+      // Desde post-4.1.7 la subida de TRM suma, como en la formula vieja. Unica diferencia: el
+      // residuo legacy del Bug #43 (interes + capital a 1-3 pesos de la cuota), que `imputarCobros`
+      // deja en `ajuste` porque ancla el capital a `abonoCapital`. Se suma aparte, a la vista.
+      if (p.estadoPago === 'Pagado' && !esAbono(p) && !(usd && imp.totales.interes + perdida + aFavor < 0)) {
         nComparadas++;
-        const viejo = (usd && p.montoCOPRecibido > 0) ? (p.montoCOPRecibido - (p.cuotaTotal - p.interesPeriodo)) : p.interesPeriodo;
+        const residuo = usd ? (p.cuotaTotal - p.interesPeriodo - p.abonoCapital) : 0;
+        const viejo = ((usd && p.montoCOPRecibido > 0) ? (p.montoCOPRecibido - (p.cuotaTotal - p.interesPeriodo)) : p.interesPeriodo) + residuo;
         if (Math.abs(Math.round(viejo) - g.total) > TOL_IDENTIDAD)
           viol.generaliza.push({ id: p.id, usd: usd, viejo: Math.round(viejo), nuevo: g.total });
       }
@@ -1309,7 +1316,7 @@ function main() {
       viol.suma.length === 0, muestra(viol.suma));
     R.check('en COP la ganancia es el interes imputado, sin efecto cambiario',
       viol.cop.length === 0, muestra(viol.cop));
-    R.check('en USD la ganancia es max(0, interes + perdida cambiaria), fila a fila',
+    R.check('en USD la ganancia es max(0, interes + efecto cambiario, a favor o en contra), fila a fila',
       viol.usd.length === 0, muestra(viol.usd));
     R.check(`generaliza la formula anterior: identica en las ${nComparadas} cuotas Pagadas fuera del piso`,
       viol.generaliza.length === 0, muestra(viol.generaliza));
@@ -1346,9 +1353,29 @@ function main() {
     const ge = H.gananciaDe(fila({ id: 'syn-ab-1', interesPeriodo: 50000, abonoCapital: 1000000,
       cuotaTotal: 1050000, montoCOPRecibido: 1050000, fechaRecaudo: '2026-09-07' }), false);
     R.eq('construido: el interes del mes cobrado en una liquidacion (fila -ab-) SI cuenta', ge.total, 50000);
-    // (f) una subida de TRM no suma: la formula del PO nombra solo el efecto negativo.
+    // (f) post-4.1.7 (decision del PO): una subida de TRM SUMA. $560.000 por una cuota de $500.000 con
+    // $100.000 de interes: gana el interes y los $60.000 que la TRM dejo a favor. Hasta aqui daba 100.000.
     const gf = H.gananciaDe(fila({ recibos: '[{"fecha":"2026-09-01","cop":560000}]' }), true);
-    R.eq('construido: una ganancia cambiaria no suma a Ganancias', gf.total, 100000);
+    R.eq('construido: lo que la TRM deja a favor suma a la ganancia (100.000 + 60.000)', gf.total, 160000);
+    R.check('construido: y se informa aparte (aFavor 60.000, perdida 0)', gf.aFavor === 60000 && gf.perdida === 0, gf);
+    const gfc = H.gananciaDe(fila({ recibos: '[{"fecha":"2026-09-01","cop":560000}]' }), false);
+    R.eq('construido: en COP la misma caja sigue ganando solo el interes (no hay TRM)', gfc.total, 100000);
+    // La nota bajo los pesos (GananciaBimonetaria) dice lo que la TRM dejo a favor; con perdidas en otras
+    // cuotas, el neto. Sin ella, la ganancia en pesos quedaba por encima del interes sin explicacion.
+    const lUSD = { id: 'syn', moneda: 'USD', modalidad: 'Capital + Intereses', trmAcordada: 4000 };
+    const fUSD = function (id, cop) { return fila({ id: id, prestamoId: 'syn', recibos: '[{"fecha":"2026-09-01","cop":' + cop + '}]' }); };
+    const gpFav = H.gananciaDePrestamo(lUSD, [fUSD('syn-1', 560000)]);
+    const gpMix = H.gananciaDePrestamo(lUSD, [fUSD('syn-1', 560000), fUSD('syn-2', 470000)]);
+    const gpPer = H.gananciaDePrestamo(lUSD, [fUSD('syn-2', 470000)]);
+    R.check('construido: gananciaDePrestamo suma lo que la TRM dejo a favor (160.000) y lo informa (aFavor 60.000)',
+      gpFav.cop === 160000 && gpFav.interes === 100000 && gpFav.aFavor === 60000 && gpFav.perdida === 0, gpFav);
+    R.check('construido: la nota dice «Incluye + $60.000 a favor por la TRM»',
+      /^Incluye \+ \$\s?60\.000 a favor por la TRM$/.test(H.notaCOPGanancia(gpFav, false, 0) || ''), H.notaCOPGanancia(gpFav, false, 0));
+    R.check('construido: con una cuota a favor y otra en contra, la nota dice el NETO (60.000 - 30.000)',
+      gpMix.cop === 230000 && /^Incluye \+ \$\s?30\.000 neto a favor por la TRM$/.test(H.notaCOPGanancia(gpMix, false, 0) || ''),
+      { cop: gpMix.cop, nota: H.notaCOPGanancia(gpMix, false, 0) });
+    R.check('construido: solo con perdida, la nota de siempre («Neta de la pérdida por TRM»)',
+      gpPer.cop === 70000 && H.notaCOPGanancia(gpPer, false, 0) === 'Neta de la pérdida por TRM', { cop: gpPer.cop, nota: H.notaCOPGanancia(gpPer, false, 0) });
     // (g) el ABONO USD que destapo el defecto (cifras reales, 2026-09-04): $1.106.710 de caja por
     // $1.324.645 de capital. Sin interes, su perdida de $217.935 aporta cero: no hay interes que
     // descontar y la regla no deja que reste al mes.
@@ -1373,7 +1400,7 @@ function main() {
       const gp = H.gananciaDePrestamo(l, pays);
       const suyas = paysDe(l);
       const esperado = suyas.reduce(function (a, p) { return a + H.gananciaDe(p, l.moneda === 'USD').total; }, 0);
-      const bruta = suyas.reduce(function (a, p) { const g = H.gananciaDe(p, l.moneda === 'USD'); return a + g.interes + g.perdida; }, 0);
+      const bruta = suyas.reduce(function (a, p) { const g = H.gananciaDe(p, l.moneda === 'USD'); return a + g.interes + g.perdida + g.aFavor; }, 0);
       sumaPrest += gp.cop;
       if (gp.cop !== Math.round(esperado)) vPrest.push({ id: l.id, cop: gp.cop, filas: Math.round(esperado) });
       if (gp.cop < 0) vPrest.push({ id: l.id, negativa: gp.cop });
@@ -1535,8 +1562,8 @@ function main() {
       JSON.stringify([[42681, 105074, -24309], [0, 36810, 3190]]));
     R.check('11.1 y los totales de la cuota: interes 42.681, capital 141.884, efecto neto -21.119, sin dinero sin registrar',
       im.totales.interes === 42681 && im.totales.capital === 141884 && im.totales.ajuste === -21119 && im.totales.cobrado === 163446 && im.sinLedger === 0, im.totales);
-    R.eq('11.2 la ganancia en pesos de la cuota: el interes menos la perdida del pago viejo (la ganancia del nuevo no suma)',
-      H.gananciaDe(mixto, true).total, 42681 - 24309);
+    R.eq('11.2 la ganancia en pesos de la cuota: el interes, menos la perdida del pago viejo y mas lo que la TRM dejo a favor en el nuevo (post-4.1.7)',
+      H.gananciaDe(mixto, true).total, 42681 - 24309 + 3190);
     const dp = H.dolaresPorPago(mixto);
     R.check('11.3 los dolares de cada pago: los del viejo salen del total de la fila (USD 40.14 a 3.075,39)',
       dp[0].usd === 40.14 && Math.abs(dp[0].trm - 123446 / 40.14) < 1e-9 && dp[1].usd === 10 && dp[1].trm === 4000, dp);

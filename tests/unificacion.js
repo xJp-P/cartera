@@ -400,6 +400,66 @@ const mismaFila = (f, r) => f.fecha === r.fechaPago && f.interes === r.interesPe
       /No puede ser antes del/.test(unir(conClase(arbolMal, 'un-error')[0])) && !!btnU && btnU.props.disabled === true);
     void lsGm;
 
+    // ── G5-G8 — «Intereses por cobrar» y su porque (post-4.1.7, pedido del PO) ───────
+    // Dos prestamos de SOLO INTERESES a la misma tasa, con dias de pago distintos (el fixture no trae
+    // ninguno: se arman en memoria con el motor real). Unificarlos sin cambiar la tasa no puede cambiar
+    // lo que se cobra, salvo los dias que ya corrieron desde la ultima cuota de cada uno, que no se
+    // cobran si no se marca la casilla. Antes la comparativa proyectaba "si siguen" con dias / 30 sobre
+    // todo el tramo (un año = 365/30 meses), inventaba una diferencia y la rotulaba «Ganarias $X menos».
+    const intereses = (id, monto, inicio, dia) => {
+      const l = { id, nombre: 'Prueba Intereses', moneda: 'COP', montoOrigen: monto, montoCOP: monto, trmAcordada: 0, tasaMensual: 3,
+        plazoMeses: 0, modalidad: 'Intereses', frecuencia: 'Mensual', fechaInicio: inicio, diaPago: dia, estado: 'Activo',
+        fechaBaseCronograma: null, fechaInicioIntereses: inicio, cuotaFijaPactada: 0, gananciaFija: 0, congelamientos: '[]', congeladoDesde: null };
+      const filas = E.buildSchedule(l).map(r => Object.assign({ id: id + '-' + r.cuotaN, prestamoId: id, nombreCliente: l.nombre, partialPaid: 0,
+        recibos: '[]', montoCOPRecibido: 0, montoUSDRecibido: 0, fechaRecaudo: null, extraConsolidado: 0, interesCondonado: 0, cargaTrasladada: 0 }, r));
+      filas.forEach(f => { if (f.fechaPago <= HOY) { f.estadoPago = 'Pagado'; f.fechaRecaudo = f.fechaPago; f.montoCOPRecibido = f.cuotaTotal; } else f.estadoPago = 'Pendiente'; });
+      return { l, filas };
+    };
+    const IA = intereses('pruebaint-a', 2000000, '2026-03-10', 10), IB = intereses('pruebaint-b', 1000000, '2026-04-20', 20);
+    const lsI = [IA.l, IB.l], psI = IA.filas.concat(IB.filas);
+    const opI = { nuevo: { modalidad: 'Intereses', plazo: 12 } };
+    const pI = X.planUnificacion(lsI, psI, HOY, opI);
+    const corrI = {}; lsI.forEach(l => { corrI[l.id] = true; });
+    const pI2 = X.planUnificacion(lsI, psI, HOY, Object.assign({ corridos: corrI }, opI));
+    R.check('G5 anti-vacio: dos prestamos de solo intereses al 3%, con interes ya corrido (21 y 11 dias) y el nuevo a 12 cuotas',
+      pI.corridoTotal === 53000 && pI.nuevo.tasaMensual === 3 && pI.nuevo.ultima === '2027-07-31' && pI.actual.proyectado === true,
+      JSON.stringify({ corrido: pI.corridoTotal, tasa: pI.nuevo.tasaMensual, ultima: pI.nuevo.ultima }));
+    R.check('G5 sin marcar el interes corrido, unificado cobra EXACTAMENTE ese interes menos, y el porque lo explica entero (resto 0)',
+      pI.diferencia === -53000 && pI.porque.corrido === 53000 && pI.porque.resto === 0 &&
+      JSON.stringify(pI.porque.diasCorridos) === '[21,11]', JSON.stringify({ dif: pI.diferencia, porque: pI.porque }));
+    R.check('G5 marcando el interes corrido, unificado cobra lo mismo que si siguen (diferencia 0, sin razones)',
+      pI2.diferencia === 0 && pI2.porque.corrido === 0 && pI2.porque.resto === 0, JSON.stringify({ dif: pI2.diferencia, porque: pI2.porque }));
+    // Anti-trivial: la proyeccion vieja (dias / 30 desde la ultima cuota hasta el horizonte) daba otra cifra.
+    const viejaI = pI.traslados.reduce((s, t) => s + X.interesPeriodoParcial(t.capital, 3, 'Mensual', X.diasEntre(t.corrido.desde, pI.nuevo.ultima)), 0);
+    const nuevaI = pI.actual.total - pI.traslados.reduce((s, t) => s + t.capital, 0);
+    R.check('G6 anti-trivial: con dias / 30 sobre todo el tramo, "si siguen" cobraria 15.000 de mas (la diferencia inventada)',
+      viejaI - nuevaI === 15000, JSON.stringify({ vieja: viejaI, nueva: nuevaI }));
+    // El modal: rotulo, frase y razones.
+    const propsI = { deudor: 'Prueba Intereses', hoy: HOY, pays: psI, loans: lsI, onClose: () => {}, onPropuesta: () => {}, onConfirmar: () => Promise.resolve() };
+    let arbolQ = null, errQ = null;
+    try { arbolQ = montar(propsI); } catch (e) { errQ = e.message; }
+    const filaGan = arbolQ && nodos(conClase(arbolQ, 'un-comp')[0], n => n.tag === 'tr' && clsDe(n).indexOf('gan') !== -1)[0];
+    const fraseQ = arbolQ && conClase(arbolQ, 'un-dif')[0];
+    const razQ = fraseQ ? nodos(fraseQ, n => n.tag === 'li').map(unir) : [];
+    R.check('G7 la fila se llama «Intereses por cobrar» con su horizonte, y ya no dice «Ganancia»',
+      !errQ && !!filaGan && unir(filaGan).indexOf('Intereses por cobrar') === 0 && unir(filaGan).indexOf('hasta el ') !== -1 &&
+      unir(arbolQ).indexOf('Ganancia por cobrar') === -1 && unir(arbolQ).indexOf('Ganarías') === -1, errQ || (filaGan && unir(filaGan)));
+    R.check('G7 la frase dice cuanto menos de INTERESES cobra unificado, y hasta cuando',
+      !!fraseQ && /^Unificado cobras \$\s?53\.000 menos de intereses hasta el .+ que si siguen como van\./.test(unir(fraseQ)), fraseQ && unir(fraseQ));
+    R.check('G8 una sola razon: los dias que ya corrieron, con sus dias y la casilla que los cobra (y ninguna de "condiciones")',
+      razQ.length === 1 && /^\$\s?53\.000 son los días de interés que ya corrieron desde la última cuota de cada préstamo \(21 y 11 días\)\./.test(razQ[0]) &&
+      razQ[0].indexOf('«Cobrar el interés que ya corrió»') !== -1, JSON.stringify(razQ));
+    const arbolQ2 = montar(propsI, [undefined, undefined, undefined, corrI]);
+    const fraseQ2 = conClase(arbolQ2, 'un-dif')[0];
+    R.check('G8 con el interes corrido marcado: «cobras los mismos intereses», sin lista de razones',
+      /^Unificado cobras los mismos intereses hasta el .+ que si siguen como van\.$/.test(unir(fraseQ2)) && nodos(fraseQ2, n => n.tag === 'li').length === 0,
+      unir(fraseQ2));
+    // Con condiciones distintas (una tasa mas baja) el resto aparece, y las razones suman la diferencia.
+    const pI3 = X.planUnificacion(lsI, psI, HOY, { nuevo: { modalidad: 'Intereses', plazo: 12, tasaMensual: 2.5 } });
+    R.check('G8 con otra tasa: corrido + resto = la diferencia (el resto es lo que cambia por las condiciones)',
+      pI3.porque.corrido === 53000 && pI3.porque.resto < 0 && pI3.diferencia === -(pI3.porque.corrido) + pI3.porque.resto,
+      JSON.stringify({ dif: pI3.diferencia, porque: pI3.porque }));
+
     // ── H — los documentos ──────────────────────────────────────────────────────────
     R.seccion('H — la propuesta y la constancia');
     FE.captura.pdfs.length = 0;

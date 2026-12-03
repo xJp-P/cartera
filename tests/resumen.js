@@ -193,8 +193,10 @@ function metricsComoApp(X, loans, pays) {
     suma(pays, p => X.cobrosDe(p).filter(e => mesDe(e.fecha) === '2026-07').length));
   R.eq('A9 cifra del fixture: 14 movimientos', M.movMes, 14);
   R.eq('A10 ganancia de julio (2.481.524)', M.gananciaMes, 2481524);
-  R.eq('A10 ganancia de los ultimos 12 meses = suma de las barras (11.235.701)', M.ganancia12, 11235701);
-  R.eq('A10 ganancia historica de App (12.390.701)', met.totalInteresesRecibidos, 12390701);
+  // Post-4.1.7 (decision del PO) la subida de TRM suma a la ganancia en pesos: en el fixture solo una cuota
+  // en dolares tiene efecto a favor, de 1 peso (el residuo del Bug #43, que el panel ya rotula Efecto TRM +$1).
+  R.eq('A10 ganancia de los ultimos 12 meses = suma de las barras (11.235.702)', M.ganancia12, 11235702);
+  R.eq('A10 ganancia historica de App (12.390.702)', met.totalInteresesRecibidos, 12390702);
   R.check('A11 los movimientos recientes van del mas nuevo al mas viejo',
     M.recientes.every((e, i) => i === 0 || M.recientes[i - 1].fecha >= e.fecha));
 

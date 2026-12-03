@@ -177,13 +177,14 @@ export function imputarCobros(pay){
 //   - aplicaba el efecto cambiario de forma inconsistente: dentro de una cuota regular USD si
 //     (`montoCOPRecibido - capital`), en abonos y parciales no (medido: -$242.244 en sept.).
 //
-// REGLA DEL PO. La ganancia de un pago es  max(0, intereses cobrados + perdida cambiaria):
+// REGLA DEL PO. La ganancia de un pago es  max(0, intereses cobrados + efecto cambiario):
 //   - la PERDIDA cambiaria se descuenta del interes de ESA fila, nunca del resto del mes;
 //   - si se come todo el interes, la fila aporta cero —"los intereses se perdieron"— y no
 //     resta al consolidado. Es lo que distingue esto de una contabilidad de caja pura.
-//   - la formula nombra solo el efecto NEGATIVO, y asi se implementa: una subida de TRM no
-//     suma. Medido sobre la cartera real al definir la regla: el efecto positivo acumulado
-//     en toda la historia era +1 peso (redondeo), asi que la lectura no cambia ninguna cifra.
+//   - post-4.1.7 (decision del PO, 2026-12-03): una SUBIDA de la TRM tambien SUMA. Hasta aqui la
+//     formula nombraba solo el efecto negativo (al definirla, el positivo acumulado era +1 peso);
+//     en un prestamo en dolares cobrado con la TRM al alza, ese efecto salia en el panel como
+//     "Efecto TRM" en verde pero la ganancia no contaba, mientras una baja si restaba.
 //   - en COP no hay efecto cambiario: el `ajuste` de una fila COP es residuo de redondeo
 //     legacy del Bug #43 y no se toca.
 //
@@ -218,18 +219,19 @@ export function ratioCapitalizado(loan){
 }
 export function gananciaDe(pay, esUSD, ratioCap){
   var imp=imputarCobros(pay);
-  var cumInt=0, cumPerdida=0, reconocida=0;
+  var cumInt=0, cumPerdida=0, cumAFavor=0, reconocida=0;
   var eventos=imp.eventos.map(function(e){
     cumInt+=e.interes+(ratioCap>0?Math.round(e.capital*ratioCap):0);
     if(esUSD&&e.ajuste<0) cumPerdida+=e.ajuste;
-    var g=Math.max(0, cumInt+cumPerdida);
+    if(esUSD&&e.ajuste>0) cumAFavor+=e.ajuste;
+    var g=Math.max(0, cumInt+cumPerdida+cumAFavor);
     var ev={fecha:e.fecha, ganancia:g-reconocida};
     reconocida=g;
     return ev;
   });
-  // `interes` y `perdida` (sin piso) van aparte para que una pantalla pueda explicar por que
+  // `interes`, `perdida` y `aFavor` (sin piso) van aparte para que una pantalla pueda explicar por que
   // la ganancia no es la resta que muestra en sus propias filas cuando el piso actuo.
-  return {total:reconocida, interes:cumInt, perdida:cumPerdida, eventos:eventos};
+  return {total:reconocida, interes:cumInt, perdida:cumPerdida, aFavor:cumAFavor, eventos:eventos};
 }
 
 // Ganancia en DOLARES de una fila: los dolares NATIVOS que entraron como ganancia.
@@ -256,25 +258,27 @@ function gananciaUSDDe(pay, trm, ratioCap){
 // Ganancia real de un PRESTAMO completo, en sus dos realidades. La consumen las cinco
 // superficies que la muestran (tarjeta de Rendimiento, "Ganancia total" del perfil del deudor
 // y de Cartera, historial de creditos cerrados) para que ninguna vuelva a tener su formula.
-//   - `cop` = consolidado en pesos, con la perdida por TRM (piso en cero por cuota);
+//   - `cop` = consolidado en pesos, con el efecto de la TRM: la perdida (piso en cero por cuota) y,
+//     desde post-4.1.7, tambien lo que la TRM dejo a favor (`perdida` y `aFavor`, para la nota);
 //   - `usd` = recibido en dolares, NATIVO: sin TRM (ver `gananciaUSDDe`);
 //   - `interes` y `bruta` (= interes + perdida sin piso) le permiten a la pantalla explicar por
 //     que los pesos no son los dolares convertidos.
 export function gananciaDePrestamo(loan, loanPays){
-  var vacio={cop:0, usd:0, interes:0, bruta:0, pisoAplicado:false};
+  var vacio={cop:0, usd:0, interes:0, bruta:0, perdida:0, aFavor:0, pisoAplicado:false};
   if(!loan) return vacio;
   var esUSD=loan.moneda==='USD';
   var trm=+loan.trmAcordada||0;
   var ratio=ratioCapitalizado(loan);
   var lp=(loanPays||[]).filter(function(p){ return String(p.prestamoId)===String(loan.id); });
-  var cop=0, bruta=0, interes=0, usd=0;
+  var cop=0, bruta=0, interes=0, usd=0, perdida=0, aFavor=0;
   lp.forEach(function(p){
     var g=gananciaDe(p, esUSD, ratio);
-    cop+=g.total; bruta+=g.interes+g.perdida; interes+=g.interes;
+    cop+=g.total; bruta+=g.interes+g.perdida+g.aFavor; interes+=g.interes; perdida+=g.perdida; aFavor+=g.aFavor;
     if(esUSD) usd+=gananciaUSDDe(p, trm, ratio);
   });
   return {cop:Math.round(cop), usd:(esUSD&&trm>0)?Math.round(usd*100)/100:0, interes:Math.round(interes),
-          bruta:Math.round(bruta), pisoAplicado:Math.round(cop)!==Math.round(bruta)};
+          bruta:Math.round(bruta), perdida:Math.round(perdida), aFavor:Math.round(aFavor),
+          pisoAplicado:Math.round(cop)!==Math.round(bruta)};
 }
 
 // SALDO CON CAJA APLICADA (Fase 3) — la cifra que se MUESTRA, en pantalla y en los PDFs.
