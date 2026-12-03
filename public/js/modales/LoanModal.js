@@ -266,7 +266,9 @@ export function LoanModal(props){
     // Cronograma tentativo. El bucle vive en `filasPreview` (core/calculo.js), espejo
     // del motor: antes esta copia y la de CalcView desviaban la ultima cuota (Bug #51).
     var rows=[];
-    if(c>0){
+    // 4.2.1: el credito abierto NO tiene cronograma. Su `c` es el interes de un dia, y pasado por
+    // `filasPreview` armaba "cuotas" de ese interes con abonos a capital negativos y un saldo que crecia.
+    if(c>0&&f.modalidad!==MODALIDAD_DIARIA){
       if(f.modalidad==='Prestamo'){
         rows.push({n:1,interes:0,capital:montoCOP,cuota:montoCOP,saldo:0});
       } else if(f.modalidad==='Pago Unico'){
@@ -577,7 +579,7 @@ export function LoanModal(props){
     preview.cuota>0&&h('div',{style:{background:'var(--green-bg)',border:'1px solid var(--green-bd)',borderRadius:12,padding:'12px 14px'}},
       h('div',{style:{fontSize:11,color:'var(--green)',fontWeight:700,marginBottom:8}},'Resumen'),
       h('div',{style:{display:'flex',justifyContent:'space-between',marginBottom:5}},
-        h('span',{style:{fontSize:12,color:'var(--text2)'}},f.modalidad==='Prestamo'?'Monto a devolver':f.modalidad==='Pago Unico'?'Total a cobrar (capital + ganancia)':f.modalidad==='Intereses'?'Cuota de interés'+(f.frecuencia==='Semanal'?' semanal':f.frecuencia==='Quincenal'?' quincenal':' mensual'):'Cuota '+(f.frecuencia==='Semanal'?'semanal':f.frecuencia==='Quincenal'?'quincenal':'mensual')),
+        h('span',{style:{fontSize:12,color:'var(--text2)'}},f.modalidad==='Prestamo'?'Monto a devolver':f.modalidad==='Pago Unico'?'Total a cobrar (capital + ganancia)':esDiarioF?'Interés diario':f.modalidad==='Intereses'?'Cuota de interés'+(f.frecuencia==='Semanal'?' semanal':f.frecuencia==='Quincenal'?' quincenal':' mensual'):'Cuota '+(f.frecuencia==='Semanal'?'semanal':f.frecuencia==='Quincenal'?'quincenal':'mensual')),
         h('span',{className:'mono',style:{fontSize:12,fontWeight:700,color:f.modalidad==='Prestamo'?'var(--blue)':'var(--green)'}},fmt(preview.cuota))),
       // 3.2.0 — con un primer pago irregular la cuota 1 no vale lo mismo que las demas.
       muestraPrimerPago&&infoPP.irregular&&!primerPagoInvalido&&preview.rows&&preview.rows.length>0&&
@@ -585,7 +587,7 @@ export function LoanModal(props){
           h('span',{style:{fontSize:12,color:'var(--text2)'}},'Primera cuota ('+fmtD(f.primerPago)+', '+infoPP.dias+' días)'),
           h('span',{className:'mono',style:{fontSize:12,fontWeight:700,color:'var(--green)'}},fmt(preview.rows[0].cuota))),
       f.moneda==='USD'&&trmEfectiva>0&&h('div',{style:{display:'flex',justifyContent:'space-between'}},
-        h('span',{style:{fontSize:12,color:'var(--text2)'}},'Cuota '+freqCuotaLabel(f.frecuencia)+' en USD'),
+        h('span',{style:{fontSize:12,color:'var(--text2)'}},esDiarioF?'Interés diario en USD':'Cuota '+freqCuotaLabel(f.frecuencia)+' en USD'),
         h('span',{className:'mono',style:{fontSize:12,fontWeight:700,color:'var(--yellow)'}},fmtUSD(preview.cuota/(trmEfectiva||1)))),
       rinde&&h('div',{style:{borderTop:'1px solid var(--green-bd)',marginTop:8,paddingTop:8}},
         [[rinde.rot,rinde.gan,'var(--green)'],rinde.totRot?[rinde.totRot,rinde.tot,'var(--text)']:null].filter(Boolean).map(function(x,i){

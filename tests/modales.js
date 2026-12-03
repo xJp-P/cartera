@@ -310,11 +310,18 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
       .concat([undefined, [{ monto: '700', tasa: '4000', totalCOP: '' }], true])],
     ['LoanModal (Pago Unico)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Pago Unico', fechaDevolucion: '2026-10-01', gananciaInput: '10' })],
     ['LoanModal (credito abierto)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Interes Diario', tasaMensual: '3', fechaInicio: '2026-07-01' })],
+    // 4.2.1: el cronograma quedo ABIERTO (se abrio en otra modalidad y luego se cambio a credito abierto).
+    ['LoanModal (credito abierto, cronograma abierto)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Interes Diario', tasaMensual: '3', fechaInicio: '2026-07-01' })
+      .concat([undefined, undefined, undefined, undefined, true])],
+    ['LoanModal (credito abierto en dolares)', X.LoanModal, loanBase, conF({ moneda: 'USD', montoOrigen: '1000', modalidad: 'Interes Diario', tasaMensual: '3', fechaInicio: '2026-07-01' })
+      .concat([undefined, undefined, undefined, undefined, true])],
     ['LoanModal (Intereses quincenal)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', tasaMensual: '4', frecuencia: 'Quincenal',
       primerPago: X.primerPagoRegular(fIni.fechaInicio, 'Quincenal', true) })],   // bloque 5: un quincenal nuevo es de calendario
     ['LoanModal (USD, C+I)', X.LoanModal, loanBase, conF({ moneda: 'USD', montoOrigen: '1000', modalidad: 'Capital + Intereses', tasaMensual: '5', plazoMeses: '6' })],
     ['LoanModal (Prestamo)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Prestamo', tasaMensual: '0', plazoMeses: '1', fechaDevolucion: '2026-10-01' })],
     ['LoanModal (editar con actividad)', X.LoanModal, { loan: L(CI), trm: 4000, pays, clientes: [], onSave: nada, onClose: nada }],
+    ['LoanModal (editar credito abierto)', X.LoanModal, { loan: L(DIARIO), trm: 4000, pays, clientes: [], onSave: nada, onClose: nada },
+      [undefined, undefined, undefined, undefined, undefined, true]],
     // 4.1.3: corregir el nombre lo corrige en todos los prestamos del cliente; el formulario lo avisa.
     ['LoanModal (renombrar a un cliente de varios prestamos)', X.LoanModal, propsRenombre, conF({ nombre: 'Bruno Salgado Corregido' })],
     ['LoanModal (renombrar al nombre de otro cliente)', X.LoanModal, propsRenombre, conF({ nombre: 'Ana Restrepo' })],
@@ -470,6 +477,33 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
   R.check('D9 en dolares, cada cifra lleva su linea en dolares (gris, a la TRM del prestamo)',
     cifraRinde('LoanModal (USD, C+I)', 'Ganancia en intereses (6 cuotas)') === intU && usdGan.length === 1 &&
     unir(usdGan[0]).replace('US$', 'USD $') === X.copToUsd(intU, 4000), usdGan.map(unir));
+
+  // D10 — el credito abierto no tiene cuotas (4.2.1, reportado por el PO): el resumen decia "Cuota mensual" sobre
+  // el interes de UN dia y el cronograma tentativo armaba 12 "cuotas" de ese interes, con abonos a capital
+  // negativos y un saldo que crecia. Ahora la cifra se rotula "Interés diario" y no hay cronograma.
+  const filaRes = (t, rot) => nodos(arboles[t], n => n.tag === 'div' && n.kids.length === 2 && n.kids[0].tag === 'span' && unir(n.kids[0]) === rot)[0];
+  const DIARIOS = ['LoanModal (credito abierto)', 'LoanModal (credito abierto, cronograma abierto)', 'LoanModal (credito abierto en dolares)',
+    'LoanModal (editar credito abierto)'];
+  const rotCuota = t => nodos(arboles[t], n => n.tag === 'span' && /^Cuota\b/.test(unir(n))).map(unir);
+  const botonCrono = t => nodos(arboles[t], n => n.tag === 'button' && /cronograma/i.test(unir(n))).map(unir);
+  const fDiaria = filaRes('LoanModal (credito abierto)', 'Interés diario');
+  R.check('D10 credito abierto: el resumen rotula «Interés diario» con el interés de un día ($ 1.000 = 1.000.000 x 3% / 30), nunca una cuota',
+    !!fDiaria && pesos(unir(fDiaria.kids[1])) === 1000 && DIARIOS.every(t => rotCuota(t).length === 0), DIARIOS.map(rotCuota));
+  R.check('D10 credito abierto: sin el boton «Ver cronograma tentativo» ni filas de cronograma, aunque el cronograma hubiera quedado abierto',
+    DIARIOS.every(t => botonCrono(t).length === 0 && cls(t, 'v4m-crono-tr') === 0 && cls(t, 'v4m-crono-th') === 0),
+    DIARIOS.map(t => [botonCrono(t), cls(t, 'v4m-crono-tr')]));
+  const fDiariaUSD = filaRes('LoanModal (credito abierto en dolares)', 'Interés diario en USD');
+  const ld = L(DIARIO), fEd = filaRes('LoanModal (editar credito abierto)', 'Interés diario');
+  R.check('D10 al EDITAR un credito abierto del fixture, el mismo resumen: «Interés diario» = capital x tasa / 30',
+    ld.modalidad === 'Interes Diario' && !!fEd && pesos(unir(fEd.kids[1])) === Math.round(Math.round(+ld.montoOrigen) * (+ld.tasaMensual) / 100 / 30),
+    fEd && [unir(fEd.kids[1]), ld.montoOrigen, ld.tasaMensual]);
+  R.check('D10 en dolares: «Interés diario en USD» (USD 1.000 a TRM 4.000 al 3% = $ 4.000 al día = USD 1.00)',
+    !!fDiariaUSD && unir(fDiariaUSD.kids[1]).indexOf('1.00') !== -1 && pesos(unir(filaRes('LoanModal (credito abierto en dolares)', 'Interés diario').kids[1])) === 4000,
+    fDiariaUSD && unir(fDiariaUSD.kids[1]));
+  R.check('D10 ANTI-TRIVIAL: las modalidades con cuotas conservan su rotulo y su cronograma',
+    !!filaRes('LoanModal (C+I con cronograma)', 'Cuota mensual') && botonCrono('LoanModal (C+I con cronograma)').length === 1 &&
+    cls('LoanModal (C+I con cronograma)', 'v4m-crono-tr') === 6 && !!filaRes('LoanModal (USD, C+I)', 'Cuota mensual en USD') &&
+    botonCrono('LoanModal (Intereses quincenal)').length === 1);
 
   // ── E — LA HOJA modales.css ───────────────────────────────────────────────
   R.seccion('E — modales.css: orden, sin selectores de atributo, cada clase con su regla, valores aprobados');
