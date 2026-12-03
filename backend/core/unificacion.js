@@ -21,7 +21,7 @@
 
 const { ClientError } = require('./errors');
 const {
-  MODALIDAD_DIARIA, diasEntre, interesPeriodoParcial, devengoDiario, tasaPeriodo,
+  MODALIDAD_DIARIA, diasEntre, interesPeriodoParcial, devengoDiario, tasaPeriodo, esQuincenaCal,
 } = require('./engine');
 
 const esAbonoU = p => String(p.id).indexOf('-ab-') !== -1;
@@ -92,7 +92,7 @@ function trasladoDe(loan, pays, fecha, opc) {
     // Sobre el capital de la cuota en curso (su saldo inicial), como el modal.
     const prox = ords.filter(p => p.fechaPago > fecha && p.estadoPago !== 'Pagado')[0];
     corrido.monto = (enGracia || sinCuotas) ? 0 : interesPeriodoParcial(prox ? Math.round(+prox.saldoInicial || 0) : capitalPendiente,
-      +loan.tasaMensual || 0, loan.frecuencia || 'Mensual', dias);
+      +loan.tasaMensual || 0, loan.frecuencia || 'Mensual', dias, esQuincenaCal(loan));
   }
   // Pago Unico que aun no vence: su ganancia pactada.
   let gananciaPU = 0;

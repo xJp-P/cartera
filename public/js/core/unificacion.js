@@ -46,7 +46,7 @@
 // paridad contra `buildSchedule` es la que lo fija.
 
 import {
-  computeLiquidacion, diasEntre, esDiario, interesPeriodoParcial, tasaDelPeriodo, MODALIDAD_DIARIA, diasDelPeriodo,
+  computeLiquidacion, diasEntre, esDiario, interesPeriodoParcial, tasaDelPeriodo, MODALIDAD_DIARIA, diasDelPeriodo, esQuincenaCal,
 } from './dominio.js';
 import {
   pmt, filasPreview, aplicarTransitoriaPreview, fechaPagoFrecuencia, primerPagoRegular, inicioPeriodoRegular,
@@ -125,7 +125,7 @@ export function trasladoDe(loan, pays, fecha, opc){
       // vencida queda congelado en el motor y no sigue generando interes. Asi lo corrido nunca
       // supera lo que la propia cuota cobra por su periodo.
       monto: (liq.enGracia || sinCuotas) ? 0 : interesPeriodoParcial(prox ? Math.round(+prox.saldoInicial || 0) : liq.capitalPendiente,
-        +loan.tasaMensual || 0, loan.frecuencia || 'Mensual', dias),
+        +loan.tasaMensual || 0, loan.frecuencia || 'Mensual', dias, esQuincenaCal(loan)),
       enGracia: !!liq.enGracia, graciaHasta: liq.graciaHasta };
   }
   // Pago Unico que aun no vence: su ganancia pactada no esta en Liquidar (alli no aplica interes).
@@ -175,16 +175,16 @@ export function trasladoDe(loan, pays, fecha, opc){
 // fecha de la cuota n+1 podria no pasar del `desde`, y se contaria un periodo que ya se cobro.
 function interesIntereses(l, cap, n, desde, horizonte){
   if (!horizonte || !(cap > 0)) return 0;
-  var freq = l.frecuencia || 'Mensual', tasa = +l.tasaMensual || 0;
+  var freq = l.frecuencia || 'Mensual', tasa = +l.tasaMensual || 0, cal = esQuincenaCal(l);
   var base = l.fechaBaseCronograma || l.fechaInicio, dia = +l.diaPago || +String(l.fechaInicio).slice(8, 10);
-  var porCuota = interesPeriodoParcial(cap, tasa, freq, diasDelPeriodo(freq));
+  var porCuota = interesPeriodoParcial(cap, tasa, freq, diasDelPeriodo(freq, cal), cal);
   var total = 0, ultima = desde;
   for (var k = n + 1, guarda = 0; guarda < 2000; k++, guarda++) {
-    var f = fechaPagoFrecuencia(base, k, dia, freq);
+    var f = fechaPagoFrecuencia(base, k, dia, freq, cal);
     if (!f || f > horizonte) break;
     if (f > ultima) { total += porCuota; ultima = f; }
   }
-  return total + interesPeriodoParcial(cap, tasa, freq, Math.max(0, diasEntre(ultima, horizonte)));
+  return total + interesPeriodoParcial(cap, tasa, freq, Math.max(0, diasEntre(ultima, horizonte)), cal);
 }
 
 // ── SI SIGUEN COMO VAN ───────────────────────────────────────────────────────
@@ -221,14 +221,16 @@ export function situacionActual(traslados, fecha, horizonte){
 }
 
 // ── LA BASE DE FECHAS DEL NUEVO (espejo de `resolverPrimerPago`) ─────────────
+// Bloque 5: el prestamo nuevo, si es quincenal, cobra en quincenas de calendario (`cal`).
 function baseYDia(inicio, primerPago, freq){
-  if (!primerPago || primerPago === primerPagoRegular(inicio, freq)) return { base: inicio, dia: +inicio.slice(8, 10) };
+  var cal = freq === 'Quincenal';
+  if (!primerPago || primerPago === primerPagoRegular(inicio, freq, cal)) return { base: inicio, dia: +inicio.slice(8, 10) };
   if (freq === 'Mensual') {
     var b = new Date(primerPago + 'T12:00:00');
     b.setDate(1); b.setMonth(b.getMonth() - 1);
     return { base: b.toISOString().split('T')[0], dia: +primerPago.slice(8, 10) };
   }
-  return { base: inicioPeriodoRegular(primerPago, freq), dia: +primerPago.slice(8, 10) };
+  return { base: inicioPeriodoRegular(primerPago, freq, cal), dia: +primerPago.slice(8, 10) };
 }
 
 // ── EL PLAN COMPLETO ─────────────────────────────────────────────────────────
@@ -273,8 +275,9 @@ export function planUnificacion(loans, pays, hoy, opc){
 
   var plazo = Math.max(1, +n.plazo || 1);
   var r = tasaDelPeriodo(tasa / 100, freq);
-  var primerPago = n.primerPago || primerPagoRegular(fecha, freq);
-  var info = diario ? null : infoPrimerPeriodo(monto, tasa, fecha, primerPago, freq);
+  var calN = freq === 'Quincenal';   // bloque 5: un quincenal nuevo es de calendario
+  var primerPago = n.primerPago || primerPagoRegular(fecha, freq, calN);
+  var info = diario ? null : infoPrimerPeriodo(monto, tasa, fecha, primerPago, freq, calN);
   var modoPP = info && info.irregular ? (n.primerPeriodo || info.modoPorDefecto) : null;
   var filas = [];
   if (!diario) {
@@ -285,12 +288,12 @@ export function planUnificacion(loans, pays, hoy, opc){
       filas = filasPreview(monto, r, plazo, false, Math.round(pmt(r, plazo, monto)));
     }
     if (info && info.irregular && modoPP === 'proporcional' && tasa > 0) {
-      aplicarTransitoriaPreview({ id: 'nuevo', modalidad: modalidad, frecuencia: freq, tasaMensual: tasa,
+      aplicarTransitoriaPreview({ id: 'nuevo', modalidad: modalidad, frecuencia: freq, tasaMensual: tasa, quincenaCalendario: calN ? 1 : 0,
         periodoIrregularN: 1, periodoIrregularDesde: fecha, periodoIrregularMora: 0 }, filas, 1, monto,
         [{ id: 'nuevo-1', fechaPago: primerPago }]);
     }
     var bd = baseYDia(fecha, primerPago, freq);
-    filas.forEach(function(f){ f.fecha = fechaPagoFrecuencia(bd.base, f.n, bd.dia, freq); f.carga = 0; f.interesPropio = f.interes; });
+    filas.forEach(function(f){ f.fecha = fechaPagoFrecuencia(bd.base, f.n, bd.dia, freq, calN); f.carga = 0; f.interesPropio = f.interes; });
     if (carga > 0) {
       var k = destino === 'primera' ? 1 : (modalidad === 'Intereses' ? Math.max(1, +opc.cuotasReparto || 6) : filas.length);
       k = Math.min(k, filas.length);

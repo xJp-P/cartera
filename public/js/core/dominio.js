@@ -483,19 +483,60 @@ export function tasaDelPeriodo(tasaFrac, frecuencia) {
   return tasaFrac;
 }
 // La quincena son 14 dias: es el calendario que genera el motor (decision del PO para 3.3.0).
-export function diasDelPeriodo(frecuencia) {
+// Bloque 5: la quincena de CALENDARIO (`cal`) cuenta 15, medio mes de 30.
+export function diasDelPeriodo(frecuencia, cal) {
   if (frecuencia === 'Semanal') return 7;
-  if (frecuencia === 'Quincenal') return 14;
+  if (frecuencia === 'Quincenal') return cal ? 15 : 14;
   return 30;
 }
 // interes = interes de una cuota normal x dias reales / dias del periodo. En Mensual delega en
 // `interesDeTramo` (la expresion de siempre, intacta); en Semanal y Quincenal `dias / P` vale 1
 // exacto cuando se cobra un periodo entero, asi que el resultado es la cuota normal al peso.
-export function interesPeriodoParcial(saldo, tasaMensual, frecuencia, dias) {
+export function interesPeriodoParcial(saldo, tasaMensual, frecuencia, dias, cal) {
   if (frecuencia !== 'Semanal' && frecuencia !== 'Quincenal') return interesDeTramo(saldo, tasaMensual, dias);
   if (!(dias > 0) || !(saldo > 0)) return 0;
   var r = tasaDelPeriodo((+tasaMensual || 0) / 100, frecuencia);
-  return Math.round(saldo * r * (dias / diasDelPeriodo(frecuencia)));
+  return Math.round(saldo * r * (dias / diasDelPeriodo(frecuencia, cal)));
+}
+
+// ── QUINCENA DE CALENDARIO (bloque 5, post-4.1.7) ────────────────────────────
+// ESPEJO de `esQuincenaCal`, `primerDiaQuincena`, `quincenaPiso` y `fechaDeQuincena`
+// (backend/core/engine.js). Los quincenales nuevos cobran en dos dias fijos del mes (24 al año):
+// el dia de pago y 15 despues (5 -> 5 y 20; 15 o 30 -> 15 y 30), acotados al fin de mes. Los que
+// ya existian siguen cada 14 dias. La paridad la vigila `periodo-irregular` (seccion N).
+export function esQuincenaCal(loan) {
+  return !!loan && (loan.frecuencia || 'Mensual') === 'Quincenal' && +loan.quincenaCalendario === 1;
+}
+function primerDiaQuincena(diaPago) {
+  var d = Math.max(1, Math.min(31, Math.round(+diaPago || 1)));
+  return d >= 30 ? 15 : ((d - 1) % 15) + 1;
+}
+function diaDeQuincena(a, anio, mes0, segunda) {
+  var ult = new Date(anio, mes0 + 1, 0).getDate();
+  return Math.min(segunda ? a + 15 : a, ult);
+}
+function quincenaPiso(iso, a) {
+  var y = +iso.slice(0, 4), m0 = +iso.slice(5, 7) - 1, d = +iso.slice(8, 10);
+  var ym = y * 12 + m0;
+  if (d >= diaDeQuincena(a, y, m0, true)) return ym * 2 + 1;
+  if (d >= diaDeQuincena(a, y, m0, false)) return ym * 2;
+  return ym * 2 - 1;
+}
+function fechaDeQuincena(k, a) {
+  var ym = Math.floor(k / 2), segunda = k - ym * 2 === 1;
+  var y = Math.floor(ym / 12), m0 = ym - y * 12;
+  return y + '-' + String(m0 + 1).padStart(2, '0') + '-' + String(diaDeQuincena(a, y, m0, segunda)).padStart(2, '0');
+}
+// La cuota `cuotaN` despues de la quincena que contiene `baseISO` (el `getPayDate` del calendario).
+export function fechaQuincenaCalendario(baseISO, cuotaN, diaPago) {
+  if (!baseISO || !/^\d{4}-\d{2}-\d{2}/.test(String(baseISO))) return '';
+  var a = primerDiaQuincena(diaPago);
+  return fechaDeQuincena(quincenaPiso(String(baseISO).slice(0, 10), a) + cuotaN, a);
+}
+// Los dos dias de cobro, para rotularlos ("el 5 y el 20 de cada mes").
+export function diasQuincenaCalendario(diaPago) {
+  var a = primerDiaQuincena(diaPago);
+  return [a, a === 15 ? 30 : a + 15];
 }
 
 // Espejo de `devengoDiario`. Ver engine.js para el porque de cada decision.
@@ -692,7 +733,7 @@ export function esTransitoria(loan, cuotaN){
 }
 export function interesTransitoria(loan, saldoInicial, fechaPago){
   var dias=Math.max(1, diasEntre(loan.periodoIrregularDesde, fechaPago));
-  return interesPeriodoParcial(saldoInicial, loan.tasaMensual, loan.frecuencia||'Mensual', dias)+Math.max(0, Math.round(+loan.periodoIrregularMora||0));
+  return interesPeriodoParcial(saldoInicial, loan.tasaMensual, loan.frecuencia||'Mensual', dias, esQuincenaCal(loan))+Math.max(0, Math.round(+loan.periodoIrregularMora||0));
 }
 
 // ── EL PERIODO EN CURSO ES IRREGULAR (3.2.0, Fase 3) ─────────────────────────
@@ -805,7 +846,7 @@ export function computeLiquidacion(loan, loanPays, opts){
     pedidos = (pedidos === undefined || pedidos === null || pedidos === '' || !isFinite(+pedidos))
       ? irregular.diasTranscurridos : Math.round(+pedidos);
     diasCobrados = Math.max(0, Math.min(irregular.diasPeriodo, pedidos));
-    intProxMes = interesPeriodoParcial(capitalPendiente, +loan.tasaMensual || 0, frecuencia, diasCobrados);
+    intProxMes = interesPeriodoParcial(capitalPendiente, +loan.tasaMensual || 0, frecuencia, diasCobrados, esQuincenaCal(loan));
     var cubre = sumarDiasISO(irregular.desde, diasCobrados);
     validoHasta = cubre < hastaLiq ? hastaLiq : cubre;
   }

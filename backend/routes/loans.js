@@ -41,7 +41,7 @@ const express = require('express');
 // de verdad de que es un abono. Antes cada sitio repetia el literal indexOf('-ab-').
 const { esAbono, esCuotaRegular } = require('../core/ids');
 const { diasEntre, sumarDias, interesPeriodoParcial, cargaDeCuota, congelamientosDe, congeladoAbierto,
-  primeraCongelada, textoCierre, inicioCuenta, interesDeTramo } = require('../core/engine');
+  primeraCongelada, textoCierre, inicioCuenta, interesDeTramo, esQuincenaCal } = require('../core/engine');
 const { nfc, pesosLog, usdLog } = require('../core/util');
 
 module.exports = function crearRutasLoans(ctx) {
@@ -137,6 +137,8 @@ module.exports = function crearRutasLoans(ctx) {
     loan.periodoIrregularN = null;
     loan.periodoIrregularDesde = null;
     loan.periodoIrregularMora = 0;
+    // Bloque 5: todo quincenal nuevo cobra en quincenas de calendario (24 al año). Nunca del body.
+    loan.quincenaCalendario = loan.frecuencia === 'Quincenal' ? 1 : 0;
     // 3.3.0: desde cuando corre el interes. Sin decision de primer pago, el dia del prestamo.
     loan.fechaInicioIntereses = loan.fechaInicio || null;
     const pidePrimerPago = req.body.primerPago !== undefined && req.body.primerPago !== null && req.body.primerPago !== '';
@@ -193,11 +195,11 @@ module.exports = function crearRutasLoans(ctx) {
         INSERT INTO loans(id,nombre,cedula,telefono,moneda,montoOrigen,trmAcordada,montoCOP,
           tasaMensual,plazoMeses,modalidad,fechaInicio,diaPago,estado,notas,frecuencia,fechaDevolucion,comprasUSD,gananciaFija,
           fechaUltimoCorte,interesAcumuladoPend,
-          fechaBaseCronograma,periodoIrregularN,periodoIrregularDesde,periodoIrregularMora,fechaInicioIntereses)
+          fechaBaseCronograma,periodoIrregularN,periodoIrregularDesde,periodoIrregularMora,fechaInicioIntereses,quincenaCalendario)
         VALUES (@id,@nombre,@cedula,@telefono,@moneda,@montoOrigen,@trmAcordada,@montoCOP,
           @tasaMensual,@plazoMeses,@modalidad,@fechaInicio,@diaPago,@estado,@notas,@frecuencia,@fechaDevolucion,@comprasUSD,@gananciaFija,
           @fechaUltimoCorte,@interesAcumuladoPend,
-          @fechaBaseCronograma,@periodoIrregularN,@periodoIrregularDesde,@periodoIrregularMora,@fechaInicioIntereses)
+          @fechaBaseCronograma,@periodoIrregularN,@periodoIrregularDesde,@periodoIrregularMora,@fechaInicioIntereses,@quincenaCalendario)
       `).run(loan);
       insertSchedule(schedule);
     })();
@@ -294,6 +296,11 @@ module.exports = function crearRutasLoans(ctx) {
     }
     const conActividad = prev.some(p => p.estadoPago === 'Pagado' || p.estadoPago === 'En Mora') ||
       (+prevLoan.periodoIrregularMora || 0) > 0 || !!prevLoan.unificaDe || conCongelamiento;
+    // Bloque 5: la quincena de calendario nunca sale del body. Un quincenal que ya lo era conserva su
+    // calendario (los de 14 dias siguen de 14); uno que PASA a quincenal en esta edicion (sin
+    // actividad, el formulario lo permite) es una decision nueva: nace de calendario.
+    loan.quincenaCalendario = loan.frecuencia !== 'Quincenal' ? 0
+      : (prevLoan.frecuencia === 'Quincenal' ? (+prevLoan.quincenaCalendario === 1 ? 1 : 0) : 1);
     loan.fechaBaseCronograma = prevLoan.fechaBaseCronograma || null;
     loan.periodoIrregularN = prevLoan.periodoIrregularN || null;
     loan.periodoIrregularDesde = prevLoan.periodoIrregularDesde || null;
@@ -364,7 +371,7 @@ module.exports = function crearRutasLoans(ctx) {
         if (regularConsumedEdit === 0) schedule = buildSchedule({ ...loan, montoCOP: saldoActual });
       } else {
         const remaining = indefinidoEdit
-          ? Math.max(0, cuotasHastaHoy(inicioCuenta(loan), nextRegularNEdit, 3, loan.frecuencia || 'Mensual'))
+          ? Math.max(0, cuotasHastaHoy(inicioCuenta(loan), nextRegularNEdit, 3, loan.frecuencia || 'Mensual', esQuincenaCal(loan)))
           : Math.max(0, (loan.plazoMeses || 12) - regularConsumedEdit);
         if (remaining > 0) schedule = buildSchedule({ ...loan, montoCOP: saldoActual }, nextRegularNEdit, saldoActual, remaining);
       }
@@ -393,7 +400,7 @@ module.exports = function crearRutasLoans(ctx) {
             fechaInicio=@fechaInicio, diaPago=@diaPago, estado=@estado, notas=@notas, frecuencia=@frecuencia, fechaDevolucion=@fechaDevolucion, comprasUSD=@comprasUSD, gananciaFija=@gananciaFija,
             fechaBaseCronograma=@fechaBaseCronograma, periodoIrregularN=@periodoIrregularN,
             periodoIrregularDesde=@periodoIrregularDesde, periodoIrregularMora=@periodoIrregularMora,
-            fechaInicioIntereses=@fechaInicioIntereses
+            fechaInicioIntereses=@fechaInicioIntereses, quincenaCalendario=@quincenaCalendario
           WHERE id=@id
         `).run(loan);
         // Borrar SOLO Pendientes — Pagadas, Mora y abonos quedan intactos
@@ -1040,7 +1047,7 @@ module.exports = function crearRutasLoans(ctx) {
         catch (e) { const rem = Math.max(0, (loanN.plazoMeses || 12) - consumidas); if (rem > 0) schedule = buildSchedule(loanN, nextN, saldo, rem); }
       } else {
         const rem = loanN.modalidad === 'Intereses'
-          ? Math.max(0, cuotasHastaHoy(inicioCuenta(loanN), nextN, 3, loanN.frecuencia || 'Mensual'))
+          ? Math.max(0, cuotasHastaHoy(inicioCuenta(loanN), nextN, 3, loanN.frecuencia || 'Mensual', esQuincenaCal(loanN)))
           : Math.max(0, (loanN.plazoMeses || 12) - consumidas);
         if (rem > 0) schedule = buildSchedule(loanN, nextN, saldo, rem);
       }
@@ -1055,6 +1062,8 @@ module.exports = function crearRutasLoans(ctx) {
   function siguientePagoTras(loan, desde) {
     const freq = loan.frecuencia || 'Mensual';
     if (freq === 'Semanal') return sumarDias(desde, 7);
+    // Bloque 5: en la quincena de calendario, la siguiente fecha de cobro del prestamo.
+    if (freq === 'Quincenal' && esQuincenaCal(loan)) return getPayDate(desde, 1, +loan.diaPago || +String(loan.fechaInicio).slice(8, 10), freq, true);
     if (freq === 'Quincenal') return sumarDias(desde, 14);
     const dia = +loan.diaPago || +String(loan.fechaInicio).slice(8, 10);
     const d = new Date(desde + 'T12:00:00');
@@ -1161,7 +1170,7 @@ module.exports = function crearRutasLoans(ctx) {
       }
       const freq = loan.frecuencia || 'Mensual';
       const dias = Math.max(0, diasEntre(inicio, F));
-      const calculado = dias > 0 ? interesPeriodoParcial(curso.saldoInicial, +loan.tasaMensual || 0, freq, dias) : 0;
+      const calculado = dias > 0 ? interesPeriodoParcial(curso.saldoInicial, +loan.tasaMensual || 0, freq, dias, esQuincenaCal(loan)) : 0;
       const perdona = !!perdonar || calculado <= 0;
       const abonado = Math.round(+curso.partialPaid || 0);
       if (perdona && abonado > 0) {
@@ -1219,7 +1228,15 @@ module.exports = function crearRutasLoans(ctx) {
       const N = primeraCongelada(abierto);
       // Las fechas siguen desde el primer pago: la cuota N cae ese dia y las siguientes, cada periodo.
       let base, diaPago = loan.diaPago;
-      if (freq === 'Semanal' || freq === 'Quincenal') {
+      if (freq === 'Quincenal' && esQuincenaCal(loan)) {
+        // Bloque 5: quincena de calendario. Las cuotas siguen en los dos dias fijos que salen del
+        // primer pago (el 31 no es dia de cobro: el fin de mes es el 30).
+        diaPago = +primer.slice(8, 10);
+        base = getPayDate(primer, -N, diaPago, freq, true);
+        if (getPayDate(base, N, diaPago, freq, true) !== primer) {
+          throw new ClientError('En la quincena de calendario el cobro del fin de mes es el 30 (en febrero, el último día): elige el 30.');
+        }
+      } else if (freq === 'Semanal' || freq === 'Quincenal') {
         base = sumarDias(primer, -N * (freq === 'Semanal' ? 7 : 14));
       } else {
         const b = new Date(primer + 'T12:00:00'); b.setDate(1); b.setMonth(b.getMonth() - N);

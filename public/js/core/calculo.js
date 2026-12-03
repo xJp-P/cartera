@@ -15,6 +15,7 @@
 
 import {
   diasDelPeriodo, diasEntre, esTransitoria, interesPeriodoParcial, interesTransitoria, tasaDelPeriodo,
+  esQuincenaCal, fechaQuincenaCalendario,
 } from './dominio.js';
 
 export function pmt(r,n,pv){ return r===0?pv/n:pv*r*Math.pow(1+r,n)/(Math.pow(1+r,n)-1); }
@@ -139,7 +140,9 @@ export function fechaPagoMensual(baseISO, cuotaN, diaPago){
   return d.toISOString().split('T')[0];
 }
 // Las tres ramas de `getPayDate`: Semanal y Quincenal cuentan 7 y 14 dias desde la base.
-export function fechaPagoFrecuencia(baseISO, cuotaN, diaPago, frecuencia){
+// Bloque 5: `cal` = quincena de calendario (dos dias fijos del mes), la de los prestamos nuevos.
+export function fechaPagoFrecuencia(baseISO, cuotaN, diaPago, frecuencia, cal){
+  if(frecuencia==='Quincenal'&&cal) return fechaQuincenaCalendario(baseISO, cuotaN, diaPago);
   if(frecuencia==='Semanal'||frecuencia==='Quincenal'){
     var d=new Date(baseISO+'T12:00:00');
     if(isNaN(d)) return '';
@@ -151,14 +154,15 @@ export function fechaPagoFrecuencia(baseISO, cuotaN, diaPago, frecuencia){
 // El primer pago REGULAR: un periodo despues del inicio (7 o 14 dias, o el mismo dia del mes
 // siguiente acotado a fin de mes). Es el que la app asumia siempre, y elegirlo deja el prestamo
 // exactamente como antes.
-export function primerPagoRegular(fechaInicio, frecuencia){
+export function primerPagoRegular(fechaInicio, frecuencia, cal){
   if(!fechaInicio) return '';
-  return fechaPagoFrecuencia(fechaInicio, 1, +String(fechaInicio).slice(8,10), frecuencia||'Mensual');
+  return fechaPagoFrecuencia(fechaInicio, 1, +String(fechaInicio).slice(8,10), frecuencia||'Mensual', cal);
 }
 // El dia en que arranca el periodo regular que vence en `fecha`: un periodo antes. En Mensual,
 // el mismo dia del mes anterior acotado a fin de mes (31-mar -> 28-feb).
-export function inicioPeriodoRegular(fecha, frecuencia){
+export function inicioPeriodoRegular(fecha, frecuencia, cal){
   if(!fecha) return '';
+  if(frecuencia==='Quincenal'&&cal) return fechaQuincenaCalendario(fecha, -1, +String(fecha).slice(8,10));
   if(frecuencia==='Semanal'||frecuencia==='Quincenal') return fechaPagoFrecuencia(fecha, -1, 0, frecuencia);
   var b=new Date(fecha+'T12:00:00');
   if(isNaN(b)) return '';
@@ -169,7 +173,7 @@ export function inicioPeriodoRegular(fecha, frecuencia){
 // El primer pago de un prestamo YA guardado, con su base, su dia de pago y su frecuencia.
 export function primerPagoDe(loan){
   if(!loan||!loan.fechaInicio) return '';
-  return fechaPagoFrecuencia(loan.fechaBaseCronograma||loan.fechaInicio, 1, +loan.diaPago||+String(loan.fechaInicio).slice(8,10), loan.frecuencia||'Mensual');
+  return fechaPagoFrecuencia(loan.fechaBaseCronograma||loan.fechaInicio, 1, +loan.diaPago||+String(loan.fechaInicio).slice(8,10), loan.frecuencia||'Mensual', esQuincenaCal(loan));
 }
 // Lo que el formulario necesita para ofrecer la decision: si el periodo es irregular, cuantos
 // dias tiene y cuanto cobraria la cuota 1 de interes en cada opcion. 'completo' = el interes de
@@ -182,12 +186,12 @@ export function primerPagoDe(loan){
 //   'sinGracia'  llega antes, o el mes no deja dias que perdonar: no hay gracia posible, y la
 //                opcion por defecto sigue siendo cobrar los dias (la de 3.2.0).
 // `graciaDias` e `inicioIntereses` replican la regla de `resolverPrimerPago`.
-export function infoPrimerPeriodo(montoCOP, tasaMensual, fechaInicio, primerPago, frecuencia){
+export function infoPrimerPeriodo(montoCOP, tasaMensual, fechaInicio, primerPago, frecuencia, cal){
   var freq=frecuencia||'Mensual';
-  var regular=primerPagoRegular(fechaInicio, freq);
+  var regular=primerPagoRegular(fechaInicio, freq, cal);
   var irregular=!!primerPago&&!!regular&&primerPago!==regular&&primerPago>fechaInicio;
   var dias=(fechaInicio&&primerPago)?diasEntre(fechaInicio, primerPago):0;
-  var arranque=irregular?inicioPeriodoRegular(primerPago, freq):'';
+  var arranque=irregular?inicioPeriodoRegular(primerPago, freq, cal):'';
   var graciaDias=(irregular&&arranque>fechaInicio)?diasEntre(fechaInicio, arranque):0;
   var saldo=Math.round(+montoCOP||0);
   return {
@@ -198,7 +202,9 @@ export function infoPrimerPeriodo(montoCOP, tasaMensual, fechaInicio, primerPago
     inicioIntereses:graciaDias>0?arranque:fechaInicio,
     modoPorDefecto:graciaDias>0?'completo':'proporcional',
     interesCompleto:Math.round(saldo*tasaDelPeriodo((+tasaMensual||0)/100, freq)),
-    interesProporcional:interesPeriodoParcial(saldo, tasaMensual, freq, Math.max(1,dias))
+    interesProporcional:interesPeriodoParcial(saldo, tasaMensual, freq, Math.max(1,dias), cal),
+    // Bloque 5: en la quincena de calendario el 31 no es dia de cobro (el fin de mes es el 30).
+    dia31:!!cal&&freq==='Quincenal'&&!!primerPago&&+String(primerPago).slice(8,10)===31
   };
 }
 

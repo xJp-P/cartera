@@ -311,7 +311,7 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     ['LoanModal (Pago Unico)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Pago Unico', fechaDevolucion: '2026-10-01', gananciaInput: '10' })],
     ['LoanModal (credito abierto)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Interes Diario', tasaMensual: '3', fechaInicio: '2026-07-01' })],
     ['LoanModal (Intereses quincenal)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', tasaMensual: '4', frecuencia: 'Quincenal',
-      primerPago: X.primerPagoRegular(fIni.fechaInicio, 'Quincenal') })],
+      primerPago: X.primerPagoRegular(fIni.fechaInicio, 'Quincenal', true) })],   // bloque 5: un quincenal nuevo es de calendario
     ['LoanModal (USD, C+I)', X.LoanModal, loanBase, conF({ moneda: 'USD', montoOrigen: '1000', modalidad: 'Capital + Intereses', tasaMensual: '5', plazoMeses: '6' })],
     ['LoanModal (Prestamo)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Prestamo', tasaMensual: '0', plazoMeses: '1', fechaDevolucion: '2026-10-01' })],
     ['LoanModal (editar con actividad)', X.LoanModal, { loan: L(CI), trm: 4000, pays, clientes: [], onSave: nada, onClose: nada }],

@@ -66,7 +66,7 @@ export function UnificarModal(props){
   var sEnv = useState(false); var sending = sEnv[0], setSending = sEnv[1];
 
   var diario = modalidad === MODALIDAD_DIARIA;
-  var ppEfectivo = primerPago || primerPagoRegular(fecha, frecuencia);
+  var ppEfectivo = primerPago || primerPagoRegular(fecha, frecuencia, frecuencia === 'Quincenal');   // bloque 5: el nuevo, de calendario
   var opciones = { fecha: fecha, corridos: corridos, ganancias: gan, destino: destino, cuotasReparto: +cuotasK || 1,
     nuevo: { modalidad: modalidad, frecuencia: frecuencia, tasaMensual: tasa === '' ? undefined : +String(tasa).replace(',', '.'),
       plazo: modalidad === 'Capital + Intereses' ? (+plazo || 1) : 12, primerPago: ppEfectivo, primerPeriodo: modoPP || undefined } };

@@ -266,6 +266,12 @@ function aplicarEsquema(db) {
   try { db.exec("ALTER TABLE loans ADD COLUMN congeladoDesde TEXT"); } catch(_){}
   try { db.exec("ALTER TABLE loans ADD COLUMN congelamientos TEXT DEFAULT '[]'"); } catch(_){}
 
+  // QUINCENA DE CALENDARIO (bloque 5, post-4.1.7, decision del PO) — 1 = el prestamo quincenal cobra
+  // en dos dias fijos del mes (24 al año); 0 = cada 14 dias, como siempre. Por defecto 0: los
+  // quincenales que ya existen conservan su cronograma; solo los nuevos nacen en 1 (POST /api/loans
+  // y la unificacion). Ver "QUINCENA DE CALENDARIO" en engine.js.
+  try { db.exec("ALTER TABLE loans ADD COLUMN quincenaCalendario INTEGER DEFAULT 0"); } catch(_){}
+
   // ── Tabla de historial de acciones ──────────────────────────────────────────
   db.exec(`
     CREATE TABLE IF NOT EXISTS activity_log (

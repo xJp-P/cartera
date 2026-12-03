@@ -41,7 +41,46 @@ function pmt(r, n, pv) {
   return pv * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1);
 }
 
-function getPayDate(startISO, cuotaN, diaPago, frecuencia) {
+// ── QUINCENA DE CALENDARIO (bloque 5, post-4.1.7, decision del PO) ─────────
+// Los prestamos quincenales NUEVOS (`loans.quincenaCalendario = 1`) cobran en dos dias fijos del
+// mes, 24 veces al año, con la mitad de la tasa mensual: el mismo interes al año que un mensual.
+// Los que ya existian siguen cada 14 dias (26 cobros al año), para no mover fechas ya pactadas.
+// Los dos dias salen del dia de pago: el primero (`a`, de 1 a 15) es ese dia si es 1..15, o 15
+// menos si es 16..30; el segundo es `a + 15`, salvo `a = 15`, que va con el 30 ("15 y 30"). Los
+// dos se acotan al fin de mes (febrero). Un 31 cuenta como el 30. Ejemplos: 5 -> 5 y 20; 20 -> 5
+// y 20; 15 o 30 -> 15 y 30.
+// Las quincenas se numeran seguidas (dos por mes) y `getPayDate(base, n)` es la n-esima despues
+// de la que contiene `base`. Con la base en un dia de cobro, la cuota 1 cae una quincena despues.
+function esQuincenaCal(loan) {
+  return !!loan && (loan.frecuencia || 'Mensual') === 'Quincenal' && +loan.quincenaCalendario === 1;
+}
+function primerDiaQuincena(diaPago) {
+  const d = Math.max(1, Math.min(31, Math.round(+diaPago || 1)));
+  return d >= 30 ? 15 : ((d - 1) % 15) + 1;
+}
+function diaDeQuincena(a, anio, mes0, segunda) {
+  const ult = new Date(anio, mes0 + 1, 0).getDate();
+  return Math.min(segunda ? a + 15 : a, ult);
+}
+// Indice de la quincena de cobro en la que cae `iso`, o de la ultima antes (piso).
+function quincenaPiso(iso, a) {
+  const y = +iso.slice(0, 4), m0 = +iso.slice(5, 7) - 1, d = +iso.slice(8, 10);
+  const ym = y * 12 + m0;
+  if (d >= diaDeQuincena(a, y, m0, true)) return ym * 2 + 1;
+  if (d >= diaDeQuincena(a, y, m0, false)) return ym * 2;
+  return ym * 2 - 1;
+}
+function fechaDeQuincena(k, a) {
+  const ym = Math.floor(k / 2), segunda = k - ym * 2 === 1;
+  const y = Math.floor(ym / 12), m0 = ym - y * 12;
+  return y + '-' + String(m0 + 1).padStart(2, '0') + '-' + String(diaDeQuincena(a, y, m0, segunda)).padStart(2, '0');
+}
+
+function getPayDate(startISO, cuotaN, diaPago, frecuencia, cal) {
+  if (frecuencia === 'Quincenal' && cal) {
+    const a = primerDiaQuincena(diaPago);
+    return fechaDeQuincena(quincenaPiso(String(startISO).slice(0, 10), a) + cuotaN, a);
+  }
   const d = new Date(startISO + 'T12:00:00');
   if (frecuencia === 'Semanal') {
     d.setDate(d.getDate() + cuotaN * 7);
@@ -75,14 +114,14 @@ function tasaPeriodo(tasaMensual, frecuencia) {
  * startN tambien determina el offset de fecha: cuotaN=5 => mes 5 desde fechaInicio
  */
 // Para Intereses: calcular cuántas cuotas generar hasta N períodos adelante de hoy
-function cuotasHastaHoy(fechaInicio, startN, periodosAdelante, frecuencia) {
+function cuotasHastaHoy(fechaInicio, startN, periodosAdelante, frecuencia, cal) {
   const hoy = new Date();
   const inicio = new Date(fechaInicio + 'T12:00:00');
   const diffMs = hoy - inicio;
   const diasDiff = diffMs / (24 * 60 * 60 * 1000);
   var periodosDesdeInicio;
   if (frecuencia === 'Semanal') periodosDesdeInicio = Math.ceil(diasDiff / 7);
-  else if (frecuencia === 'Quincenal') periodosDesdeInicio = Math.ceil(diasDiff / 14);
+  else if (frecuencia === 'Quincenal') periodosDesdeInicio = Math.ceil(diasDiff / (cal ? 15.22 : 14));
   else periodosDesdeInicio = Math.ceil(diasDiff / 30.44);
   periodosDesdeInicio += periodosAdelante;
   return Math.max(3, periodosDesdeInicio - startN + 1);
@@ -117,11 +156,12 @@ function buildSchedule(loan, startN, startSaldo, numCuotas) {
   startN = startN || 1;
   const { id, nombre, tasaMensual, modalidad, fechaInicio, diaPago } = loan;
   const freq = loan.frecuencia || 'Mensual';
+  const cal = esQuincenaCal(loan);   // bloque 5: quincena de calendario
   // Base para las FECHAS del cronograma (aplazamiento por cambio de dia de pago). NULL -> fechaInicio.
   const baseCron = loan.fechaBaseCronograma || fechaInicio;
   const montoCOP = startSaldo !== undefined ? startSaldo : loan.montoCOP;
   const indefinido = modalidad === 'Intereses';
-  const totalCuotas = numCuotas !== undefined ? numCuotas : (indefinido ? cuotasHastaHoy(inicioCuenta(loan), startN, 3, freq) : (loan.plazoMeses || 12));
+  const totalCuotas = numCuotas !== undefined ? numCuotas : (indefinido ? cuotasHastaHoy(inicioCuenta(loan), startN, 3, freq, cal) : (loan.plazoMeses || 12));
   const r = tasaPeriodo(tasaMensual / 100, freq);
   let saldo = montoCOP;
   // CONGELAR (post-4.1.6): las cuotas de CIERRE que caen en esta generacion no amortizan, asi que
@@ -143,7 +183,7 @@ function buildSchedule(loan, startN, startSaldo, numCuotas) {
   // (origCOP - Σ abonoCapital de Pagadas) no contaba el capital cobrado -> saldo fantasma en
   // prestamos ya saldados. Ahora es byte-identico a lo que 'Pago Unico' persiste con ganancia 0.
   if (modalidad === 'Prestamo') {
-    var fechaCuota = loan.fechaDevolucion || getPayDate(baseCron, 1, diaPago, freq);
+    var fechaCuota = loan.fechaDevolucion || getPayDate(baseCron, 1, diaPago, freq, cal);
     rows.push({
       id: `${id}-1`, prestamoId: id, nombreCliente: nombre, cuotaN: 1,
       fechaPago: fechaCuota,
@@ -160,7 +200,7 @@ function buildSchedule(loan, startN, startSaldo, numCuotas) {
   // abonoCapital carga el capital → entra al calculo de Saldo Pendiente
   // cuotaTotal = capital + ganancia → entra al Recaudo del mes
   if (modalidad === 'Pago Unico') {
-    var fechaCuotaPU = loan.fechaDevolucion || getPayDate(baseCron, 1, diaPago, freq);
+    var fechaCuotaPU = loan.fechaDevolucion || getPayDate(baseCron, 1, diaPago, freq, cal);
     var capitalPU = Math.round(montoCOP);
     var gananciaPU = Math.round(+loan.gananciaFija || 0);
     rows.push({
@@ -236,7 +276,7 @@ function buildSchedule(loan, startN, startSaldo, numCuotas) {
     const saldoFinal = Math.max(0, saldo - capital);
     rows.push({
       id: `${id}-${cuotaN}`, prestamoId: id, nombreCliente: nombre, cuotaN: cuotaN,
-      fechaPago: getPayDate(baseCron, cuotaN, diaPago, freq),
+      fechaPago: getPayDate(baseCron, cuotaN, diaPago, freq, esQuincenaCal(loan)),
       saldoInicial: saldo, interesPeriodo: interes,
       abonoCapital: capital, cuotaTotal: cuota,
       saldoFinal: saldoFinal,
@@ -313,7 +353,7 @@ function buildScheduleFixedPMT(loan, startN, saldoInicial, cuotaFija) {
       prestamoId: id,
       nombreCliente: nombre,
       cuotaN: cuotaN,
-      fechaPago: getPayDate(baseCron, cuotaN, diaPago, freq),
+      fechaPago: getPayDate(baseCron, cuotaN, diaPago, freq, esQuincenaCal(loan)),
       saldoInicial: Math.round(saldo),
       interesPeriodo: Math.round(interes),
       abonoCapital: Math.round(capital),
@@ -509,9 +549,10 @@ function interesDeTramo(saldo, tasaMensual, dias) {
 // QUINCENA 14 (no 15: es el calendario que el motor usa desde siempre, y el PO decidio
 // conservarlo en este ciclo para no mover las fechas de los prestamos quincenales vivos).
 // El mes se cuenta como 30, la convencion de siempre del prorrateo.
-function diasDelPeriodo(frecuencia) {
+// Bloque 5: la quincena de CALENDARIO (`cal`) cuenta 15 dias, medio mes de 30 (la convencion del mes).
+function diasDelPeriodo(frecuencia, cal) {
   if (frecuencia === 'Semanal') return 7;
-  if (frecuencia === 'Quincenal') return 14;
+  if (frecuencia === 'Quincenal') return cal ? 15 : 14;
   return 30;
 }
 // `interes = interes de una cuota normal x dias reales / dias del periodo`.
@@ -527,11 +568,11 @@ function diasDelPeriodo(frecuencia) {
 //   - SEMANAL / QUINCENAL: `round(saldo x r x (dias / P))`, con `r` calculada EXACTAMENTE
 //     como la calcula `buildSchedule`. Con dias === P el factor es 1 exacto y el resultado
 //     es la cuota normal al peso, por construccion.
-function interesPeriodoParcial(saldo, tasaMensual, frecuencia, dias) {
+function interesPeriodoParcial(saldo, tasaMensual, frecuencia, dias, cal) {
   if (frecuencia !== 'Semanal' && frecuencia !== 'Quincenal') return interesDeTramo(saldo, tasaMensual, dias);
   if (!(dias > 0) || !(saldo > 0)) return 0;
   const r = tasaPeriodo((+tasaMensual || 0) / 100, frecuencia);
-  return Math.round(saldo * r * (dias / diasDelPeriodo(frecuencia)));
+  return Math.round(saldo * r * (dias / diasDelPeriodo(frecuencia, cal)));
 }
 
 /**
@@ -706,7 +747,7 @@ function transitoriaDe(loan, row) {
   // 3.3.0: el prorrateo se mide con el periodo de la frecuencia del prestamo. Sin
   // `frecuencia` (la migracion de los datos viejos, que solo pudieron nacer mensuales)
   // es mensual, o sea la formula de siempre.
-  const prorrateado = interesPeriodoParcial(row.saldoInicial, loan.tasaMensual, loan.frecuencia || 'Mensual', dias);
+  const prorrateado = interesPeriodoParcial(row.saldoInicial, loan.tasaMensual, loan.frecuencia || 'Mensual', dias, esQuincenaCal(loan));
   const mora = Math.max(0, Math.round(+loan.periodoIrregularMora || 0));
   const interes = prorrateado + mora;
   // `ajuste` = lo que la transitoria cambia sobre la cuota de mes completo. Con signo:
@@ -779,12 +820,13 @@ function fechaIsoValida(s) {
   const d = new Date(s + 'T12:00:00');
   return !isNaN(d) && d.toISOString().slice(0, 10) === s;
 }
-function primerPagoRegular(fechaInicio, frecuencia) {
-  return getPayDate(fechaInicio, 1, +String(fechaInicio).slice(8, 10), frecuencia || 'Mensual');
+function primerPagoRegular(fechaInicio, frecuencia, cal) {
+  return getPayDate(fechaInicio, 1, +String(fechaInicio).slice(8, 10), frecuencia || 'Mensual', cal);
 }
 // El dia en que arranca el periodo regular que vence en `fecha`: un periodo antes. En Mensual,
 // el mismo dia del mes anterior acotado a fin de mes (31-mar -> 28-feb), la regla de getPayDate.
-function inicioPeriodoRegular(fecha, frecuencia) {
+function inicioPeriodoRegular(fecha, frecuencia, cal) {
+  if (frecuencia === 'Quincenal' && cal) return getPayDate(fecha, -1, +String(fecha).slice(8, 10), frecuencia, true);
   if (frecuencia === 'Semanal' || frecuencia === 'Quincenal') return sumarDias(fecha, -diasDelPeriodo(frecuencia));
   const b = new Date(fecha + 'T12:00:00');
   b.setDate(1);                       // evita el desborde de mes antes de restar
@@ -807,8 +849,12 @@ function resolverPrimerPago(loan, primerPago, primerPeriodo) {
   if (!fechaIsoValida(loan.fechaInicio)) throw new ClientError('Fecha de inicio inválida: "' + loan.fechaInicio + '".');
   if (!fechaIsoValida(primerPago)) throw new ClientError('Fecha del primer pago inválida: "' + primerPago + '".');
   if (primerPago <= loan.fechaInicio) throw new ClientError('El primer pago debe ser posterior a la fecha de inicio.');
+  const cal = esQuincenaCal(loan);
+  if (cal && +primerPago.slice(8, 10) === 31) {
+    throw new ClientError('En la quincena de calendario el cobro del fin de mes es el 30 (en febrero, el último día): elige el 30.');
+  }
   const sinTransitoria = { periodoIrregularN: null, periodoIrregularDesde: null, periodoIrregularMora: 0 };
-  if (primerPago === primerPagoRegular(loan.fechaInicio, freq)) {
+  if (primerPago === primerPagoRegular(loan.fechaInicio, freq, cal)) {
     return Object.assign({ irregular: false, diaPago: +loan.fechaInicio.slice(8, 10), fechaBaseCronograma: null,
       fechaInicioIntereses: loan.fechaInicio }, sinTransitoria);
   }
@@ -819,16 +865,16 @@ function resolverPrimerPago(loan, primerPago, primerPeriodo) {
     b.setMonth(b.getMonth() - 1);
     base = b.toISOString().split('T')[0];
   } else {
-    base = inicioPeriodoRegular(primerPago, freq);
+    base = inicioPeriodoRegular(primerPago, freq, cal);
   }
   const dia = +primerPago.slice(8, 10);
   // Defensivo: la base tiene que reproducir la fecha elegida con el MISMO calculo del motor.
-  if (getPayDate(base, 1, dia, freq) !== primerPago) {
+  if (getPayDate(base, 1, dia, freq, cal) !== primerPago) {
     throw new ClientError('No se pudo fijar el primer pago en ' + primerPago + '.');
   }
   const proporcional = modo === 'proporcional' && (+loan.tasaMensual || 0) > 0;
   // Desde cuando corre el interes: el dia del prestamo, salvo que se perdonen dias muertos.
-  const arranque = inicioPeriodoRegular(primerPago, freq);
+  const arranque = inicioPeriodoRegular(primerPago, freq, cal);
   const fechaInicioIntereses = (modo === 'completo' && arranque > loan.fechaInicio) ? arranque : loan.fechaInicio;
   return Object.assign({ irregular: true, diaPago: dia, fechaBaseCronograma: base, fechaInicioIntereses },
     proporcional ? { periodoIrregularN: 1, periodoIrregularDesde: loan.fechaInicio, periodoIrregularMora: 0 } : sinTransitoria);
@@ -853,6 +899,7 @@ module.exports = {
   devengoDiario,
   pmt,
   getPayDate,
+  esQuincenaCal,
   tasaPeriodo,
   cuotasHastaHoy,
   buildSchedule,

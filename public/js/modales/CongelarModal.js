@@ -25,7 +25,7 @@
 
 import { ABtn, Fld, Modal } from '../componentes/base.js';
 import { copToUsd, fmt } from '../core/format.js';
-import { pendCuota, MODALIDAD_DIARIA } from '../core/dominio.js';
+import { pendCuota, MODALIDAD_DIARIA, esQuincenaCal } from '../core/dominio.js';
 import { cgPlanCongelar, cgPlanDescongelar } from '../core/congelar.js';
 import { opModalidad, opCorta, opCortaAnio } from '../core/operacion.js';
 import { h, useState } from '../core/react.js';
@@ -248,7 +248,7 @@ export function DescongelarModal(props){
         h('button', { onClick: onClose, className: 'v4m-pulsa cgm-cancelar' }, 'Cancelar'),
         h(ABtn, { tono: 'pri', icon: 'refresh', label: sending ? 'Descongelando…' : 'Descongelar', disabled: !ok || sending, onClick: submit })));
   }
-  var sugeridoTxt = freq === 'Semanal' ? 'una semana después' : freq === 'Quincenal' ? 'dos semanas después' : 'el siguiente día ' + (+loan.diaPago || '');
+  var sugeridoTxt = freq === 'Semanal' ? 'una semana después' : freq === 'Quincenal' ? (esQuincenaCal(loan) ? 'la siguiente quincena' : 'dos semanas después') : 'el siguiente día ' + (+loan.diaPago || '');
   var p1 = plan.primera, nrm = plan.normal;
   var cierrePend = ok && ab && !ab.perdona ? plan.schedule.filter(function(p){ return p.cuotaN === +ab.cuotaN; })[0] : null;
 

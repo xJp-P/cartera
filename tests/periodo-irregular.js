@@ -489,7 +489,8 @@ function cargarFront() {
   const ctx = vm.createContext(sb);
   vm.runInContext(orden.join('\n'), ctx);
   return vm.runInContext('({planCascada,cobrableTotal,filasPreview,aplicarTransitoriaPreview,interesTransitoria,esTransitoria,imputarCobros,_pmt,_tasaPeriodo,' +
-    'fechaPagoMensual,fechaPagoFrecuencia,primerPagoRegular,primerPagoDe,inicioPeriodoRegular,infoPrimerPeriodo,tasaDelPeriodo,diasDelPeriodo,interesPeriodoParcial})', ctx);
+    'fechaPagoMensual,fechaPagoFrecuencia,primerPagoRegular,primerPagoDe,inicioPeriodoRegular,infoPrimerPeriodo,tasaDelPeriodo,diasDelPeriodo,interesPeriodoParcial,' +
+    'fechaQuincenaCalendario,diasQuincenaCalendario,esQuincenaCal})', ctx);
 }
 
 async function seccionE() {
@@ -1084,14 +1085,15 @@ async function seccionL() {
     marcada(sgP, 1) && sgP.t.indexOf(X.fmt(motorSem('proporcional')[0].cuotaTotal)) !== -1 && !tiene(sgP, 'Sin interés:') &&
     tiene(sgP, 'El interés de los 12 días se cobra completo en la primera cuota.'));
 
-  R.seccion('L3 — quincenal con dias de sobra');
+  // Bloque 5: un quincenal NUEVO cobra en quincenas de calendario (el 17 -> el 2 y el 17 de cada mes).
+  R.seccion('L3 — quincenal con dias de sobra (quincena de calendario)');
   const qg = vista(Object.assign({}, FS, { frecuencia: 'Quincenal', primerPago: '2026-08-17' }));
-  R.check('L3 "mas que una quincena normal (14 dias)"; "Perdonar 6 dias" marcado con una quincena ($ 200.000); "Cobrar los 20 dias" ($ 285.714)',
-    tiene(qg, 'más que una quincena normal (14 días)') && marcada(qg, 0) && qg.t.indexOf('Perdonar 6 días (dar días de gracia)') !== -1 &&
-    qg.t.indexOf('(interés ' + X.fmt(200000) + ')') !== -1 && qg.t.indexOf('Cobrar los 20 días') !== -1 && qg.t.indexOf('(interés ' + X.fmt(285714) + ')') !== -1,
+  R.check('L3 "mas que una quincena normal (medio mes)"; "Perdonar 5 dias" marcado con una quincena ($ 200.000); "Cobrar los 20 dias" ($ 266.667 = 20/15 de quincena)',
+    tiene(qg, 'más que una quincena normal (medio mes)') && marcada(qg, 0) && qg.t.indexOf('Perdonar 5 días (dar días de gracia)') !== -1 &&
+    qg.t.indexOf('(interés ' + X.fmt(200000) + ')') !== -1 && qg.t.indexOf('Cobrar los 20 días') !== -1 && qg.t.indexOf('(interés ' + X.fmt(266667) + ')') !== -1,
     qg.todo.slice(0, 800));
-  R.check('L3 la cadencia: "un lunes de por medio (cada 14 dias)"; la gracia del 28-jul al 3-ago',
-    tiene(qg, 'después, un lunes de por medio (cada 14 días)') && tiene(qg, 'Sin interés: 28 de jul al 3 de ago'));
+  R.check('L3 la cadencia: "el 2 y el 17 de cada mes"; la gracia del 28-jul al 2-ago',
+    tiene(qg, 'después, el 2 y el 17 de cada mes') && tiene(qg, 'Sin interés: 28 de jul al 2 de ago'), qg.todo.slice(0, 900));
   const mg = vista(Object.assign({}, FS, { frecuencia: 'Mensual', primerPago: '2026-10-15' }));
   R.check('L3 mensual: "mas que un mes normal", "Perdonar 49 dias" marcado con un mes ($ 400.000)',
     tiene(mg, 'más que un mes normal. ¿Qué hacer con los días de más?') && marcada(mg, 0) && mg.t.indexOf('Perdonar 49 días (dar días de gracia)') !== -1 &&
@@ -1116,7 +1118,7 @@ async function seccionL() {
 
   R.seccion('L5 — primer pago regular: sin pregunta, con la cadencia de la frecuencia');
   for (const [f, pp, txt] of [['Semanal', '2026-08-04', 'Una semana después del inicio · después, cada martes'],
-    ['Quincenal', '2026-08-11', 'Dos semanas después del inicio · después, un martes de por medio (cada 14 días)'],
+    ['Quincenal', '2026-08-13', 'Una quincena después del inicio · después, el 13 y el 28 de cada mes'],
     ['Mensual', '2026-08-28', 'Un mes después del inicio · después, el 28 de cada mes']]) {
     const v = vista(Object.assign({}, FS, { frecuencia: f, primerPago: pp, primerPagoManual: false }));
     R.check('L5 ' + f + ': "' + txt + '"', tiene(v, txt) && !tiene(v, 'PRIMER PERIODO') && v.radios.length === 0, v.todo.slice(0, 600));
@@ -1128,8 +1130,8 @@ async function seccionL() {
   const aMen = Object.assign({}, FS, { frecuencia: 'Mensual', primerPago: '2026-08-28', primerPagoManual: false });
   const aSem = accion(aMen, {}, a => selFreq(a).props.onChange({ target: { value: 'Semanal' } }));
   const aQui = accion(aMen, {}, a => selFreq(a).props.onChange({ target: { value: 'Quincenal' } }));
-  R.check('L6 cambiar a Semanal / Quincenal mueve el primer pago no elegido a 7 / 14 dias (4-ago / 11-ago)',
-    aSem.frecuencia === 'Semanal' && aSem.primerPago === '2026-08-04' && aQui.frecuencia === 'Quincenal' && aQui.primerPago === '2026-08-11', { aSem, aQui });
+  R.check('L6 cambiar a Semanal / Quincenal mueve el primer pago no elegido a 7 dias / la quincena siguiente de calendario (4-ago / 13-ago)',
+    aSem.frecuencia === 'Semanal' && aSem.primerPago === '2026-08-04' && aQui.frecuencia === 'Quincenal' && aQui.primerPago === '2026-08-13', { aSem, aQui });
   const aMan = accion(Object.assign({}, aMen, { primerPago: '2026-09-20', primerPagoManual: true }), {}, a => selFreq(a).props.onChange({ target: { value: 'Semanal' } }));
   R.check('L6 un primer pago elegido a mano no se mueve al cambiar la frecuencia', aMan.frecuencia === 'Semanal' && aMan.primerPago === '2026-09-20');
   const aIni = accion(Object.assign({}, FS, { primerPago: '2026-08-04', primerPagoManual: false }), {},
@@ -1166,7 +1168,7 @@ async function seccionL() {
     const casos = [
       ['semanal perdonando 5 dias', Object.assign({}, FS, { nombre: 'L8a', primerPago: '2026-08-09' }), '2026-08-02', 92379, null],
       ['semanal cobrando los 12 dias', Object.assign({}, FS, { nombre: 'L8b', primerPago: '2026-08-09', primerPeriodo: 'proporcional', primerPeriodoCaso: 'gracia' }), '2026-07-28', 158364, 1],
-      ['quincenal perdonando 6 dias', Object.assign({}, FS, { nombre: 'L8c', frecuencia: 'Quincenal', primerPago: '2026-08-17' }), '2026-08-03', 200000, null],
+      ['quincenal (calendario) perdonando 5 dias', Object.assign({}, FS, { nombre: 'L8c', frecuencia: 'Quincenal', primerPago: '2026-08-17' }), '2026-08-02', 200000, null],
       ['semanal corto (4 dias, por defecto)', Object.assign({}, FS, { nombre: 'L8d', primerPago: '2026-08-01' }), '2026-07-28', 52788, 1],
       ['mensual perdonando 49 dias', Object.assign({}, FS, { nombre: 'L8e', frecuencia: 'Mensual', primerPago: '2026-10-15' }), '2026-09-15', 400000, null],
       ['Intereses semanal perdonando', Object.assign({}, FS, { nombre: 'L8f', modalidad: 'Intereses', plazoMeses: '', primerPago: '2026-08-09' }), '2026-08-02', 92379, null],
@@ -2047,6 +2049,167 @@ function seccionD() {
     (eng.match(/return aplicarCargaTrasladada\(loan, aplicarPeriodoIrregular\(loan, (rows|vivas)\), [^)]+\);/g) || []).length === 2);
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// N — BLOQUE 5: LA QUINCENA DE CALENDARIO (decision del PO)
+// ═════════════════════════════════════════════════════════════════════════════
+// Los quincenales NUEVOS cobran en dos dias fijos del mes (el dia de pago y 15 despues; el 15 o el
+// 30 -> "15 y 30"; acotado al fin de mes), 24 veces al año, con media tasa mensual. Los que ya
+// existian (quincenaCalendario = 0) siguen cada 14 dias. N1 fija las fechas contra una referencia
+// armada APARTE; N2, los 24 cobros al año; N3, el espejo del formulario; N4-N7, el server real.
+async function seccionN() {
+  const { getPayDate, resolverPrimerPago, primerPagoRegular } = engine;
+  const Fr = cargarFront();
+  // Referencia independiente: la lista de los dias de cobro de 2024 a 2031 y "la n-esima despues de
+  // la ultima que no pasa de la base".
+  const pad = n => String(n).padStart(2, '0');
+  function listaCobros(diaPago) {
+    const d = Math.max(1, Math.min(31, diaPago));
+    const a = d >= 30 ? 15 : ((d - 1) % 15) + 1;
+    const out = [];
+    for (let y = 2024; y <= 2031; y++) for (let m = 1; m <= 12; m++) {
+      const ult = new Date(y, m, 0).getDate();
+      out.push(y + '-' + pad(m) + '-' + pad(Math.min(a, ult)), y + '-' + pad(m) + '-' + pad(Math.min(a + 15, ult)));
+    }
+    return out;
+  }
+  function referencia(base, n, dia) {
+    const l = listaCobros(dia);
+    let k = -1;
+    for (let i = 0; i < l.length; i++) if (l[i] <= base) k = i;
+    return l[k + n];
+  }
+  R.seccion('N1 — las fechas: motor == formulario == una referencia armada aparte');
+  let casos = 0; const malos = [];
+  for (let off = 0; off < 760; off += 3) {
+    const base = sumarDias('2025-12-20', off);
+    for (const dia of [1, 5, 13, 14, 15, 16, 20, 28, 29, 30, 31]) for (const n of [-2, -1, 0, 1, 2, 7, 24, 25]) {
+      casos++;
+      const m = getPayDate(base, n, dia, 'Quincenal', true), f = Fr.fechaQuincenaCalendario(base, n, dia), r = referencia(base, n, dia);
+      if (m !== r || f !== r) { if (malos.length < 5) malos.push({ base, dia, n, m, f, r }); else malos.length++; }
+    }
+  }
+  R.check('N1 ' + casos + ' fechas: el motor, el formulario y la referencia coinciden', malos.length === 0 && casos > 20000, malos.slice(0, 5));
+  R.check('N1 los dias de cobro: 5 -> 5 y 20; 20 -> 5 y 20; 15, 30 y 31 -> 15 y 30; 14 -> 14 y 29',
+    JSON.stringify([5, 20, 15, 30, 31, 14].map(d => Fr.diasQuincenaCalendario(d))) === JSON.stringify([[5, 20], [5, 20], [15, 30], [15, 30], [15, 30], [14, 29]]));
+  R.check('N1 en febrero el segundo cobro es el ultimo dia (2026: 14 y 28; 2028 bisiesto: 14 y 29); el 15 y 30 cae el 28-feb',
+    getPayDate('2026-02-14', 1, 14, 'Quincenal', true) === '2026-02-28' && getPayDate('2028-02-14', 1, 14, 'Quincenal', true) === '2028-02-29' &&
+    getPayDate('2026-02-15', 1, 15, 'Quincenal', true) === '2026-02-28' && getPayDate('2026-02-28', 1, 30, 'Quincenal', true) === '2026-03-15');
+
+  R.seccion('N2 — 24 cobros al año, cada uno con media tasa mensual (antes 26 cada 14 dias)');
+  const C = { id: 'Q', nombre: 'q', modalidad: 'Capital + Intereses', tasaMensual: 10, plazoMeses: 24, montoCOP: 2400000,
+    fechaInicio: '2026-01-05', diaPago: 5, frecuencia: 'Quincenal', quincenaCalendario: 1 };
+  const cal = buildSchedule(C), viejo = buildSchedule(Object.assign({}, C, { quincenaCalendario: 0 }));
+  R.check('N2 las 24 cuotas caen el 5 y el 20 y la 24 cae justo un año despues (5-ene-2027)',
+    cal.length === 24 && cal.every(p => /-(05|20)$/.test(p.fechaPago)) && cal[23].fechaPago === '2027-01-05' && cal[0].fechaPago === '2026-01-20',
+    cal.map(p => p.fechaPago));
+  R.check('N2 la cuota 1 cobra media tasa mensual sobre el capital (2.400.000 x 5% = 120.000)', cal[0].interesPeriodo === 120000);
+  R.check('N2 el mismo prestamo con el calendario viejo sigue cada 14 dias (la 24 cae el 7-dic-2026, 24 x 14 = 336 dias)',
+    viejo.length === 24 && viejo[0].fechaPago === '2026-01-19' && viejo[23].fechaPago === '2026-12-07', [viejo[0].fechaPago, viejo[23].fechaPago]);
+  R.check('N2 el interes de un periodo parcial: 15 dias = una quincena entera (calendario); 14 = una entera (viejo)',
+    engine.interesPeriodoParcial(1000000, 10, 'Quincenal', 15, true) === 50000 && engine.interesPeriodoParcial(1000000, 10, 'Quincenal', 14, false) === 50000 &&
+    Fr.interesPeriodoParcial(1000000, 10, 'Quincenal', 15, true) === 50000 && Fr.interesPeriodoParcial(1000000, 10, 'Quincenal', 10, true) === 33333);
+
+  R.seccion('N3 — el primer pago del formulario contra el motor, en quincena de calendario');
+  const K4 = 4000000, B = { id: 'N', nombre: 'n', modalidad: 'Capital + Intereses', tasaMensual: 10, plazoMeses: 8, montoCOP: K4, montoOrigen: K4,
+    moneda: 'COP', frecuencia: 'Quincenal', quincenaCalendario: 1 };
+  const malos3 = []; let n3 = 0, d31 = 0; const conteo = { regular: 0, gracia: 0, sinGracia: 0 };
+  for (const ini of ['2026-07-28', '2026-01-31', '2026-02-28', '2026-03-15', '2026-12-30', '2026-05-01']) {
+    const loan = Object.assign({}, B, { fechaInicio: ini, diaPago: +ini.slice(8, 10) });
+    if (Fr.primerPagoRegular(ini, 'Quincenal', true) !== primerPagoRegular(ini, 'Quincenal', true)) malos3.push({ ini, m: 'regular' });
+    for (let d = 1; d <= 120; d++) {
+      n3++;
+      const pp = sumarDias(ini, d);
+      const info = Fr.infoPrimerPeriodo(K4, 10, ini, pp, 'Quincenal', true);
+      const malo = m => { if (malos3.length < 5) malos3.push({ ini, d, pp, m }); };
+      if (+pp.slice(8, 10) === 31) {
+        d31++;
+        let rechazo = false; try { resolverPrimerPago(loan, pp, 'completo'); } catch (e) { rechazo = /elige el 30/.test(e.message); }
+        if (!info.dia31 || !rechazo) malo('el 31 no es dia de cobro');
+        continue;
+      }
+      conteo[info.caso]++;
+      const rC = resolverPrimerPago(loan, pp, 'completo');
+      if (info.irregular !== rC.irregular) { malo('irregular'); continue; }
+      if (info.inicioIntereses !== rC.fechaInicioIntereses) malo('arranque');
+      const conC = Object.assign({}, loan, rC), conP = Object.assign({}, loan, resolverPrimerPago(loan, pp, 'proporcional'));
+      if (Fr.primerPagoDe(conC) !== pp || Fr.primerPagoDe(conP) !== pp) malo('primer pago guardado');
+      const rowsC = buildSchedule(conC), rowsP = buildSchedule(conP);
+      if (rowsC[0].fechaPago !== pp || rowsP[0].fechaPago !== pp) malo('cuota 1 en la fecha elegida');
+      if (!info.irregular) continue;
+      if (info.interesCompleto !== rowsC[0].interesPeriodo) malo('interes de una quincena');
+      if (info.interesProporcional !== rowsP[0].interesPeriodo) malo('interes de los dias');
+    }
+  }
+  R.check('N3 ' + n3 + ' primeros pagos: regular, caso, arranque, primer pago guardado, cuota 1 e interes de cada opcion, formulario == motor',
+    malos3.length === 0, malos3);
+  R.check('N3 ANTI-VACIO: hay regulares, con dias de sobra, cortos y dias 31 (rechazados)',
+    conteo.regular >= 5 && conteo.gracia >= 300 && conteo.sinGracia >= 5 && d31 >= 3, { conteo, d31 });
+
+  const S = await arrancar(bdVacia('periodo-irregular-n'));
+  try {
+    R.seccion('N4 — el server: un quincenal nuevo nace de calendario; uno viejo conserva sus 14 dias');
+    const BQ = { montoOrigen: 2000000, montoCOP: 2000000, tasaMensual: 10, plazoMeses: 6, modalidad: 'Capital + Intereses',
+      fechaInicio: '2026-07-05', diaPago: 5, frecuencia: 'Quincenal' };
+    const idQ = await crear(S, Object.assign({ nombre: 'N4 quincenal' }, BQ));
+    const fq = filasDe(S, idQ);
+    R.check('N4 POST: quincenaCalendario = 1 y las cuotas el 20 y el 5 (20-jul, 5-ago, 20-ago ...)',
+      +loanDe(S, idQ).quincenaCalendario === 1 && fq.map(p => p.fechaPago).join(',') === '2026-07-20,2026-08-05,2026-08-20,2026-09-05,2026-09-20,2026-10-05',
+      fq.map(p => p.fechaPago));
+    const idM = await crear(S, Object.assign({ nombre: 'N4 mensual' }, BQ, { frecuencia: 'Mensual' }));
+    R.check('N4 un mensual nace con quincenaCalendario = 0', +loanDe(S, idM).quincenaCalendario === 0);
+    const idPide = await crear(S, Object.assign({ nombre: 'N4 pide', quincenaCalendario: 0 }, BQ));
+    R.check('N4 la marca nunca sale del body: un quincenal nuevo que pide 0 nace de calendario igual', +loanDe(S, idPide).quincenaCalendario === 1);
+    // Un quincenal VIEJO: se fabrica con la marca en 0 y su cronograma de 14 dias.
+    const idV = await crear(S, Object.assign({ nombre: 'N4 viejo' }, BQ));
+    escribir(S.dbPath, d => {
+      d.prepare('UPDATE loans SET quincenaCalendario = 0 WHERE id = ?').run(idV);
+      d.prepare('DELETE FROM payments WHERE prestamoId = ?').run(idV);
+    });
+    await recalcular(S);
+    const fv = filasDe(S, idV).map(p => p.fechaPago);
+    R.check('N4 Sincronizar regenera un quincenal viejo cada 14 dias (19-jul, 2-ago, 16-ago ...)',
+      fv.join(',') === '2026-07-19,2026-08-02,2026-08-16,2026-08-30,2026-09-13,2026-09-27', fv);
+    const put = await pedir(S, 'PUT', '/api/loans/' + idV, Object.assign({}, BASE_LOAN, BQ, { nombre: 'N4 viejo', notas: 'editado', quincenaCalendario: 1 }));
+    R.check('N4 editar un quincenal viejo (aunque el body pida 1) lo deja de 14 dias', put.status === 200 && +loanDe(S, idV).quincenaCalendario === 0 &&
+      filasDe(S, idV).map(p => p.fechaPago).join(',') === fv.join(','), put.json);
+    const putM = await pedir(S, 'PUT', '/api/loans/' + idM, Object.assign({}, BASE_LOAN, BQ, { nombre: 'N4 mensual', frecuencia: 'Quincenal' }));
+    R.check('N4 un mensual sin actividad que pasa a quincenal es una decision nueva: nace de calendario',
+      putM.status === 200 && +loanDe(S, idM).quincenaCalendario === 1 && filasDe(S, idM)[0].fechaPago === '2026-07-20', putM.json);
+
+    R.seccion('N5 — el 31 no es dia de cobro en la quincena de calendario');
+    const r31 = await pedir(S, 'POST', '/api/loans', Object.assign({}, BASE_LOAN, BQ, { nombre: 'N5', primerPago: '2026-08-31', primerPeriodo: 'completo' }));
+    R.check('N5 un primer pago el 31 responde 400 y dice que elija el 30', r31.status === 400 && /elige el 30/.test(r31.json && r31.json.error), r31.json);
+    const r30 = await pedir(S, 'POST', '/api/loans', Object.assign({}, BASE_LOAN, BQ, { nombre: 'N5b', primerPago: '2026-07-30', primerPeriodo: 'completo' }));
+    const f30 = r30.status === 201 ? filasDe(S, r30.json.id).map(p => p.fechaPago) : [];
+    R.check('N5 con el 30: "15 y 30" (30-jul, 15-ago, 30-ago, 15-sep, 30-sep, 15-oct)', f30.join(',') === '2026-07-30,2026-08-15,2026-08-30,2026-09-15,2026-09-30,2026-10-15', f30);
+
+    R.seccion('N6 — un quincenal de solo intereses: la extension automatica sigue el calendario');
+    const idI = await crear(S, Object.assign({ nombre: 'N6' }, BQ, { modalidad: 'Intereses', plazoMeses: 0, fechaInicio: '2026-06-10', diaPago: 10 }));
+    escribir(S.dbPath, d => d.prepare("DELETE FROM payments WHERE prestamoId = ? AND cuotaN > 2").run(idI));
+    await pedir(S, 'GET', '/api/payments');
+    const fi = filasDe(S, idI);
+    R.check('N6 las cuotas caen el 10 y el 25 y quedan 3 por venir despues de hoy',
+      fi.every(p => /-(10|25)$/.test(p.fechaPago)) && fi.filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > '2026-07-31').length === 3 &&
+      fi.every((p, i) => p.cuotaN === i + 1), fi.map(p => p.cuotaN + ' ' + p.fechaPago + ' ' + p.estadoPago));
+
+    R.seccion('N7 — congelar y descongelar un quincenal de calendario');
+    const idC = await crear(S, Object.assign({ nombre: 'N7' }, BQ, { modalidad: 'Intereses', plazoMeses: 0, fechaInicio: '2026-07-10', diaPago: 10 }));
+    await pedir(S, 'GET', '/api/payments');
+    const cg = await pedir(S, 'POST', '/api/loans/' + idC + '/congelar', { desde: '2026-07-31', perdonar: false, observaciones: '' });
+    R.check('N7 congelar el 31-jul cierra la cuota en curso (vence el 10-ago) con 6 dias de 15 (2.000.000 x 5% x 6/15 = 40.000)',
+      cg.status === 200 && filaDe(S, idC, 2) && filaDe(S, idC, 2).interesPeriodo === 40000 && filaDe(S, idC, 2).fechaPago === '2026-08-10',
+      { st: cg.status, err: cg.json && cg.json.error, f2: clave(filaDe(S, idC, 2)) });
+    const malo31 = await pedir(S, 'POST', '/api/loans/' + idC + '/descongelar', { desde: '2026-07-31', primerPago: '2026-08-31', observaciones: '' });
+    R.check('N7 descongelar con primer pago el 31 responde 400 (elige el 30)', malo31.status === 400 && /elige el 30/.test(malo31.json && malo31.json.error), malo31.json);
+    const dc = await pedir(S, 'POST', '/api/loans/' + idC + '/descongelar', { desde: '2026-07-31', observaciones: '' });
+    const nuevas = filasDe(S, idC).filter(p => p.cuotaN >= 3);
+    const fc = nuevas.map(p => p.fechaPago);
+    R.check('N7 descongelar el 31-jul: la primera cuota nueva cae en el siguiente dia de cobro (10-ago) con sus 10 dias (66.667) y siguen el 25 y el 10',
+      dc.status === 200 && fc[0] === '2026-08-10' && nuevas[0].interesPeriodo === 66667 && fc[1] === '2026-08-25' && fc.every(x => /-(10|25)$/.test(x)),
+      { st: dc.status, err: dc.json && dc.json.error, fc, int: nuevas.map(p => p.interesPeriodo) });
+  } finally { await cerrar(S); }
+}
+
 // Una seccion que lanza (p.ej. el motor rechaza una fecha que deberia aceptar) no puede tumbar
 // la corrida: queda como FALLO con su mensaje, y las demas secciones siguen midiendo.
 async function seccion(nombre, fn) {
@@ -2067,6 +2230,7 @@ async function seccion(nombre, fn) {
   await seccion('K', seccionK);
   await seccion('L', seccionL);
   await seccion('M', seccionM);
+  await seccion('N', seccionN);
   await seccion('D', seccionD);
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

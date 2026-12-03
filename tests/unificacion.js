@@ -93,6 +93,7 @@ function cronogramaMotor(plan, body) {
   const loan = { id: 'nuevo', nombre: 'x', modalidad: plan.nuevo.modalidad, montoCOP: plan.nuevo.monto, tasaMensual: plan.nuevo.tasaMensual,
     plazoMeses: plan.nuevo.modalidad === 'Capital + Intereses' ? plan.nuevo.plazo : 0, frecuencia: plan.nuevo.frecuencia,
     fechaInicio: plan.fecha, diaPago: +plan.fecha.slice(8, 10), cargaTrasladada: plan.carga,
+    quincenaCalendario: plan.nuevo.frecuencia === 'Quincenal' ? 1 : 0,   // bloque 5: como la ruta
     cargaCuotas: plan.carga > 0 ? (plan.destino === 'primera' ? 1 : (plan.nuevo.modalidad === 'Intereses' ? (body.cuotasReparto || 6) : plan.nuevo.plazo)) : 0 };
   Object.assign(loan, E.resolverPrimerPago(loan, n.primerPago, n.primerPeriodo));
   return plan.nuevo.modalidad === 'Capital + Intereses' ? E.buildSchedule(loan, 1, plan.nuevo.monto, plan.nuevo.plazo) : E.buildSchedule(loan);
@@ -190,7 +191,7 @@ const mismaFila = (f, r) => f.fecha === r.fechaPago && f.interes === r.interesPe
     for (const modalidad of ['Capital + Intereses', 'Intereses']) for (const frecuencia of ['Mensual', 'Quincenal', 'Semanal'])
     for (const destino of ['repartir', 'primera', 'capital', 'condonar']) for (const pp of [0, -3, 11]) for (const modo of ['proporcional', 'completo'])
     for (const plazo of [1, 6, 12]) {
-      const reg = E.primerPagoRegular(fecha, frecuencia);
+      const reg = E.primerPagoRegular(fecha, frecuencia, frecuencia === 'Quincenal');
       const primerPago = pp ? E.sumarDias(reg, pp) : reg;
       const opc = { fecha, destino, cuotasReparto: 4, nuevo: { modalidad, frecuencia, plazo, primerPago, primerPeriodo: modo } };
       const pf = X.planUnificacion(lsB, pays, HOY, opc);

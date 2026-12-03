@@ -84,6 +84,8 @@ module.exports = function crearRutasUnificacion(ctx) {
         fechaUltimoCorte: null, interesAcumuladoPend: 0,
         fechaBaseCronograma: null, periodoIrregularN: null, periodoIrregularDesde: null, periodoIrregularMora: 0,
         fechaInicioIntereses: plan.fecha,
+        // Bloque 5: el prestamo nuevo, si es quincenal, cobra en quincenas de calendario.
+        quincenaCalendario: plan.frecuencia === 'Quincenal' ? 1 : 0,
         unificaDe: JSON.stringify(unicos), capitalRefinanciado: plan.capital, interesCapitalizado: plan.capitalizado,
         cargaTrasladada: plan.carga, cargaCuotas: plan.K,
       };
@@ -91,7 +93,7 @@ module.exports = function crearRutasUnificacion(ctx) {
       if (plan.diario) {
         nuevo.fechaUltimoCorte = plan.fecha;
       } else {
-        const pp = resolverPrimerPago(nuevo, n.primerPago || primerPagoRegular(plan.fecha, plan.frecuencia), n.primerPeriodo);
+        const pp = resolverPrimerPago(nuevo, n.primerPago || primerPagoRegular(plan.fecha, plan.frecuencia, plan.frecuencia === 'Quincenal'), n.primerPeriodo);
         nuevo.diaPago = pp.diaPago;
         nuevo.fechaBaseCronograma = pp.fechaBaseCronograma;
         nuevo.periodoIrregularN = pp.periodoIrregularN;
@@ -144,12 +146,12 @@ module.exports = function crearRutasUnificacion(ctx) {
               tasaMensual,plazoMeses,modalidad,fechaInicio,diaPago,estado,notas,frecuencia,fechaDevolucion,comprasUSD,gananciaFija,
               fechaUltimoCorte,interesAcumuladoPend,
               fechaBaseCronograma,periodoIrregularN,periodoIrregularDesde,periodoIrregularMora,fechaInicioIntereses,
-              unificaDe,capitalRefinanciado,interesCapitalizado,cargaTrasladada,cargaCuotas)
+              unificaDe,capitalRefinanciado,interesCapitalizado,cargaTrasladada,cargaCuotas,quincenaCalendario)
             VALUES (@id,@nombre,@cedula,@telefono,@moneda,@montoOrigen,@trmAcordada,@montoCOP,
               @tasaMensual,@plazoMeses,@modalidad,@fechaInicio,@diaPago,@estado,@notas,@frecuencia,@fechaDevolucion,@comprasUSD,@gananciaFija,
               @fechaUltimoCorte,@interesAcumuladoPend,
               @fechaBaseCronograma,@periodoIrregularN,@periodoIrregularDesde,@periodoIrregularMora,@fechaInicioIntereses,
-              @unificaDe,@capitalRefinanciado,@interesCapitalizado,@cargaTrasladada,@cargaCuotas)
+              @unificaDe,@capitalRefinanciado,@interesCapitalizado,@cargaTrasladada,@cargaCuotas,@quincenaCalendario)
           `).run(nuevo);
           if (schedule.length) insertSchedule(schedule);
         },

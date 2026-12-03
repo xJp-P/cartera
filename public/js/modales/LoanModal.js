@@ -11,7 +11,7 @@ import { showError } from '../core/api.js';
 import {
   pmt, filasPreview, aplicarTransitoriaPreview, infoPrimerPeriodo, primerPagoDe, primerPagoRegular,
 } from '../core/calculo.js';
-import { MODALIDAD_DIARIA, diasEntre, congelamientosDe } from '../core/dominio.js';
+import { MODALIDAD_DIARIA, diasEntre, congelamientosDe, diasQuincenaCalendario } from '../core/dominio.js';
 import {
   copToUsd, fmt, fmtD, fmtN, fmtNumInput, fmtUSD, parseDecimalInput, parseIntInput, parseNum,
 } from '../core/format.js';
@@ -56,7 +56,15 @@ export function LoanModal(props){
     return f1?f1.fechaPago:primerPagoDe(loan);
   })();
   var freqInicial=calcPre.frecuencia||loan&&loan.frecuencia||'Mensual';
-  var primerPagoElegido=!!primerPagoGuardado&&primerPagoGuardado!==primerPagoRegular(loan.fechaInicio, loan.frecuencia);
+  // Bloque 5 — QUINCENA DE CALENDARIO: un quincenal nuevo (o uno que pasa a quincenal en esta
+  // edicion) cobra en dos dias fijos del mes; uno que ya era quincenal conserva su calendario (los
+  // viejos, cada 14 dias). Es la misma regla de POST y PUT /api/loans.
+  function calQ(freq){
+    if(freq!=='Quincenal') return false;
+    if(!loan||!loan.id||loan._prefill||loan._calcPrefill||loan.frecuencia!=='Quincenal') return true;
+    return +loan.quincenaCalendario===1;
+  }
+  var primerPagoElegido=!!primerPagoGuardado&&primerPagoGuardado!==primerPagoRegular(loan.fechaInicio, loan.frecuencia, calQ(loan.frecuencia));
   var fs=useState({
     nombre:prefill.nombre||loan&&loan.nombre||'',cedula:prefill.cedula||loan&&loan.cedula||'',telefono:prefill.telefono||loan&&loan.telefono||'',
     moneda:calcPre.moneda||loan&&loan.moneda||'COP',montoOrigen:calcPre.montoOrigen||loan&&loan.montoOrigen||'',
@@ -80,7 +88,7 @@ export function LoanModal(props){
     // 3.2.0 — PRIMER PAGO. Al crear nace un periodo despues del inicio (lo de siempre) y lo sigue
     // mientras nadie lo toque. Al editar muestra el primer pago REAL del prestamo; si no es el
     // regular, cuenta como elegido a mano (no se mueve solo al cambiar la fecha de inicio).
-    primerPago:primerPagoGuardado||primerPagoRegular(loan&&loan.fechaInicio||nowStr(), freqInicial),
+    primerPago:primerPagoGuardado||primerPagoRegular(loan&&loan.fechaInicio||nowStr(), freqInicial, calQ(freqInicial)),
     primerPagoManual:primerPagoElegido,
     // 3.3.0 — la DECISION del primer periodo ('completo' | 'proporcional') y el CASO en que se
     // tomo ('gracia' | 'sinGracia', ver `infoPrimerPeriodo`). `null` = nadie eligio: vale la
@@ -88,7 +96,7 @@ export function LoanModal(props){
     // el caso porque 'completo' no significa lo mismo en los dos: si la fecha pasa de sobrar dias
     // a faltar (o al reves) la pregunta es otra y vuelve su opcion por defecto.
     primerPeriodo:primerPagoElegido?(+loan.periodoIrregularN===1?'proporcional':'completo'):null,
-    primerPeriodoCaso:primerPagoElegido?infoPrimerPeriodo(0,0,loan.fechaInicio,primerPagoGuardado,loan.frecuencia).caso:null
+    primerPeriodoCaso:primerPagoElegido?infoPrimerPeriodo(0,0,loan.fechaInicio,primerPagoGuardado,loan.frecuencia,calQ(loan.frecuencia)).caso:null
   });
   var f=fs[0]; var setF=fs[1];
   var isNew=!loan||!!loan._prefill||!!loan._calcPrefill;
@@ -97,14 +105,14 @@ export function LoanModal(props){
   function setFechaInicio(v){
     setF(function(p){
       var n=Object.assign({},p); n.fechaInicio=v;
-      if(!p.primerPagoManual) n.primerPago=primerPagoRegular(v, p.frecuencia);
+      if(!p.primerPagoManual) n.primerPago=primerPagoRegular(v, p.frecuencia, calQ(p.frecuencia));
       return n;
     });
   }
   function setFrecuencia(v){
     setF(function(p){
       var n=Object.assign({},p); n.frecuencia=v;
-      if(!p.primerPagoManual) n.primerPago=primerPagoRegular(p.fechaInicio, v);
+      if(!p.primerPagoManual) n.primerPago=primerPagoRegular(p.fechaInicio, v, calQ(v));
       return n;
     });
   }
@@ -191,8 +199,11 @@ export function LoanModal(props){
   // piden su fecha exacta; el credito abierto no tiene cuotas.
   var muestraPrimerPago=f.modalidad==='Intereses'||f.modalidad==='Capital + Intereses';
   var freqPP=f.frecuencia||'Mensual';
-  var infoPP=infoPrimerPeriodo(montoCOP,f.tasaMensual,f.fechaInicio,f.primerPago,freqPP);
-  var primerPagoInvalido=muestraPrimerPago&&(!f.primerPago||!f.fechaInicio||f.primerPago<=f.fechaInicio);
+  var calPP=calQ(freqPP);
+  var infoPP=infoPrimerPeriodo(montoCOP,f.tasaMensual,f.fechaInicio,f.primerPago,freqPP,calPP);
+  // Bloque 5: en la quincena de calendario el 31 no es dia de cobro (el fin de mes es el 30).
+  var primerPago31=muestraPrimerPago&&!!infoPP.dia31;
+  var primerPagoInvalido=muestraPrimerPago&&(!f.primerPago||!f.fechaInicio||f.primerPago<=f.fechaInicio||primerPago31);
   // La pregunta del primer periodo solo existe si el primer pago no cae un periodo despues del
   // inicio y hay interes que repartir. Sin limite superior: un "tiempo muerto" de meses es valido.
   var ofrecePrimerPeriodo=muestraPrimerPago&&!primerPagoInvalido&&infoPP.irregular&&(+f.tasaMensual||0)>0;
@@ -203,7 +214,8 @@ export function LoanModal(props){
   // pregunta se lea igual en semanal, quincenal y mensual.
   var PERIODO_PP=({
     Semanal:{un:'una semana',completo:'la semana completa',nota:' (7 días)',regular:'Una semana después del inicio'},
-    Quincenal:{un:'una quincena',completo:'la quincena completa',nota:' (14 días)',regular:'Dos semanas después del inicio'},
+    Quincenal:calPP?{un:'una quincena',completo:'la quincena completa',nota:' (medio mes)',regular:'Una quincena después del inicio'}
+      :{un:'una quincena',completo:'la quincena completa',nota:' (14 días)',regular:'Dos semanas después del inicio'},
     Mensual:{un:'un mes',completo:'el mes completo',nota:'',regular:'Un mes después del inicio'}
   })[freqPP]||{un:'un mes',completo:'el mes completo',nota:'',regular:'Un mes después del inicio'};
   function nDias(n){ return n+(n===1?' día':' días'); }
@@ -214,6 +226,7 @@ export function LoanModal(props){
     if(!f.primerPago) return '';
     var dSem=DIAS_SEMANA[new Date(f.primerPago+'T12:00:00').getDay()], dMes=+f.primerPago.slice(8,10);
     if(freqPP==='Semanal') return 'cada '+dSem;
+    if(freqPP==='Quincenal'&&calPP){ var dq=diasQuincenaCalendario(dMes); return 'el '+dq[0]+' y el '+dq[1]+' de cada mes'+(dq[1]>=29?' (en febrero, el último día)':''); }
     if(freqPP==='Quincenal') return 'un '+dSem+' de por medio (cada 14 días)';
     return 'el '+dMes+' de cada mes'+(dMes>28?' (o el último día)':'');
   })();
@@ -265,7 +278,7 @@ export function LoanModal(props){
         // Primer periodo proporcional: la cuota 1 cobra sus dias reales, con el MISMO espejo del
         // motor que usa el cobro. El prestamo aun no existe, asi que se le da una identidad de paso.
         if(prorrateaPrimero){
-          aplicarTransitoriaPreview({id:'nuevo',modalidad:f.modalidad,frecuencia:freq,tasaMensual:+f.tasaMensual||0,
+          aplicarTransitoriaPreview({id:'nuevo',modalidad:f.modalidad,frecuencia:freq,tasaMensual:+f.tasaMensual||0,quincenaCalendario:calPP?1:0,
             periodoIrregularN:1,periodoIrregularDesde:f.fechaInicio,periodoIrregularMora:0},
             rows,1,montoCOP,[{id:'nuevo-1',fechaPago:f.primerPago}]);
         }
@@ -317,6 +330,7 @@ export function LoanModal(props){
     if(esPagoUnico&&(+f.gananciaInput||0)<0){showError('La ganancia no puede ser negativa');return;}
     // 3.2.0 — el primer pago tiene que caer DESPUES del inicio. Sin tope superior (regla del PO).
     // (`modoPP` viaja como `primerPeriodo`: la decision vigente, elegida o por defecto.)
+    if(muestraPrimerPago&&!lockSens&&primerPago31){showError('En la quincena de calendario el cobro del fin de mes es el 30: elige el 30');return;}
     if(muestraPrimerPago&&!lockSens&&primerPagoInvalido){showError('El primer pago debe ser posterior a la fecha de inicio');return;}
     var base=isNew?{}:(loan||{});
     var diaPagoAuto=new Date(f.fechaInicio+'T12:00:00').getDate();
@@ -501,7 +515,8 @@ export function LoanModal(props){
         h(Fld,{label:'Primer pago'},
           h('input',{type:'date',value:f.primerPago||'',min:f.fechaInicio?addDays(f.fechaInicio,1):undefined,onChange:function(e){setPrimerPago(e.target.value);},className:'inp',disabled:lockSens,style:lockSens?{background:'var(--bg3)',color:'var(--text3)',cursor:'not-allowed'}:{}}),
           h('div',{style:{fontSize:11,marginTop:4,lineHeight:1.4,color:primerPagoInvalido?'var(--red)':'var(--text3)'}},
-            primerPagoInvalido?'Debe ser posterior a la fecha de inicio'
+            primerPago31?'En quincenas el cobro del fin de mes es el 30: elige el 30'
+              :primerPagoInvalido?'Debe ser posterior a la fecha de inicio'
               :(infoPP.irregular?'Primer periodo de '+nDias(infoPP.dias):PERIODO_PP.regular)+' · después, '+luegoPP),
           // Aviso SUAVE, no un tope: una fecha a mas de un año casi siempre es un error de
           // tecleo, pero un tiempo muerto largo es legitimo.

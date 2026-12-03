@@ -10,7 +10,7 @@
 // Nombres top-level con prefijo `cg`/`CG_`: el arnes de pruebas aplana todos los modulos.
 
 import { congelamientosDe, congeladoAbierto, diasEntre, interesPeriodoParcial, tasaDelPeriodo, computeLiquidacion, pendCuota,
-  MODALIDAD_DIARIA, estadoDiario, cortesDe, interesDeTramo } from './dominio.js';
+  MODALIDAD_DIARIA, estadoDiario, cortesDe, interesDeTramo, esQuincenaCal } from './dominio.js';
 import { esAbono, esCuotaRegular } from './ids.js';
 import { pmt, cargaDeCuotaPreview, fechaPagoFrecuencia } from './calculo.js';
 
@@ -39,9 +39,9 @@ function cgCierreDe(loan, n){
 export function cgTextoCierre(c){ return 'Cierre por congelamiento: ' + c.dias + ' días de interés'; }
 function cgInicioCuenta(loan){ return congelamientosDe(loan).length ? (loan.fechaBaseCronograma || loan.fechaInicio) : loan.fechaInicio; }
 // `cuotasHastaHoy` del motor: cuenta con el reloj (como el servidor).
-function cgCuotasHastaHoy(fechaInicio, startN, adelante, freq){
+function cgCuotasHastaHoy(fechaInicio, startN, adelante, freq, cal){
   var dias = (new Date() - new Date(fechaInicio + 'T12:00:00')) / 864e5;
-  var per = freq === 'Semanal' ? Math.ceil(dias / 7) : freq === 'Quincenal' ? Math.ceil(dias / 14) : Math.ceil(dias / 30.44);
+  var per = freq === 'Semanal' ? Math.ceil(dias / 7) : freq === 'Quincenal' ? Math.ceil(dias / (cal ? 15.22 : 14)) : Math.ceil(dias / 30.44);
   return Math.max(3, per + adelante - startN + 1);
 }
 function cgFilaCierre(loan, c, cuotaN, saldo){
@@ -53,7 +53,7 @@ function cgFilaCierre(loan, c, cuotaN, saldo){
 function cgFila(loan, cuotaN, saldo, interes, capital, cuota, saldoFinal){
   var freq = loan.frecuencia || 'Mensual', base = loan.fechaBaseCronograma || loan.fechaInicio;
   return { id: loan.id + '-' + cuotaN, prestamoId: loan.id, nombreCliente: loan.nombre, cuotaN: cuotaN,
-    fechaPago: fechaPagoFrecuencia(base, cuotaN, loan.diaPago, freq), saldoInicial: saldo, interesPeriodo: interes,
+    fechaPago: fechaPagoFrecuencia(base, cuotaN, loan.diaPago, freq, esQuincenaCal(loan)), saldoInicial: saldo, interesPeriodo: interes,
     abonoCapital: capital, cuotaTotal: cuota, saldoFinal: saldoFinal, estadoPago: 'Pendiente', fechaRecaudo: null, observaciones: '',
     montoCOPRecibido: 0, montoUSDRecibido: 0, partialPaid: 0, extraConsolidado: 0 };
 }
@@ -67,7 +67,7 @@ function cgRemate(loan, rows, termina){
     if (row) {
       var dias = Math.max(1, diasEntre(loan.periodoIrregularDesde, row.fechaPago));
       var mora = Math.max(0, Math.round(+loan.periodoIrregularMora || 0));
-      var interes = interesPeriodoParcial(row.saldoInicial, loan.tasaMensual, loan.frecuencia || 'Mensual', dias) + mora;
+      var interes = interesPeriodoParcial(row.saldoInicial, loan.tasaMensual, loan.frecuencia || 'Mensual', dias, esQuincenaCal(loan)) + mora;
       var ajuste = interes - row.interesPeriodo;
       row.interesPeriodo = interes; row.cuotaTotal += ajuste; row.extraConsolidado = ajuste; row.diasTransitoria = dias;
     }
@@ -144,7 +144,7 @@ export function cgRehacer(loanN, pays){
   if (saldo > 0) {
     var fija = Math.round(+loanN.cuotaFijaPactada || 0);
     var rem = loanN.modalidad === 'Intereses'
-      ? Math.max(0, cgCuotasHastaHoy(cgInicioCuenta(loanN), nextN, 3, loanN.frecuencia || 'Mensual'))
+      ? Math.max(0, cgCuotasHastaHoy(cgInicioCuenta(loanN), nextN, 3, loanN.frecuencia || 'Mensual', esQuincenaCal(loanN)))
       : Math.max(0, (loanN.plazoMeses || 12) - consumidas);
     if (fija > 0 && loanN.modalidad === 'Capital + Intereses') schedule = cgBuildFijo(loanN, nextN, saldo, fija) || (rem > 0 ? cgBuild(loanN, nextN, saldo, rem) : []);
     else if (rem > 0) schedule = cgBuild(loanN, nextN, saldo, rem);
@@ -190,7 +190,7 @@ export function cgPlanCongelar(loan, pays, desde, perdonar, hoy){
   if (futuras.length) return err('La cuota ' + futuras[0].cuotaN + ' ya tiene un abono de ' + cgPesosC(futuras[0].partialPaid) + ': congelar la quitaría. Revierte ese abono antes de congelar.');
   var freq = loan.frecuencia || 'Mensual';
   var dias = Math.max(0, diasEntre(inicio, F));
-  var calculado = dias > 0 ? interesPeriodoParcial(curso.saldoInicial, +loan.tasaMensual || 0, freq, dias) : 0;
+  var calculado = dias > 0 ? interesPeriodoParcial(curso.saldoInicial, +loan.tasaMensual || 0, freq, dias, esQuincenaCal(loan)) : 0;
   var perdona = !!perdonar || calculado <= 0;
   var abonado = Math.round(+curso.partialPaid || 0);
   var carga = cargaDeCuotaPreview(loan, curso.cuotaN);
@@ -220,6 +220,7 @@ export function cgPlanCongelar(loan, pays, desde, perdonar, hoy){
 export function cgSiguientePagoTras(loan, desde){
   var freq = loan.frecuencia || 'Mensual';
   if (freq === 'Semanal') return cgSumarDias(desde, 7);
+  if (freq === 'Quincenal' && esQuincenaCal(loan)) return fechaPagoFrecuencia(desde, 1, +loan.diaPago || +String(loan.fechaInicio).slice(8, 10), freq, true);
   if (freq === 'Quincenal') return cgSumarDias(desde, 14);
   var dia = +loan.diaPago || +String(loan.fechaInicio).slice(8, 10);
   var d = new Date(desde + 'T12:00:00');
@@ -248,7 +249,14 @@ export function cgPlanDescongelar(loan, pays, desde, primerPago, hoy){
   if (!cgFechaValida(primer)) return Object.assign(base0, err('La fecha del primer pago no es válida.'));
   if (primer <= D) return Object.assign(base0, err('El primer pago tiene que ser después del ' + cgFechaC(D) + ', el día en que se descongela.'));
   var freq = loan.frecuencia || 'Mensual', N = cgPrimeraCongelada(abierto), base, diaPago = loan.diaPago;
-  if (freq === 'Semanal' || freq === 'Quincenal') base = cgSumarDias(primer, -N * (freq === 'Semanal' ? 7 : 14));
+  if (freq === 'Quincenal' && esQuincenaCal(loan)) {
+    diaPago = +primer.slice(8, 10);
+    base = fechaPagoFrecuencia(primer, -N, diaPago, freq, true);
+    if (fechaPagoFrecuencia(base, N, diaPago, freq, true) !== primer) {
+      return Object.assign(base0, err('En la quincena de calendario el cobro del fin de mes es el 30 (en febrero, el último día): elige el 30.'));
+    }
+  }
+  else if (freq === 'Semanal' || freq === 'Quincenal') base = cgSumarDias(primer, -N * (freq === 'Semanal' ? 7 : 14));
   else { var b = new Date(primer + 'T12:00:00'); b.setDate(1); b.setMonth(b.getMonth() - N); base = cgYmd(b); diaPago = +primer.slice(8, 10); }
   var masPlazo = loan.modalidad === 'Capital + Intereses' && !abierto.perdona ? 1 : 0;
   var historial = congelamientosDe(loan).map(function(c, k, a){ return k === a.length - 1 ? Object.assign({}, c, { hasta: D, primerPago: primer }) : c; });

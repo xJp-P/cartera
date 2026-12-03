@@ -354,7 +354,18 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
     Math.round(p.abonoCapital), Math.round(p.cuotaTotal), Math.round(p.saldoFinal), Math.round(+p.partialPaid || 0)].join('|');
   const filasDe = lista => lista.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(camposFila);
   const difFilas = (a, b) => { const x = filasDe(a), y = filasDe(b); const d = []; for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) d.push((x[i] || '∅') + '  ≠  ' + (y[i] || '∅')); return d; };
+  // Bloque 5: dos quincenales NUEVOS (quincena de calendario), creados aqui porque el fixture no trae ninguno.
+  const nuevoQ = async (extra) => {
+    const r = await pedir('POST', '/api/loans', Object.assign({ cedula: '', telefono: '', moneda: 'COP', trmAcordada: 0, estado: 'Activo', notas: '',
+      frecuencia: 'Quincenal', comprasUSD: '', fechaDevolucion: '', gananciaFija: 0, montoOrigen: 3000000, montoCOP: 3000000, tasaMensual: 8 }, extra));
+    return r.json && r.json.id;
+  };
+  const idQI = await nuevoQ({ nombre: 'Quincena Intereses', modalidad: 'Intereses', plazoMeses: 0, fechaInicio: '2026-07-10', diaPago: 10 });
+  const idQC = await nuevoQ({ nombre: 'Quincena Capital', modalidad: 'Capital + Intereses', plazoMeses: 8, fechaInicio: '2026-06-20', diaPago: 20 });
+  await pedir('GET', '/api/payments');
   const casos = [
+    { id: idQI, desde: '2026-07-28', perdonar: false, primer: null, n: 'quincena de calendario · solo intereses · cobrar' },
+    { id: idQC, desde: '2026-07-25', perdonar: true, primer: '2026-08-20', n: 'quincena de calendario · capital + intereses · perdonar, primer pago elegido' },
     { id: '1773655076017', desde: '2026-07-20', perdonar: false, primer: null, n: 'solo intereses · cobrar 13 días' },
     { id: '1773655076017', desde: '2026-07-25', perdonar: true, primer: '2026-09-07', n: 'solo intereses · perdonar, primer pago elegido' },
     { id: '1773651755465', desde: '2026-07-31', perdonar: false, primer: null, n: 'solo intereses · el mismo día del vencimiento: 0 días, nada que cobrar' },
@@ -399,7 +410,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
     R.check('F ' + k.n + ': deshacer los dos lo deja como estaba', huella(k.id) === antes);
   }
   R.check('F ANTI-VACIO: los ' + casos.length + ' casos congelaron de verdad, con y sin cuota de cierre, y alguno sumó plazo',
-    casosVivos === casos.length && conCierre === 6 && conPerdon === 3 && conPlazo >= 3, { casosVivos, conCierre, conPerdon, conPlazo });
+    casosVivos === casos.length && conCierre === 7 && conPerdon === 4 && conPlazo >= 3 && !!idQI && !!idQC, { casosVivos, conCierre, conPerdon, conPlazo });
   // Los rechazos dicen lo mismo en la vista previa y en el servidor (y no escriben).
   const rechazos = [
     { id: '1773655076017', desde: '2026-08-02', n: 'fecha futura' },
