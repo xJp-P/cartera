@@ -503,6 +503,22 @@ async function faseEscritura() {
     const cfg = (await pedir(S, 'GET', '/api/config')).json;
     R.eq('PUT /api/config persiste las claves', [cfg.datos_pago, cfg.trm], ['PRUEBA E2E', '4321']);
     await rechazo('PUT /api/config', 'PUT /api/config con cuerpo vacio (no-op)', 'PUT', '/api/config', {}, 200);
+    // Bloque 5: solo las claves que la app usa (datos_pago, trm), con su valor validado. Todo o nada.
+    await rechazo('PUT /api/config', 'PUT /api/config con una clave desconocida', 'PUT', '/api/config', { tema: 'oscuro' }, 400);
+    await rechazo('PUT /api/config', 'PUT /api/config con una clave conocida y una desconocida (no guarda ninguna)', 'PUT', '/api/config',
+      { datos_pago: 'NO DEBE QUEDAR', trn: '4000' }, 400);
+    await rechazo('PUT /api/config', 'PUT /api/config con una TRM que no es un numero mayor que 0', 'PUT', '/api/config', { trm: 'abc' }, 400);
+    await rechazo('PUT /api/config', 'PUT /api/config con una TRM en 0', 'PUT', '/api/config', { trm: 0 }, 400);
+    await rechazo('PUT /api/config', 'PUT /api/config con los datos de pago como objeto', 'PUT', '/api/config', { datos_pago: { a: 1 } }, 400);
+    await rechazo('PUT /api/config', 'PUT /api/config con un arreglo en vez de un objeto', 'PUT', '/api/config', ['trm'], 400);
+    const rDesc = await pedir(S, 'PUT', '/api/config', { tema: 'oscuro' });
+    R.check('PUT /api/config con una clave desconocida dice cual y cuales se permiten',
+      rDesc.json && /desconocida: tema/.test(rDesc.json.error) && /datos_pago, trm/.test(rDesc.json.error), JSON.stringify(rDesc.json));
+    R.eq('PUT /api/config rechazado no guardo nada (los datos de pago siguen igual)',
+      (await pedir(S, 'GET', '/api/config')).json.datos_pago, 'PRUEBA E2E');
+    const rVacio = await pedir(S, 'PUT', '/api/config', { datos_pago: '' });
+    R.check('PUT /api/config acepta borrar los datos de pago (texto vacio)', rVacio.status === 200 &&
+      (await pedir(S, 'GET', '/api/config')).json.datos_pago === '', rVacio.text);
 
     // ── POST /api/loans ────────────────────────────────────────────────────
     R.seccion('POST /api/loans + PUT + DELETE');
