@@ -832,5 +832,15 @@ export const CHANGELOGS = {
     'Unificar préstamos, más claro: la comparativa dice «Intereses por cobrar» con su fecha límite y explica por qué cambian (los días de interés ya corridos que no se marcan, lo condonado y las condiciones del préstamo nuevo). Los préstamos de solo intereses se proyectan con su propio calendario.',
     'Plazo terminado: cuando ya vencieron todas las cuotas de un préstamo de capital + intereses, Liquidar deuda, el cronograma en PDF y el recibo de cobro general ya no ofrecen cobrar el interés del periodo en curso.',
     'Préstamos de solo intereses: siempre quedan 3 cuotas por venir, y las cuotas nuevas después de un abono a capital se calculan con el saldo correcto.'
+  ],
+  '4.2.1': [
+    'Quincenas de calendario: los préstamos quincenales nuevos cobran en dos días fijos del mes (por ejemplo, el 5 y el 20; o el 15 y el 30, y en febrero el último día), 24 cuotas al año con la mitad de la tasa mensual. El primer pago lo eliges tú, y puedes cobrar los días reales hasta ese pago o perdonar los días de más. Los quincenales que ya existían siguen cobrando cada 14 días.',
+    'Pagos en dólares con sus dólares reales: «Últimos movimientos» del Resumen, Cobros → «Cobrado» y la columna «Pagado» del Estado de liquidación muestran los dólares que entregó el cliente, no los pesos divididos entre la TRM pactada. El Historial de un pago en dólares dice los dólares y los pesos que entraron.',
+    'Ganancia en pesos con la TRM a favor: si el cliente paga en dólares con la TRM más alta que la pactada, esa diferencia ahora suma a la ganancia en pesos (antes solo restaba cuando la TRM bajaba). La ganancia cuadra con los intereses más el efecto TRM del panel.',
+    'Unificar préstamos, más claro: la comparativa dice «Intereses por cobrar» con su fecha límite y explica por qué cambian (los días de interés ya corridos que no se marcan, lo condonado y las condiciones del préstamo nuevo). Los préstamos de solo intereses se proyectan con su propio calendario.',
+    'Plazo terminado: cuando ya vencieron todas las cuotas de un préstamo de capital + intereses, Liquidar deuda, el cronograma en PDF y el recibo de cobro general ya no ofrecen cobrar el interés del periodo en curso.',
+    'Préstamos de solo intereses: siempre quedan 3 cuotas por venir, y las cuotas nuevas después de un abono a capital se calculan con el saldo correcto.',
+    'Préstamo nuevo en interés diario: el resumen dice «Interés diario» (antes decía «Cuota mensual») y ya no muestra un cronograma tentativo, porque un crédito abierto no tiene cuotas.',
+    'Préstamo nuevo en dólares: en Préstamo sin interés y Pago único, la línea en dólares del resumen dice «Monto a devolver en USD» y «Total a cobrar en USD» (antes decía «Cuota mensual en USD»).'
   ]
 };
