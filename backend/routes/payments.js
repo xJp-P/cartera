@@ -31,6 +31,7 @@ const express = require('express');
 const { esAbono, esCorte, esCuotaRegular } = require('../core/ids');
 // Cuando un pago en dolares salda la cuota (4.1.4): una sola regla, con su espejo en el frontend.
 const { cierraEnDolares } = require('../core/cobros');
+const { pesosLog, usdLog } = require('../core/util');
 
 module.exports = function crearRutasPayments(ctx) {
   const { db, mutacionAtomica, ClientError, hoyStr, buildSchedule, runPayment } = ctx;
@@ -115,6 +116,8 @@ module.exports = function crearRutasPayments(ctx) {
     // reales y nunca duplica. En el flujo normal (cuota sin parciales) el remanente == monto total.
     // Al revertir se limpia el ledger (coherente con partialPaid=0). En otros casos se conserva.
     let newRecibos;
+    // Post-4.1.7: los dolares y los pesos de ESTE pago, para el mensaje del Historial (0 = no se declararon).
+    let usdMsg = 0, copMsg = 0;
     let prevRec; try { prevRec = JSON.parse((payBefore && payBefore.recibos) || '[]'); } catch (_) { prevRec = []; }
     if (!Array.isArray(prevRec)) prevRec = [];
     if (estadoPago === 'Pagado' && payBefore) {
@@ -127,7 +130,7 @@ module.exports = function crearRutasPayments(ctx) {
         // de ESTE pago (`usd`) y la deuda que extinguio (`obl`, en pesos a la TRM pactada). Con eso el
         // flujo de caja muestra la TRM de cada ingreso y el efecto TRM cae en el pago en que ocurrio.
         const usdEv = dolaresDelEvento(payBefore, prevRec, montoUSDRecibido);
-        if (usdEv > 0) { ev.usd = usdEv; ev.obl = Math.max(0, Math.round(payBefore.cuotaTotal - (payBefore.partialPaid || 0))); }
+        if (usdEv > 0) { ev.usd = usdEv; ev.obl = Math.max(0, Math.round(payBefore.cuotaTotal - (payBefore.partialPaid || 0))); usdMsg = usdEv; copMsg = remanente; }
         prevRec.push(ev);
       }
       newRecibos = JSON.stringify(prevRec);
@@ -138,7 +141,9 @@ module.exports = function crearRutasPayments(ctx) {
     }
     const label = estadoPago === 'Pagado' ? 'Registraste pago' : estadoPago === 'En Mora' ? 'Marcaste en mora' : 'Revertiste a pendiente';
     return {
-      descripcion: label + ': ' + payBefore.nombreCliente + ' cuota #' + payBefore.cuotaN + ' por $' + Math.round(payBefore.cuotaTotal).toLocaleString(),
+      // En un prestamo en dolares, lo que entrego el cliente y los pesos que entraron (no la cuota en pesos).
+      descripcion: label + ': ' + payBefore.nombreCliente + ' cuota #' + payBefore.cuotaN + ' por '
+        + (usdMsg > 0 ? usdLog(usdMsg) + ' (entraron ' + pesosLog(copMsg) + ')' : '$' + Math.round(payBefore.cuotaTotal).toLocaleString()),
       // Solo marcar Pagado mueve caja (y genera recibo); revertir o marcar mora, no.
       afectaCaja: estadoPago === 'Pagado',
       payload: { ok: true },
@@ -263,7 +268,12 @@ module.exports = function crearRutasPayments(ctx) {
 
     // `completa` ya se conoce aqui (se deriva de pay + monto), asi que la descripcion del
     // journal/log se puede fijar antes de escribir.
-    const descPartial = completa
+    // Post-4.1.7: en dolares, los dolares de este pago, los pesos que entraron y lo que falta en dolares.
+    const descPartial = (esUSDLoan && usdNum > 0)
+      ? (completa ? 'Pago parcial final: ' : 'Pago parcial: ') + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' por ' + usdLog(usdNum)
+        + ' (entraron ' + pesosLog(montoNum) + ')'
+        + (completa ? ' — cuota completa' : ' — faltan ' + usdLog(Math.max(0, pay.cuotaTotal - nuevoPartial) / loanPay.trmAcordada))
+      : completa
       ? 'Pago parcial final: ' + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' $' + montoNum.toLocaleString() + ' (completo $' + Math.round(pay.cuotaTotal).toLocaleString() + ')'
       : 'Pago parcial: ' + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' $' + montoNum.toLocaleString() + ' (faltan $' + Math.round(pay.cuotaTotal - nuevoPartial).toLocaleString() + ')';
 

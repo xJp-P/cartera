@@ -41,4 +41,12 @@ function nfc(s) {
   return typeof s === 'string' ? s.normalize('NFC') : s;
 }
 
-module.exports = { hoyStr, ahoraLocal, genId, nfc };
+// Importes para los mensajes del Historial (post-4.1.7): los pesos como los muestra la app ("$501.507") y
+// los dolares como `fmtUSD` ("USD $1,600.00"). Los mensajes de un pago en dolares dicen los dolares que
+// entrego el cliente y los pesos que entraron; antes decian la cuota en pesos, que no era ninguna de las dos.
+function pesosLog(x) { return '$' + Math.round(+x || 0).toLocaleString('es-CO'); }
+function usdLog(x) {
+  return 'USD $' + (Math.round((+x || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+module.exports = { hoyStr, ahoraLocal, genId, nfc, pesosLog, usdLog };

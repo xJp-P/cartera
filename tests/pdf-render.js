@@ -2386,6 +2386,67 @@ function loansDelCaso(caso) {
   R.check('V18 ANTI-TRIVIAL: con capital 0 y nada vencido, sí lo dice', /Con este abono tu crédito quedaría\s*totalmente pagado\s*\./.test(tGQ0), tGQ0.slice(0, 700));
 }
 
+{
+  // post-4.1.7 (regla del PO): en el Estado de Liquidacion de un credito en dolares, la columna «Pagado» dice los
+  // DOLARES que entrego el cliente (o, si no se registraron, la deuda que ese pago saldo, a la TRM pactada) y el
+  // total es la suma de la columna tal como se imprime. Antes dividia los pesos que entraron entre la TRM pactada:
+  // con la TRM a la baja, un pago de USD 460 salia «$404.62».
+  R.seccion('W — Estado de Liquidación en dólares: «Pagado» es lo que entregó el cliente (post-4.1.7)');
+  const emitirW = fn => { CAP.pdfs.length = 0; fn(); return CAP.pdfs.length === 1 ? sinMarco(CAP.pdfs[0].html) : ''; };
+  const filasRespaldo = html => {
+    const tabla = (/<th class="n">Pagado<\/th>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(html) || [, ''])[1];
+    return (tabla.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || []).map(tr => (tr.match(/<td[^>]*>[\s\S]*?<\/td>/g) || [])
+      .map(td => sinTags(td.replace(/<span class="lq-cd">[\s\S]*?<\/span>/g, '').replace(/&mdash;/g, '—')).trim()));
+  };
+  const usdT = u => '$' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(u);
+  ponerTema('light');
+  // 1) El fixture: cada celda «Pagado» = dolaresPagadosFila, y el total = la suma de la columna.
+  const IDW = '1782151590658w66y', lW = L(IDW), trmW = lW.trmAcordada;
+  const hW = emitirW(() => S.generateEstadoLiquidacion(lW, pays, config.datos_pago, { hasta: '2026-07-31' }));
+  const frW = filasRespaldo(hW), cuotasW = frW.filter(f => f.length === 8), totW = frW.filter(f => f.length === 4);
+  const filasW = pays.filter(p => p.prestamoId === IDW && !S.esCorte(p))
+    .filter(p => String(p.fechaPago) <= '2026-07-31' || S.imputarCobros(p).totales.cobrado > 0)
+    .sort((a, b) => String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0)));
+  const espW = filasW.map(p => S.imputarCobros(p).totales.cobrado > 0 ? usdT(S.dolaresPagadosFila(p, trmW)) : '—');
+  const viejasW = filasW.filter(p => { const c = S.imputarCobros(p).totales.cobrado; return c > 0 && usdT(c / trmW) !== usdT(S.dolaresPagadosFila(p, trmW)); });
+  const centW = filasW.reduce((s, p) => s + Math.round(S.dolaresPagadosFila(p, trmW) * 100), 0);
+  R.check('W1 ANTI-VACIO: el respaldo trae sus filas y al menos una donde pesos / TRM pactada daba otra cifra',
+    cuotasW.length === filasW.length && cuotasW.length > 0 && viejasW.length > 0, [cuotasW.length, filasW.length, viejasW.length]);
+  R.check('W2 cada celda «Pagado» son los dolares que pago el cliente (dolaresPagadosFila)',
+    cuotasW.every((f, i) => f[5] === espW[i]), cuotasW.map((f, i) => [f[5], espW[i]]));
+  R.check('W3 «Total recibido» es la suma de la columna tal como se imprime (' + usdT(centW / 100) + ')',
+    totW.length === 1 && totW[0][2] === usdT(centW / 100), totW);
+  // 2) En memoria, TRM pactada 3.675: un pago de USD 460 que dejo $1.486.982 (TRM a la baja), uno igual pero SIN
+  //    los dolares registrados (va la deuda que salda: la cuota entera) y un abono en vuelo sin dolares (lo abonado).
+  const lM = Object.assign({}, lW, { id: 'usd-liq-w', nombre: 'Prueba Liquidacion', trmAcordada: 3675, montoOrigen: 4800, montoCOP: 17640000, cuotaFijaPactada: 0 });
+  const fM = (n, extra) => Object.assign({ id: 'usd-liq-w-' + n, prestamoId: lM.id, nombreCliente: lM.nombre, cuotaN: n,
+    fechaPago: '2026-0' + (3 + n) + '-15', saldoInicial: 17640000, interesPeriodo: 300000, abonoCapital: 1390485, cuotaTotal: 1690485,
+    saldoFinal: 16249515, estadoPago: 'Pagado', fechaRecaudo: '2026-0' + (3 + n) + '-15', observaciones: '', montoCOPRecibido: 1486982,
+    montoUSDRecibido: 0, partialPaid: 1690485, paidAt: null, recibos: '[]', extraConsolidado: 0 }, extra);
+  const pM = [
+    fM(1, { montoUSDRecibido: 460, recibos: '[{"fecha":"2026-04-15","cop":1486982}]' }),
+    fM(2, { recibos: '[{"fecha":"2026-05-15","cop":1486982}]' }),
+    fM(3, { estadoPago: 'En Mora', fechaRecaudo: null, montoCOPRecibido: 520000, partialPaid: 600000, recibos: '[{"fecha":"2026-07-01","cop":520000}]' })
+  ];
+  const hM = emitirW(() => S.generateEstadoLiquidacion(lM, pM, config.datos_pago, { hasta: '2026-07-31' }));
+  const frM = filasRespaldo(hM), cuotasM = frM.filter(f => f.length === 8), totM = frM.filter(f => f.length === 4);
+  R.check('W4 un pago de USD 460 con la TRM a la baja dice $460.00 (no 1.486.982 / 3.675 = $404.62)',
+    cuotasM.length === 3 && cuotasM[0][5] === '$460.00', cuotasM.map(f => f[5]));
+  R.check('W5 sin los dolares registrados, la deuda que pago: la cuota entera ($460.00) y lo abonado en vuelo ($163.27 = 600.000 / 3.675)',
+    cuotasM[1] && cuotasM[1][5] === '$460.00' && cuotasM[2] && cuotasM[2][5] === '$163.27', cuotasM.map(f => f[5]));
+  R.check('W6 el total suma las filas impresas ($1,083.27) y ninguna celda divide los pesos de caja ($404.62, $141.50)',
+    totM.length === 1 && totM[0][2] === '$1,083.27' && !/404\.62|141\.50/.test(sinTags(hM)), [totM, cuotasM.map(f => f[5])]);
+  // 3) En pesos nada cambia: la columna sigue siendo la caja.
+  const IDP = '1776205975507jkph', hP = emitirW(() => S.generateEstadoLiquidacion(L(IDP), pays, config.datos_pago, { hasta: '2026-07-31' }));
+  const cuotasP = filasRespaldo(hP).filter(f => f.length === 8);
+  const filasP = pays.filter(p => p.prestamoId === IDP && !S.esCorte(p))
+    .filter(p => String(p.fechaPago) <= '2026-07-31' || S.imputarCobros(p).totales.cobrado > 0)
+    .sort((a, b) => String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0)));
+  R.check('W7 ANTI-TRIVIAL: en un credito en pesos «Pagado» sigue siendo lo que entro en caja',
+    cuotasP.length === filasP.length && cuotasP.length > 0 && cuotasP.every((f, i) => { const c = S.imputarCobros(filasP[i]).totales.cobrado;
+      return f[5] === (c > 0 ? sinTags(S.fmt(c)).trim() : '—'); }), cuotasP.map((f, i) => [f[5], S.imputarCobros(filasP[i]).totales.cobrado]));
+}
+
 // ── Guardas anti "verde en vacio" ────────────────────────────────────────────────────────
 
 R.seccion('cobertura de la suite');

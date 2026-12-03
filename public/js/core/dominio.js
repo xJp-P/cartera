@@ -336,6 +336,29 @@ export function dolaresPorPago(pay){
     return {usd:x.usd, trm:x.usd>0?x.copBase/x.usd:null, nPagos:x.nPagos, enOtroPago:x.enOtroPago};
   });
 }
+// Los dolares que el cliente entrego en UN pago (el evento `k` de `cobrosDe`), para las listas de
+// movimientos: «Ultimos movimientos» del Resumen y Cobros -> Cobrado (post-4.1.7, regla del PO). Solo si
+// se saben: los del propio pago, o los de la cuota cuando ese fue su unico pago. Un pago sin dolares
+// registrados, o uno viejo en varias partes (la app guardaba solo el total de la cuota), da null y la
+// lista muestra solo los pesos: los dolares no se inventan. NUNCA dividir los pesos que entraron entre
+// la TRM pactada: eso da otra cifra cada vez que la TRM del dia se mueve (US$ 159.01 por un pago de
+// USD 150 con la TRM al alza).
+export function dolaresDeMovimiento(pay, k){
+  var d=dolaresPorPago(pay)[k];
+  return d&&d.usd!=null&&d.nPagos===1&&!d.enOtroPago?d.usd:null;
+}
+// Lo que el cliente PAGO en una fila de un prestamo en dolares, en dolares, para un documento que se
+// imprime solo en dolares (el respaldo del Estado de Liquidacion; post-4.1.7, regla del PO): los dolares
+// que entrego (`montoUSDRecibido`); si no se registraron (pagos viejos, cuotas saldadas al liquidar), la
+// deuda que ese dinero saldo, a la TRM pactada (la cuota entera si quedo Pagada; si no, lo abonado). 0 si
+// la fila no recibio dinero. Como `dolaresDeMovimiento`: nunca los pesos de caja entre la TRM pactada.
+export function dolaresPagadosFila(pay, trm){
+  if(!pay||!(trm>0)||!(imputarCobros(pay).totales.cobrado>0)) return 0;
+  var u=Math.round((+pay.montoUSDRecibido||0)*100)/100;
+  if(u>0) return u;
+  var obl=pay.estadoPago==='Pagado'?Math.round(+pay.cuotaTotal||0):Math.round(+pay.partialPaid||0);
+  return Math.round(obl/trm*100)/100;
+}
 // Totales de un prestamo en dolares: los dolares REGISTRADOS (suma de `montoUSDRecibido` de cada fila
 // con dinero), cuantas filas con dinero no los tienen, y los pesos de las que si (para la TRM promedio).
 // Es la cifra de "Total recibido" en dolares del panel y el pie del flujo de caja: las dos la leen de aqui.

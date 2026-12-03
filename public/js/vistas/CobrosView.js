@@ -21,7 +21,7 @@
 
 import { DeudorPanel } from '../componentes/DeudorPanel.js';
 import { Ico } from '../componentes/iconos.js';
-import { condonadoDe, imputarCobros, estaCongelado, cierreDeCuota } from '../core/dominio.js';
+import { condonadoDe, imputarCobros, estaCongelado, cierreDeCuota, dolaresDeMovimiento } from '../core/dominio.js';
 import { copToUsd, fmt, fmtUSD } from '../core/format.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { bandejaCobro, opModalidad, opIniciales, opCorta, opRel, OP_MESES, OP_DIAS, opFecha } from '../core/operacion.js';
@@ -40,6 +40,7 @@ var CBV_TRAMOS = [
   ['despues', 'Más adelante', 'track']
 ];
 function cbvMes(key, delta){ var d = new Date(+key.slice(0, 4), +key.slice(5, 7) - 1 + delta, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+// Una DEUDA en dolares (lo que falta cobrar): a la TRM pactada. El dinero que entro usa `dolaresDeMovimiento`.
 function cbvUsd(l, cop){ return l && l.moneda === 'USD' ? usdLinea(copToUsd(cop, l.trmAcordada)) : null; }
 function cbvPl(n, s, p){ return n + ' ' + (n === 1 ? s : (p || s + 's')); }
 
@@ -203,7 +204,8 @@ export function CobrosView(props){
         else if (esAbono(p)){ tipo = /liquidaci/i.test(p.observaciones || '') ? 'Liquidación' : 'Abono a capital'; tono = 'info'; }
         else if (p.estadoPago !== 'Pagado'){ tipo = 'Abono parcial · cuota ' + p.cuotaN; tono = 'warn'; }
         else { tipo = 'Cuota ' + p.cuotaN + (evs.length > 1 && k === evs.length - 1 ? ' · pago final' : evs.length > 1 ? ' · abono' : ''); tono = 'good'; }
-        eventos.push({ p: p, l: l, e: e, tipo: tipo, tono: tono });
+        // Los dolares que entrego el cliente en ESTE pago, si se saben (post-4.1.7, `dolaresDeMovimiento`).
+        eventos.push({ p: p, l: l, e: e, tipo: tipo, tono: tono, usd: l.moneda === 'USD' ? dolaresDeMovimiento(p, k) : null });
       });
     });
     eventos.sort(function(a, b){ return b.e.fecha.localeCompare(a.e.fecha) || String(b.p.paidAt || '').localeCompare(String(a.p.paidAt || '')); });
@@ -231,8 +233,7 @@ export function CobrosView(props){
           x.e.interes > 0 && h('span', null, 'interés ', h('b', null, fmt(x.e.interes))),
           x.e.capital > 0 && h('span', null, 'capital ', h('b', null, fmt(x.e.capital)))),
         h('div', { className: 'cbv-monto' }, h('div', { className: 'v good' }, '+ ' + fmt(x.e.cop)),
-          x.l.moneda === 'USD' && (x.p.montoUSDRecibido > 0 && eventos.filter(function(y){ return y.p.id === x.p.id; }).length === 1
-            ? usdLinea(fmtUSD(x.p.montoUSDRecibido)) : cbvUsd(x.l, x.e.cop))),
+          x.usd != null && usdLinea(fmtUSD(x.usd))),
         h('div', { className: 'cbv-acc' })));
     });
     lista = bloques.length

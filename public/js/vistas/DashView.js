@@ -18,7 +18,7 @@
 // porque el arnes de pruebas aplana todos los modulos en un solo ambito y un nombre repetido lo romperia.
 
 import { Ico } from '../componentes/iconos.js';
-import { cobrosDe, imputarCobros, pendCuota, esDiario, estadoDiario, gananciaDe, ratioCapitalizado, capitalRefinanciadoDe, diasEntre, estaCongelado, cierreDeCuota } from '../core/dominio.js';
+import { cobrosDe, imputarCobros, pendCuota, esDiario, estadoDiario, gananciaDe, ratioCapitalizado, capitalRefinanciadoDe, diasEntre, estaCongelado, cierreDeCuota, dolaresDeMovimiento } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD, fmtUSD } from '../core/format.js';
 import { h, useEffect, useMemo, useRef, useState } from '../core/react.js';
 import { nowStr, properCase } from '../core/ui.js';
@@ -49,6 +49,8 @@ function rzRel(hoy, iso){
   if (d === 0) return 'hoy'; if (d === 1) return 'mañana'; if (d === -1) return 'ayer';
   return d > 0 ? 'en ' + d + ' días' : 'hace ' + (-d) + ' días';
 }
+// Una DEUDA en dolares (lo que falta de una cuota): a la TRM pactada, porque la deuda esta en dolares. El
+// dinero que ENTRO no pasa por aqui: sus dolares son los que entrego el cliente (`dolaresDeMovimiento`).
 function rzUsd(l, cop){ return l && l.moneda === 'USD' ? copToUsd(cop, l.trmAcordada) : null; }
 function rzPl(n, s, p){ return n + ' ' + (n === 1 ? s : (p || s + 's')); }
 // La modalidad se guarda sin tildes (es un valor interno que comparan backend y frontend); aqui
@@ -108,7 +110,9 @@ export function modeloResumen(loans, pays, hoy){
     gananciaDe(p, l && l.moneda === 'USD', ratioCapitalizado(l)).eventos.forEach(function(e){ mm(rzYm(e.fecha)).ganancia += e.ganancia; });
     if (esCuotaRegular(p) && p.estadoPago !== 'Pagado' && rzYm(p.fechaPago) >= mesHoy) mm(rzYm(p.fechaPago)).proy += pendCuota(p);
     var evs = cobrosDe(p);
-    evs.forEach(function(e, k){ recientes.push({ pay: p, loan: l, fecha: e.fecha, cop: e.cop, k: k, n: evs.length }); });
+    // `usd`: los dolares que entrego el cliente en ese pago, si se saben (post-4.1.7); null si no.
+    var esUSD = l && l.moneda === 'USD';
+    evs.forEach(function(e, k){ recientes.push({ pay: p, loan: l, fecha: e.fecha, cop: e.cop, k: k, n: evs.length, usd: esUSD ? dolaresDeMovimiento(p, k) : null }); });
   });
   recientes.sort(function(a, b){ return b.fecha.localeCompare(a.fecha) || String(b.pay.paidAt || '').localeCompare(String(a.pay.paidAt || '')); });
 
@@ -444,7 +448,7 @@ function V4Movimientos(p){
       h('span', { className: 'v4-li-c' },
         h('span', { className: 'n' }, properCase(pay.nombreCliente)),
         h('span', { className: 's' }, h('span', { className: 'v4-tag ' + tono }, tipo))),
-      h('span', { className: 'v4-li-v good' }, '+ ' + fmt(e.cop), rzUsd(e.loan, e.cop) && usdLinea(rzUsd(e.loan, e.cop), null, 'span'))));
+      h('span', { className: 'v4-li-v good' }, '+ ' + fmt(e.cop), e.usd != null && usdLinea(fmtUSD(e.usd), null, 'span'))));
   });
   return h('section', { className: 'v4-card v4-mov', style: { '--i': 5 } },
     h('div', { className: 'v4-card-h' },

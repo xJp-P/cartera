@@ -1183,6 +1183,60 @@ async function faseRenombre() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
+// FASE H — LOS MENSAJES DEL HISTORIAL DE UN PAGO EN DOLARES (post-4.1.7, regla del PO)
+// ═════════════════════════════════════════════════════════════════════════════
+// En un prestamo en dolares, el mensaje de un pago dice los DOLARES que entrego el cliente y los PESOS que
+// entraron. Antes decia la cuota en pesos ("cuota #3 por $473,110"), que no era ninguna de las dos. Los
+// mensajes ya guardados no se reescriben; en pesos, el mensaje sigue igual.
+async function faseHistorialDolares() {
+  R.seccion('FASE H — Historial: un pago en dolares dice los dolares entregados y los pesos que entraron');
+  const S = await arrancar(copiaDeProduccion('e2e-historial-usd'));
+  try {
+    const loans = (await pedir(S, 'GET', '/api/loans')).json;
+    const pays = (await pedir(S, 'GET', '/api/payments')).json;
+    const pend = id => pays.filter(p => p.prestamoId === id && p.estadoPago === 'Pendiente' && !(p.partialPaid > 0) && p.id.indexOf('-ab-') === -1)
+      .sort((a, b) => a.cuotaN - b.cuotaN);
+    const lU = loans.find(l => l.moneda === 'USD' && l.estado === 'Activo' && l.modalidad === 'Capital + Intereses' && pend(l.id).length >= 2);
+    const lC = loans.find(l => l.moneda === 'COP' && l.estado === 'Activo' && pend(l.id).length >= 1);
+    R.check('H0 anti-vacio: un C+I en dolares con dos cuotas por cobrar y un prestamo en pesos', !!lU && !!lC);
+    if (!lU || !lC) return;
+    const trm = lU.trmAcordada, [c1, c2] = pend(lU.id);
+    const ultimo = async () => (await pedir(S, 'GET', '/api/activity')).json[0].mensaje;
+    const usd = n => 'USD $' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const r2 = n => Math.round(n * 100) / 100;
+    // 1) Un pago parcial de USD 100 que dejo $300.000.
+    const p1 = await pedir(S, 'POST', '/api/payments/' + c1.id + '/partial', { monto: 300000, montoUSD: 100, fecha: '2026-07-31', observaciones: '' });
+    const m1 = await ultimo();
+    const falta1 = r2((c1.cuotaTotal - Math.round(100 * trm)) / trm);
+    R.eq('H1 parcial: "Pago parcial: ... cuota #N por USD $100.00 (entraron $300.000) — faltan USD $X"', p1.status === 200 && m1,
+      'Pago parcial: ' + lU.nombre + ' cuota #' + c1.cuotaN + ' por USD $100.00 (entraron $300.000) — faltan ' + usd(falta1));
+    // 2) El pago que la completa: los dolares que faltan.
+    const p2 = await pedir(S, 'POST', '/api/payments/' + c1.id + '/partial', { monto: 450000, montoUSD: falta1, fecha: '2026-07-31', observaciones: '' });
+    R.eq('H2 parcial final: "... por USD $X (entraron $450.000) — cuota completa"', p2.status === 200 && p2.json.completa && await ultimo(),
+      'Pago parcial final: ' + lU.nombre + ' cuota #' + c1.cuotaN + ' por ' + usd(falta1) + ' (entraron $450.000) — cuota completa');
+    // 3) Pago completo (boton Pago): los dolares de la cuota con la TRM del dia mas baja.
+    const usdC2 = r2(c2.cuotaTotal / trm);
+    const p3 = await pedir(S, 'PUT', '/api/payments/' + c2.id, { estadoPago: 'Pagado', fechaRecaudo: '2026-07-31', observaciones: '',
+      montoCOPRecibido: 1234567, montoUSDRecibido: usdC2 });
+    R.eq('H3 pago completo: "Registraste pago: ... por USD $X (entraron $1.234.567)", no la cuota en pesos', p3.status === 200 && await ultimo(),
+      'Registraste pago: ' + lU.nombre + ' cuota #' + c2.cuotaN + ' por ' + usd(usdC2) + ' (entraron $1.234.567)');
+    // 4) Un abono de USD 50 que dejo $160.000: los dolares, los pesos y el saldo en dolares.
+    const p4 = await pedir(S, 'POST', '/api/loans/' + lU.id + '/abono', { monto: Math.round(50 * trm), montoUSD: 50, montoCOPRecibido: 160000,
+      fecha: '2026-07-31', observaciones: '', recalcMode: 'mantener' });
+    const m4 = await ultimo();
+    R.eq('H4 abono: "Registraste abono de USD $50.00 (entraron $160.000) a ... — saldo: USD $X" (el saldo en dolares)',
+      p4.status === 200 && m4,
+      'Registraste abono de USD $50.00 (entraron $160.000) a ' + lU.nombre + ' — saldo: ' + usd(r2(p4.json.nuevoSaldo / trm)));
+    // 5) ANTI-TRIVIAL: en pesos el mensaje no cambia (la cuota en pesos, con su formato de siempre).
+    const c3 = pend(lC.id)[0];
+    const p5 = await pedir(S, 'PUT', '/api/payments/' + c3.id, { estadoPago: 'Pagado', fechaRecaudo: '2026-07-31', observaciones: '',
+      montoCOPRecibido: c3.cuotaTotal, montoUSDRecibido: 0 });
+    R.eq('H5 en pesos, igual que siempre: "Registraste pago: ... por $X"', p5.status === 200 && await ultimo(),
+      'Registraste pago: ' + lC.nombre + ' cuota #' + c3.cuotaN + ' por $' + Math.round(c3.cuotaTotal).toLocaleString());
+  } finally { await cerrar(S); }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
 // FASE D — SENSIBILIDAD A REGRESIONES
 //
 // Por que existe: las fases A-C afirmaban varias reglas sobre datos que YA cumplian la
@@ -1845,6 +1899,7 @@ async function main() {
   await faseEscritura();
   await faseUndo();
   await faseRenombre();
+  await faseHistorialDolares();
   await faseRegresiones();
   await faseBlindaje();
   await faseDiario();

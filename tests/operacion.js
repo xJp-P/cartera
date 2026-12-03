@@ -1809,5 +1809,42 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       /Congelado: no corre el interés/.test(chk.todo) && !nodos(chk.arbol, n => n.tag === 'input').length, chk.todo);
   }
 
+  R.seccion('S — Cobros → «Cobrado»: los dólares que entregó el cliente en cada pago (post-4.1.7)');
+  {
+    // Un prestamo en dolares en memoria (TRM pactada 3.154). La cuota 1 se pago en DOS meses (USD 100 en junio y
+    // USD 50 en julio, registro por pago): antes julio mostraba los USD 150 de toda la cuota. La 2, un solo pago
+    // de USD 150 con la TRM al alza. La 3, sin dolares registrados. La 4, vieja en dos partes de julio.
+    const base = loans.find(l => l.moneda === 'USD' && l.estado === 'Activo');
+    const lS = Object.assign({}, base, { id: 'usd-cobrado', nombre: 'Prueba Cobrado', trmAcordada: 3154, montoOrigen: 1600, montoCOP: 5046400 });
+    const fila = (n, extra) => Object.assign({ id: 'usd-cobrado-' + n, prestamoId: lS.id, nombreCliente: lS.nombre, cuotaN: n,
+      fechaPago: '2026-07-1' + n, saldoInicial: 0, interesPeriodo: 0, abonoCapital: 0, cuotaTotal: 473110, saldoFinal: 0,
+      estadoPago: 'Pagado', fechaRecaudo: '2026-07-2' + n, observaciones: '', montoCOPRecibido: 0, montoUSDRecibido: 0, partialPaid: 473110,
+      paidAt: null, recibos: '[]', extraConsolidado: 0 }, extra);
+    const pS = [
+      fila(1, { montoCOPRecibido: 480000, montoUSDRecibido: 150, recibos: '[{"fecha":"2026-06-20","cop":320000,"usd":100,"obl":315400},{"fecha":"2026-07-21","cop":160000,"usd":50,"obl":157710}]' }),
+      fila(2, { montoCOPRecibido: 501507, montoUSDRecibido: 150, recibos: '[{"fecha":"2026-07-22","cop":501507}]' }),
+      fila(3, { montoCOPRecibido: 470000, recibos: '[{"fecha":"2026-07-23","cop":470000}]' }),
+      fila(4, { montoCOPRecibido: 480000, montoUSDRecibido: 150, recibos: '[{"fecha":"2026-07-24","cop":200000},{"fecha":"2026-07-24","cop":280000}]' })
+    ];
+    const propsS = Object.assign({}, propsCobros, { loans: loans.concat([lS]), pays: pays.concat(pS) });
+    const usdFilas = mes => {
+      const v = montar(X.CobrosView, propsS, ['cobrado', undefined, undefined, undefined, mes]);
+      return conClase(v.arbol, 'cbv-fila cobrada').filter(n => textos(n).join(' ').indexOf('Prueba Cobrado') !== -1)
+        .map(n => ({ t: textos(n).join(' '), usd: conClase(n, 'dp-usd').map(x => textos(x).join('')).join('') }));
+    };
+    const jul = usdFilas('2026-07'), jun = usdFilas('2026-06');
+    const deCuota = (lst, n) => lst.filter(f => f.t.indexOf('Cuota ' + n) !== -1);
+    R.check('S1 ANTI-VACIO: julio trae los 5 pagos del prestamo de prueba y junio el primero', jul.length === 5 && jun.length === 1, [jul.length, jun.length]);
+    R.check('S2 la cuota pagada en dos meses: junio US$ 100.00 y julio US$ 50.00 (antes julio decia los US$ 150.00 de toda la cuota)',
+      jun[0].usd === 'US$100.00' && deCuota(jul, 1).length === 1 && deCuota(jul, 1)[0].usd === 'US$50.00', [jun, deCuota(jul, 1)]);
+    R.check('S3 un pago de USD 150 con la TRM al alza muestra US$ 150.00 (no 501.507 / 3.154 = 159.01)',
+      deCuota(jul, 2).length === 1 && deCuota(jul, 2)[0].usd === 'US$150.00', deCuota(jul, 2));
+    R.check('S4 sin dolares registrados, y en un pago viejo en dos partes, solo los pesos (no se inventan dolares)',
+      deCuota(jul, 3).length === 1 && deCuota(jul, 3)[0].usd === '' && deCuota(jul, 4).length === 2 && deCuota(jul, 4).every(f => f.usd === ''),
+      [deCuota(jul, 3), deCuota(jul, 4)]);
+    R.check('S5 ninguna fila de julio divide los pesos entre la TRM pactada (159.01, 50.73, 149.02, 63.41, 88.78)',
+      !jul.some(f => /159\.01|50\.73|149\.02|63\.41|88\.78/.test(f.usd)), jul.map(f => f.usd));
+  }
+
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

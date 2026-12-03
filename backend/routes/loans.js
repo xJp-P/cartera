@@ -42,7 +42,7 @@ const express = require('express');
 const { esAbono, esCuotaRegular } = require('../core/ids');
 const { diasEntre, sumarDias, interesPeriodoParcial, cargaDeCuota, congelamientosDe, congeladoAbierto,
   primeraCongelada, textoCierre, inicioCuenta, interesDeTramo } = require('../core/engine');
-const { nfc } = require('../core/util');
+const { nfc, pesosLog, usdLog } = require('../core/util');
 
 module.exports = function crearRutasLoans(ctx) {
   const {
@@ -583,7 +583,13 @@ module.exports = function crearRutasLoans(ctx) {
 
     // ── FASE 2: ESCRITURA — la ejecuta mutacionAtomica dentro de UNA transaccion,
     // junto al INSERT del journal de undo y el activity_log. Todo o nada.
-    let logBase = 'Registraste abono de $' + Math.round(montoNum).toLocaleString() + ' a ' + loan.nombre + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: $' + Math.round(nuevoSaldo).toLocaleString());
+    // Post-4.1.7: en dolares, el mensaje dice los dolares que entrego el cliente, los pesos que entraron y el
+    // saldo en dolares (antes: el capital y el saldo en pesos a la TRM pactada).
+    const usdAbLog = loan.moneda === 'USD' && loan.trmAcordada > 0 ? Math.round((+montoUSD || 0) * 100) / 100 : 0;
+    let logBase = usdAbLog > 0
+      ? 'Registraste abono de ' + usdLog(usdAbLog) + ' (entraron ' + pesosLog(copRecibidoNum > 0 ? copRecibidoNum : montoNum) + ') a ' + loan.nombre
+        + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: ' + usdLog(nuevoSaldo / loan.trmAcordada))
+      : 'Registraste abono de $' + Math.round(montoNum).toLocaleString() + ' a ' + loan.nombre + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: $' + Math.round(nuevoSaldo).toLocaleString());
     if (recalcMode === 'modificarPlazo' || recalcMode === 'fijarCuota') logBase += ' [recalc: ' + recalcMode + ']';
     return {
       descripcion: logBase,

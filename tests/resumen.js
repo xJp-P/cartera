@@ -909,5 +909,47 @@ function metricsComoApp(X, loans, pays) {
     R.check('S2 ANTI-TRIVIAL: sin congelar, Rendimiento no la lleva', textos(montarR(X.PortfolioView, propsR, [])).join(' ').indexOf('❄') === -1);
   }
 
+  R.seccion('U — «Últimos movimientos»: los dólares que entregó el cliente, no los pesos entre la TRM pactada (post-4.1.7)');
+  {
+    // Un prestamo en dolares armado en memoria (TRM pactada 3.154) con los cuatro casos de la regla del PO:
+    // los dolares de la cuota (un solo pago), los de cada pago (registro post-4.1.4), un pago sin dolares
+    // registrados y uno viejo en dos partes (la app guardaba solo el total de la cuota).
+    const base = loans.find(l => l.moneda === 'USD' && l.estado === 'Activo');
+    const lU = Object.assign({}, base, { id: 'usd-movimientos', nombre: 'Prueba Dolares', trmAcordada: 3154, montoOrigen: 1600, montoCOP: 5046400 });
+    const fila = (n, extra) => Object.assign({ id: 'usd-movimientos-' + n, prestamoId: lU.id, nombreCliente: lU.nombre, cuotaN: n,
+      fechaPago: '2026-07-2' + n, saldoInicial: 0, interesPeriodo: 0, abonoCapital: 0, cuotaTotal: 473110, saldoFinal: 0,
+      estadoPago: 'Pagado', fechaRecaudo: null, observaciones: '', montoCOPRecibido: 0, montoUSDRecibido: 0, partialPaid: 0,
+      paidAt: null, recibos: '[]', extraConsolidado: 0 }, extra);
+    const pU = [
+      fila(1, { fechaRecaudo: '2026-07-31', montoCOPRecibido: 501507, montoUSDRecibido: 150, partialPaid: 473110, recibos: '[{"fecha":"2026-07-31","cop":501507}]' }),
+      fila(2, { estadoPago: 'Pendiente', montoCOPRecibido: 123446, montoUSDRecibido: 40.14, partialPaid: 126602, recibos: '[{"fecha":"2026-07-31","cop":123446,"usd":40.14,"obl":126602}]' }),
+      fila(3, { fechaRecaudo: '2026-07-30', montoCOPRecibido: 470000, partialPaid: 473110, recibos: '[{"fecha":"2026-07-30","cop":470000}]' }),
+      fila(4, { fechaRecaudo: '2026-07-30', montoCOPRecibido: 480000, montoUSDRecibido: 150, partialPaid: 473110, recibos: '[{"fecha":"2026-07-30","cop":200000},{"fecha":"2026-07-30","cop":280000}]' })
+    ];
+    const loansU = loans.concat([lU]), paysU = pays.concat(pU);
+    const MU = X.modeloResumen(loansU, paysU, HOY);
+    const mios = MU.recientes.filter(e => e.loan && e.loan.id === lU.id);
+    const usdDe = n => mios.filter(e => e.pay.cuotaN === n).map(e => e.usd);
+    R.check('U1 ANTI-VACIO: los 5 pagos del prestamo de prueba estan entre los 16 que se muestran',
+      mios.length === 5 && MU.recientes.slice(0, 16).filter(e => e.loan && e.loan.id === lU.id).length === 5, MU.recientes.slice(0, 16).map(e => e.pay.nombreCliente));
+    R.check('U2 la cuota de un solo pago muestra los USD 150 que entrego el cliente (no 501.507 / 3.154 = 159.01)',
+      usdDe(1).length === 1 && usdDe(1)[0] === 150 && Math.round(501507 / 3154 * 100) / 100 === 159.01, usdDe(1));
+    R.check('U3 un pago con sus dolares registrados muestra esos (40.14), no 123.446 / 3.154 = 39.14', usdDe(2)[0] === 40.14, usdDe(2));
+    R.check('U4 un pago sin dolares registrados no muestra dolares (no se inventan)', usdDe(3).length === 1 && usdDe(3)[0] === null, usdDe(3));
+    R.check('U5 un pago viejo en dos partes (dolares solo por cuota) no muestra dolares en ninguna de las dos', usdDe(4).length === 2 && usdDe(4).every(u => u === null), usdDe(4));
+    const dvU = pintar({ type: X.DashView, props: Object.assign({}, props, { loans: loansU, pays: paysU }), children: [] });
+    const movU = conClase(conClase(dvU, 'v4-mov')[0], 'v4-mv').filter(n => textos(n).join(' ').indexOf('Prueba Dolares') !== -1);
+    const usdMov = movU.map(n => nodosDe(n, x => x.props && /\bdp-usd\b/.test(x.props.className || '')).map(x => textos(x).join('')).join(''));
+    R.check('U6 en pantalla: US$ 150.00 y US$ 40.14, nunca 159.01 ni 39.14, y los otros tres pagos solo en pesos',
+      movU.length === 5 && usdMov.filter(Boolean).length === 2 && usdMov.indexOf('US$150.00') !== -1 && usdMov.indexOf('US$40.14') !== -1 &&
+      textos(dvU).join(' ').indexOf('159.01') === -1 && textos(dvU).join(' ').indexOf('39.14') === -1, usdMov);
+    // Sobre el fixture: cada movimiento en dolares lleva los dolares de `dolaresDeMovimiento`, y hay al menos uno
+    // donde la cifra vieja (pesos / TRM pactada) era otra.
+    const enUSD = M.recientes.filter(e => e.loan && e.loan.moneda === 'USD');
+    const distintos = enUSD.filter(e => e.usd != null && Math.abs(e.usd - Math.round(e.cop / e.loan.trmAcordada * 100) / 100) >= 0.01);
+    R.check('U7 fixture: los movimientos en dolares salen de dolaresDeMovimiento, y ' + distintos.length + ' ya no repiten la division vieja',
+      enUSD.length > 0 && enUSD.every(e => e.usd === X.dolaresDeMovimiento(e.pay, e.k)) && distintos.length > 0, enUSD.map(e => [e.pay.id, e.cop, e.usd]));
+  }
+
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

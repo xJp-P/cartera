@@ -27,9 +27,9 @@
 //    devengo mas y el papel ya no cuadra. Se dice explicitamente para que nadie
 //    aparezca dos semanas despues exigiendo el monto impreso.
 
-import { fmt, fmtD, copToUsd } from '../core/format.js';
+import { fmt, fmtD, copToUsd, fmtUSD } from '../core/format.js';
 import { nowStr, properCase } from '../core/ui.js';
-import { computeLiquidacion, imputarCobros, esDiario, proximoVencimiento, periodoEnCursoDe, detalleInteresEnCurso, esCondonada, condonadoDe } from '../core/dominio.js';
+import { computeLiquidacion, imputarCobros, esDiario, proximoVencimiento, periodoEnCursoDe, detalleInteresEnCurso, esCondonada, condonadoDe, dolaresPagadosFila } from '../core/dominio.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { rbPaleta, rbTokens, rbImpresionPapel, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
@@ -63,6 +63,8 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   // el prefijo "USD " se repetiria en cada celda y roba ~28px de ancho (patron `fvT`
   // de v1.18.0, necesario aqui porque son 8 columnas).
   function moneyT(cop){ return esUSD ? String(copToUsd(cop, trm)).replace('USD ', '') : fmt(cop); }
+  // Un importe que YA esta en dolares (lo que el cliente pago), con el mismo formato compacto de la tabla.
+  function usdT(usd){ return fmtUSD(usd).replace('USD ', ''); }
 
   // ── UNICA fuente del total (ver doctrina 1) ────────────────────────────────
   var L = computeLiquidacion(loan, allPays, {
@@ -155,7 +157,8 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   // ── RESPALDO ───────────────────────────────────────────────────────────────
   // La pregunta que evita la discusion: "¿por que debo esto?". Se responde con lo que
   // YA entro, no con lo que falta.
-  var respaldo = '', notaRespaldo = '', totalRecibido = 0, hayCondonada = false, hayAbonoFila = false;
+  // En dolares, el total recibido es la suma de la columna tal como se imprime (en centavos).
+  var respaldo = '', notaRespaldo = '', totalRecibido = 0, totalUSDc = 0, hayCondonada = false, hayAbonoFila = false;
 
   if (diario) {
     var cortes = pays.filter(esCorte).sort(function(a,b){
@@ -208,6 +211,11 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
       var imp = imputarCobros(p);
       var cobrado = imp.totales.cobrado;
       totalRecibido += cobrado;
+      // Post-4.1.7 (regla del PO): en dolares, lo que el cliente pago es en DOLARES (los que entrego, o la
+      // deuda que saldo si no se registraron). Antes se dividian los pesos que entraron entre la TRM
+      // pactada: con la TRM a la baja, un pago de USD 460 se imprimia como $404.62.
+      var pagU = esUSD ? dolaresPagadosFila(p, trm) : 0;
+      totalUSDc += Math.round(pagU * 100);
       var evs = (imp.eventos || []);
       var recaudo = p.fechaRecaudo ? fmtD(p.fechaRecaudo)
                   : (evs.length ? fmtD(evs[evs.length - 1].fecha) : '&mdash;');
@@ -228,7 +236,7 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
         '<td class="n">' + (ab ? '&mdash;' : moneyT(interes)) +
           (!ab && condonadoDe(p) > 0 ? '<span class="lq-cd">se condonó ' + moneyT(condonadoDe(p)) + '</span>' : '') + '</td>' +
         '<td class="n">' + moneyT(ab ? Math.round(+p.abonoCapital || 0) : capital) + '</td>' +
-        '<td class="n">' + (cobrado > 0 ? moneyT(cobrado) : '&mdash;') + '</td>' +
+        '<td class="n">' + (cobrado > 0 ? (esUSD ? usdT(pagU) : moneyT(cobrado)) : '&mdash;') + '</td>' +
         '<td>' + recaudo + '</td>' +
         '<td><span class="bdg ' + est[1] + '">' + est[0] + '</span></td></tr>';
     });
@@ -238,7 +246,7 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     } else {
       fr.push('<tr class="tot"><td colspan="4">Capital amortizado a la fecha</td>' +
               '<td class="n">' + moneyT(capAmortizado) + '</td>' +
-              '<td class="n">' + moneyT(totalRecibido) + '</td>' +
+              '<td class="n">' + (esUSD ? usdT(totalUSDc / 100) : moneyT(totalRecibido)) + '</td>' +
               '<td colspan="2">Total recibido</td></tr>');
     }
     respaldo =
