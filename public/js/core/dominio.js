@@ -809,6 +809,16 @@ export function computeLiquidacion(loan, loanPays, opts){
     var cubre = sumarDiasISO(irregular.desde, diasCobrados);
     validoHasta = cubre < hastaLiq ? hastaLiq : cubre;
   }
+  // ── PLAZO TERMINADO (bloque 5, post-4.1.7, decision del PO) ─────────────────
+  // En Capital + Intereses, sin una cuota por vencer (hoy o despues) el plazo ya termino: el motor
+  // no cobra interes despues de la ultima cuota (las vencidas quedan congeladas), asi que no hay un
+  // periodo en curso que cobrar por adelantado y la casilla no se ofrece. Es la regla de la
+  // Unificacion (`sinCuotas`): las tres pantallas y unificar dicen lo mismo. Una cuota que vence HOY
+  // sigue por cobrar (la auto-mora aun no la marca y su interes no esta en `intMora`): ahi la casilla
+  // se ofrece y cobra ese periodo, como siempre.
+  var plazoTerminado = aplicaInteres && !esDiario(loan) && !enGracia && loan.modalidad === 'Capital + Intereses' &&
+    !congeladoAbierto(loan) && !regs.some(function(p){ return p.estadoPago !== 'Pagado' && String(p.fechaPago) >= hastaLiq; });
+  if (plazoTerminado) { intProxMes = 0; incluye = false; irregular = null; diasCobrados = 0; validoHasta = null; }
   // ── CONGELADO (post-4.1.6, regla del PO) ────────────────────────────────────
   // Mientras esta congelado no corre ningun periodo: "el interes del periodo en curso" son los dias
   // hasta el congelamiento, que viven en la cuota de cierre (si no se perdonaron y aun no vencio:
@@ -894,6 +904,8 @@ export function computeLiquidacion(loan, loanPays, opts){
     partialPend: partialPend,
     aplicaInteres: aplicaInteres, intProxMes: intProxMes,
     incluyeProxMes: incluye, intExtra: intExtra,
+    // Bloque 5: un C+I sin cuotas por vencer no tiene periodo en curso (la casilla no se ofrece).
+    plazoTerminado: plazoTerminado,
     // Campos propios del credito abierto. En las otras 4 modalidades valen 0, asi
     // que las superficies pueden leerlos sin ramificar.
     esDiario: diario, interesDevengado: devengo,
@@ -967,7 +979,8 @@ export function preguntaInteresMes(loan, loanPays) {
   // Congelado (post-4.1.6): solo si queda la cuota de cierre por vencer (sus dias corridos).
   if (L.congelado) return L.intProxMes > 0 && L.capitalPendiente > 0;
   // 3.3.0: dentro de la gracia no corre interes, asi que no hay nada que preguntar.
-  return !!L.aplicaInteres && L.capitalPendiente > 0 && !L.enGracia;
+  // Bloque 5: con el plazo terminado tampoco (no hay periodo en curso).
+  return !!L.aplicaInteres && L.capitalPendiente > 0 && !L.enGracia && !L.plazoTerminado;
 }
 
 // Saldo restante de una cuota considerando pagos parciales.

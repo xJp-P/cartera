@@ -92,7 +92,7 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
       liq: L, liqU: vencU + mon.uni(L.total - vencCOP), liqIntU: mon.uni(L.intMora + (L.moraConsolidada || 0) + (L.cargaPendiente || 0)),
       liqParcU: mon.uni(L.partialPend), liqMesU: mon.uni(L.intExtra || 0), inclMes: !!L.incluyeProxMes,
       // Lo que se podria cobrar del periodo en curso (para el modal), con o sin la casilla.
-      mesPosible: L0.aplicaInteres && !L0.enGracia && L0.capitalPendiente > 0 ? L.intProxMes : 0, L0: L0,
+      mesPosible: L0.aplicaInteres && !L0.enGracia && !L0.plazoTerminado && L0.capitalPendiente > 0 ? L.intProxMes : 0, L0: L0,
       validoHasta: L.incluyeProxMes && L.periodoIrregular ? L.validoHasta : proximoVencimiento(l, lp, hasta),
       // "Si sigues con tus cuotas": todas las que quedan, sin saldar. En `Intereses` no aplica: sus
       // cuotas son de puro interes y el capital va aparte (la suma anunciaria MENOS deuda).

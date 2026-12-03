@@ -1846,5 +1846,52 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       !jul.some(f => /159\.01|50\.73|149\.02|63\.41|88\.78/.test(f.usd)), jul.map(f => f.usd));
   }
 
+  R.seccion('T — plazo terminado: sin cuotas por vencer no se ofrece el interés en curso (bloque 5)');
+  {
+    // Un C+I del fixture con cuotas por vencer, y su copia en memoria con el plazo terminado: las cuotas que
+    // vencian despues de hoy pasan a vencidas (En Mora), como si ya hubieran pasado sus fechas.
+    const lB = loans.find(l => l.modalidad === 'Capital + Intereses' && l.estado === 'Activo' && (l.frecuencia || 'Mensual') === 'Mensual' &&
+      lpDe(l.id).some(p => X.esCuotaRegular(p) && p.estadoPago === 'Pendiente' && p.fechaPago > HOY));
+    R.check('T0 ANTI-VACIO: un C+I con cuotas por vencer', !!lB);
+    if (lB) {
+      const lT = Object.assign({}, lB, { id: 'plazo-fin', nombre: 'Prueba Plazo Fin' });
+      let k = 0;
+      const pT = lpDe(lB.id).map(p => {
+        const q = Object.assign({}, p, { id: p.id.replace(lB.id, lT.id), prestamoId: lT.id, nombreCliente: lT.nombre });
+        if (X.esCuotaRegular(q) && q.estadoPago !== 'Pagado' && q.fechaPago >= HOY) {
+          k++; q.fechaPago = '2026-07-0' + k; q.estadoPago = 'En Mora';
+        }
+        return q;
+      });
+      const L0 = X.computeLiquidacion(lB, lpDe(lB.id), { hasta: HOY });
+      const LT = X.computeLiquidacion(lT, pT, { hasta: HOY });
+      const LTi = X.computeLiquidacion(lT, pT, { hasta: HOY, incluyeProxMes: true });
+      R.check('T1 control: con cuotas por vencer, hay interés en curso y no es plazo terminado', !L0.plazoTerminado && L0.intProxMes > 0, [L0.plazoTerminado, L0.intProxMes]);
+      R.check('T1 sin cuotas por vencer: plazo terminado, interés en curso 0, y marcar la casilla no cambia el total',
+        LT.plazoTerminado === true && LT.intProxMes === 0 && LTi.total === LT.total && LTi.intExtra === 0, [LT.plazoTerminado, LT.intProxMes, LT.total, LTi.total]);
+      // Borde: una cuota que vence HOY sigue por cobrar (la auto-mora aun no la marca): la casilla se ofrece.
+      const pHoy = pT.map((q, i) => (q.fechaPago === '2026-07-0' + k ? Object.assign({}, q, { fechaPago: HOY, estadoPago: 'Pendiente' }) : q));
+      const LH = X.computeLiquidacion(lT, pHoy, { hasta: HOY });
+      R.check('T2 borde: con una cuota que vence hoy no es plazo terminado y la casilla cobra ese periodo', !LH.plazoTerminado && LH.intProxMes > 0, [LH.plazoTerminado, LH.intProxMes]);
+      // Las tres pantallas: cronograma PDF (la pregunta), Liquidar deuda (la casilla) y el recibo general.
+      R.check('T3 cronograma PDF: se pregunta con cuotas por vencer y no con el plazo terminado',
+        X.preguntaInteresMes(lB, lpDe(lB.id)) === true && X.preguntaInteresMes(lT, pT) === false);
+      const ck = montar(X.CheckInteresMes, { L: LT, checked: false, onChange: () => {} }, []);
+      const ck0 = montar(X.CheckInteresMes, { L: L0, checked: false, onChange: () => {} }, []);
+      const inputs = a => nodos(a, n => n.tag === 'input').length;
+      R.check('T4 Liquidar deuda: en vez de la casilla, el aviso "Plazo terminado" (sin casilla que marcar)',
+        /Plazo terminado: sin interés en curso/.test(ck.todo) && inputs(ck.arbol) === 0 && inputs(ck0.arbol) === 1, ck.todo);
+      const lm = montar(X.LiquidarModal, { loan: lT, pays: pT, onConfirm: () => {}, onClose: () => {} }, []);
+      R.check('T4 el modal de Liquidar deuda muestra el aviso y no ofrece "Cobrar el interés"',
+        /Plazo terminado/.test(lm.todo) && !/Cobrar el interés/.test(lm.todo), lm.todo.slice(0, 300));
+      R.check('T5 recibo general: el credito con el plazo terminado no pregunta por el interés en curso',
+        X.modeloReciboGeneral([lT], pT, { hasta: HOY }).conMes.length === 0 && X.modeloReciboGeneral([lB], lpDe(lB.id), { hasta: HOY }).conMes.length === 1);
+      // Coherente con Unificacion: ella tampoco cobra interes corrido sin cuotas por vencer.
+      const tr = X.trasladoDe(lT, pT, HOY, {});
+      R.check('T6 Unificación dice lo mismo: sin cuotas por vencer no hay interés corrido', tr.corrido.sinCuotas === true && tr.corrido.monto === 0,
+        [tr.corrido.sinCuotas, tr.corrido.monto]);
+    }
+  }
+
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

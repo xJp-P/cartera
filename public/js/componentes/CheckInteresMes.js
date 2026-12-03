@@ -27,6 +27,7 @@ export function CheckInteresMes(props) {
   var L = props.L, checked = !!props.checked, onChange = props.onChange;
   if (!L || !L.aplicaInteres) return null;
   if (L.enGracia) return avisoGracia(L);
+  if (L.plazoTerminado) return avisoPlazoTerminado();
   if (L.esDiario && L.congelado) return avisoCongeladoDiario(L);
   if (L.periodoIrregular) return casillaPeriodoIrregular(L, checked, onChange, props.onDias);
   var lbl = etiquetaInteresMes(L);
@@ -44,6 +45,19 @@ export function CheckInteresMes(props) {
         L.esDiario
           ? 'El interés ya está cobrado al día de hoy. Actívalo solo si pactaste cobrarle además el mes siguiente.'
           : 'El crédito se cierra antes del próximo vencimiento, así que '+esePeriodo+' aún no se ha facturado. Actívalo solo si lo pactaste con el deudor.')));
+}
+
+// ── Plazo terminado (bloque 5, post-4.1.7, decision del PO) ───────────────────
+// Un credito de cuotas cuya ultima cuota ya vencio no tiene periodo en curso: despues de ella no corre
+// interes. En vez de la casilla va un aviso que lo dice, como en la gracia.
+function avisoPlazoTerminado() {
+  return h('div',{className:'ci-plazo',style:{display:'flex',alignItems:'flex-start',gap:10,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:10,padding:'11px 12px',marginBottom:12}},
+    h('span',{style:{flex:1}},
+      h('span',{style:{display:'flex',justifyContent:'space-between',gap:8}},
+        h('span',{style:{fontSize:13,color:'var(--text)',fontWeight:500}},'Plazo terminado: sin interés en curso'),
+        h('span',{className:'mono',style:{fontSize:12,color:'var(--text3)',whiteSpace:'nowrap'}},fmt(0))),
+      h('span',{style:{display:'block',fontSize:11,color:'var(--text3)',marginTop:4,lineHeight:1.45}},
+        'La última cuota ya venció: después de ella no corre interés, así que no hay un periodo en curso que cobrar por adelantado.')));
 }
 
 // ── Dentro de los dias de gracia (3.3.0, Fase 3, regla del PO) ───────────────
