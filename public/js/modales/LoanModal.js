@@ -587,7 +587,7 @@ export function LoanModal(props){
           h('span',{style:{fontSize:12,color:'var(--text2)'}},'Primera cuota ('+fmtD(f.primerPago)+', '+infoPP.dias+' días)'),
           h('span',{className:'mono',style:{fontSize:12,fontWeight:700,color:'var(--green)'}},fmt(preview.rows[0].cuota))),
       f.moneda==='USD'&&trmEfectiva>0&&h('div',{style:{display:'flex',justifyContent:'space-between'}},
-        h('span',{style:{fontSize:12,color:'var(--text2)'}},esDiarioF?'Interés diario en USD':'Cuota '+freqCuotaLabel(f.frecuencia)+' en USD'),
+        h('span',{style:{fontSize:12,color:'var(--text2)'}},esDiarioF?'Interés diario en USD':f.modalidad==='Prestamo'?'Monto a devolver en USD':f.modalidad==='Pago Unico'?'Total a cobrar en USD':'Cuota '+freqCuotaLabel(f.frecuencia)+' en USD'),
         h('span',{className:'mono',style:{fontSize:12,fontWeight:700,color:'var(--yellow)'}},fmtUSD(preview.cuota/(trmEfectiva||1)))),
       rinde&&h('div',{style:{borderTop:'1px solid var(--green-bd)',marginTop:8,paddingTop:8}},
         [[rinde.rot,rinde.gan,'var(--green)'],rinde.totRot?[rinde.totRot,rinde.tot,'var(--text)']:null].filter(Boolean).map(function(x,i){

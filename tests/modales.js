@@ -319,6 +319,9 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
       primerPago: X.primerPagoRegular(fIni.fechaInicio, 'Quincenal', true) })],   // bloque 5: un quincenal nuevo es de calendario
     ['LoanModal (USD, C+I)', X.LoanModal, loanBase, conF({ moneda: 'USD', montoOrigen: '1000', modalidad: 'Capital + Intereses', tasaMensual: '5', plazoMeses: '6' })],
     ['LoanModal (Prestamo)', X.LoanModal, loanBase, conF({ montoOrigen: '1000000', modalidad: 'Prestamo', tasaMensual: '0', plazoMeses: '1', fechaDevolucion: '2026-10-01' })],
+    // 4.2.1: en dolares, la linea en USD de las modalidades de una sola cuota repite su rotulo, no "Cuota mensual".
+    ['LoanModal (Prestamo en dolares)', X.LoanModal, loanBase, conF({ moneda: 'USD', montoOrigen: '1000', modalidad: 'Prestamo', tasaMensual: '0', plazoMeses: '1', fechaDevolucion: '2026-10-01' })],
+    ['LoanModal (Pago Unico en dolares)', X.LoanModal, loanBase, conF({ moneda: 'USD', montoOrigen: '1000', modalidad: 'Pago Unico', fechaDevolucion: '2026-10-01', gananciaInput: '10' })],
     ['LoanModal (editar con actividad)', X.LoanModal, { loan: L(CI), trm: 4000, pays, clientes: [], onSave: nada, onClose: nada }],
     ['LoanModal (editar credito abierto)', X.LoanModal, { loan: L(DIARIO), trm: 4000, pays, clientes: [], onSave: nada, onClose: nada },
       [undefined, undefined, undefined, undefined, undefined, true]],
@@ -504,6 +507,19 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     !!filaRes('LoanModal (C+I con cronograma)', 'Cuota mensual') && botonCrono('LoanModal (C+I con cronograma)').length === 1 &&
     cls('LoanModal (C+I con cronograma)', 'v4m-crono-tr') === 6 && !!filaRes('LoanModal (USD, C+I)', 'Cuota mensual en USD') &&
     botonCrono('LoanModal (Intereses quincenal)').length === 1);
+
+  // D11 — en dolares, Prestamo sin interes y Pago unico no tienen cuota mensual (4.2.1): su linea en USD
+  // repite el rotulo de su cifra en pesos ("Monto a devolver", "Total a cobrar"), con el mismo valor.
+  const UNA_CUOTA = [['LoanModal (Prestamo en dolares)', 'Monto a devolver', 4000000, '1,000.00'],
+    ['LoanModal (Pago Unico en dolares)', 'Total a cobrar (capital + ganancia)', 4400000, '1,100.00']];
+  const rotUSD = t => nodos(arboles[t], n => n.tag === 'span' && / en USD$/.test(unir(n))).map(unir);
+  R.check('D11 en dolares: «Monto a devolver en USD» (USD 1,000.00) y «Total a cobrar en USD» (USD 1,100.00 = capital + 10%), sin «Cuota mensual en USD»',
+    UNA_CUOTA.every(([t, rot, cop, usd]) => {
+      const fP = filaRes(t, rot), fU = filaRes(t, rot.replace(/ \(.*\)$/, '') + ' en USD');
+      return !!fP && pesos(unir(fP.kids[1])) === cop && !!fU && unir(fU.kids[1]).indexOf(usd) !== -1 && rotCuota(t).length === 0;
+    }), UNA_CUOTA.map(([t]) => [rotUSD(t), rotCuota(t)]));
+  R.check('D11 ANTI-TRIVIAL: Capital + intereses en dolares conserva «Cuota mensual en USD»',
+    rotUSD('LoanModal (USD, C+I)').length === 1 && rotUSD('LoanModal (USD, C+I)')[0] === 'Cuota mensual en USD');
 
   // ── E — LA HOJA modales.css ───────────────────────────────────────────────
   R.seccion('E — modales.css: orden, sin selectores de atributo, cada clase con su regla, valores aprobados');
