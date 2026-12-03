@@ -1,6 +1,6 @@
 {
   "name": "cartera",
-  "version": "4.1.7",
+  "version": "4.2.0",
   "description": "Gestión integral de activos, pasivos y cartera rotativa.",
   "main": "desktop/main.js",
   "scripts": {
