@@ -50,31 +50,52 @@ module.exports = function crearRutasPayments(ctx) {
   }
 
   // ── API: Payments ─────────────────────────────────────────────────────────
-  // Auto-extender cuotas de Intereses si faltan pocas pendientes
+  // Auto-extender cuotas de Intereses: siempre quedan 3 cuotas por vencer DESPUES de hoy.
+  //
+  // Bloque 5 (post-4.1.7, decisiones del PO):
+  //   - El saldo es el del MOTOR, el mismo de Sincronizar (/recalculate): capital prestado menos el
+  //     capital de los abonos Pagados y de las cuotas Pagadas o En Mora. Antes era `montoCOP - abonos`,
+  //     pero /abono YA rebaja `montoCOP`: tras un abono, las cuotas que se extendian restaban el abono
+  //     DOS veces (un abono de la mitad dejaba el interes en cero) hasta que el arranque siguiente las
+  //     regeneraba con Sincronizar.
+  //   - Se generan las que hagan falta para dejar 3 cuotas con fecha posterior a hoy, en UNA pasada.
+  //     Antes se generaban 3 desde la ultima: en un credito muy atrasado las 3 nacian ya vencidas y no
+  //     quedaba ninguna por venir hasta el siguiente GET. Las que caen en el pasado se generan igual
+  //     (son meses que corrieron y se deben) y la auto-mora las marca En Mora, como hace Sincronizar.
   function autoExtendSoloIntereses() {
+    const hoy = hoyStr();
     // Un credito congelado (post-4.1.6) no genera cuotas: no se extiende.
     const activeIndefinidos = db.prepare("SELECT * FROM loans WHERE estado = 'Activo' AND modalidad = 'Intereses' AND congeladoDesde IS NULL").all();
     for (const loan of activeIndefinidos) {
       const allPays = db.prepare('SELECT * FROM payments WHERE prestamoId = ? ORDER BY cuotaN DESC').all(loan.id);
       const regulares = allPays.filter(p => esCuotaRegular(p));
-      // Si quedan menos de 3 cuotas pendientes futuras, generar más
-      const pendFuturas = regulares.filter(p => p.estadoPago === 'Pendiente');
-      if (pendFuturas.length < 3) {
-        const maxN = regulares.length > 0 ? Math.max(...regulares.map(p => p.cuotaN)) : 0;
-        const nextN = maxN + 1;
-        // Calcular saldo actual (considerando abonos)
-        const abonos = allPays.filter(p => esAbono(p) && p.estadoPago === 'Pagado');
-        const totalAbonado = abonos.reduce((s, p) => s + p.abonoCapital, 0);
-        const saldo = Math.max(0, loan.montoCOP - totalAbonado);
-        if (saldo > 0) {
-          const nuevas = buildSchedule({ ...loan, montoCOP: saldo }, nextN, saldo, 3);
-          // Solo insertar si no existen ya
-          nuevas.forEach(p => {
-            const exists = db.prepare('SELECT id FROM payments WHERE id = ?').get(p.id);
-            if (!exists) runPayment(p);
-          });
+      const porVenir = regulares.filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > hoy).length;
+      if (porVenir >= 3) continue;
+      const originalCOP = loan.moneda === 'USD' ? Math.round(loan.montoOrigen * loan.trmAcordada) : Math.round(loan.montoOrigen);
+      const capAbonos = allPays.filter(p => esAbono(p) && p.estadoPago === 'Pagado').reduce((s, p) => s + p.abonoCapital, 0);
+      const capCuotas = regulares.filter(p => p.estadoPago === 'Pagado' || p.estadoPago === 'En Mora').reduce((s, p) => s + p.abonoCapital, 0);
+      const saldo = Math.max(0, originalCOP - capAbonos - capCuotas);
+      if (!(saldo > 0)) continue;
+      const maxN = regulares.length > 0 ? Math.max(...regulares.map(p => p.cuotaN)) : 0;
+      const faltan = 3 - porVenir;
+      // Cuantas generar: se agranda de a 3 hasta que alcancen las que faltan por venir, y se corta justo
+      // en la ultima que hace falta (las fechas son deterministas por numero de cuota). Tope de seguridad.
+      let nuevas = [];
+      for (let k = faltan; k <= 1200; k += 3) {
+        const gen = buildSchedule({ ...loan, montoCOP: saldo }, maxN + 1, saldo, k);
+        const futuras = gen.filter(p => p.fechaPago > hoy);
+        if (futuras.length >= faltan) {
+          const corte = gen.indexOf(futuras[faltan - 1]);
+          nuevas = gen.slice(0, corte + 1);
+          break;
         }
+        if (gen.length < k) break;   // el motor no genera mas: nada que hacer
       }
+      // Solo insertar si no existen ya: insPayment es INSERT OR REPLACE con ids deterministas (Bug #38).
+      nuevas.forEach(p => {
+        const exists = db.prepare('SELECT id FROM payments WHERE id = ?').get(p.id);
+        if (!exists) runPayment(p);
+      });
     }
   }
 

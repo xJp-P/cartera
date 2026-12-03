@@ -1237,6 +1237,69 @@ async function faseHistorialDolares() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
+// FASE I — LA EXTENSION AUTOMATICA DE LOS CREDITOS DE SOLO INTERESES (bloque 5, decisiones del PO)
+// ═════════════════════════════════════════════════════════════════════════════
+// Cada GET /api/payments deja 3 cuotas por vencer DESPUES de hoy, en una sola pasada, y las calcula sobre
+// el saldo del motor (el de Sincronizar). Antes: (a) el saldo era `montoCOP - abonos`, pero /abono ya
+// rebaja `montoCOP`, asi que tras un abono las cuotas nuevas restaban el abono dos veces; (b) se generaban
+// 3 desde la ultima, y en un credito atrasado nacian todas vencidas sin dejar ninguna por venir.
+async function faseExtensionIntereses() {
+  R.seccion('FASE I — extension automatica de solo intereses: el saldo del motor y 3 cuotas por venir');
+  const S = await arrancar(copiaDeProduccion('e2e-extension'));
+  const DB = S.dbPath;
+  const hoy = hoyStr();
+  const base = { cedula: '', telefono: '', moneda: 'COP', trmAcordada: 4100, tasaMensual: 10, plazoMeses: 12,
+    modalidad: 'Intereses', estado: 'Activo', notas: '', frecuencia: 'Mensual' };
+  const regulares = id => conDb(DB, d => d.prepare("SELECT * FROM payments WHERE prestamoId=? AND id NOT LIKE '%-ab-%' ORDER BY cuotaN").all(id));
+  const porVenir = id => regulares(id).filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > hoy);
+  try {
+    // I1 — un abono de la mitad: las cuotas que se extienden cobran el interes del saldo que QUEDA.
+    const r1 = await pedir(S, 'POST', '/api/loans', Object.assign({}, base, { nombre: 'ZZ Extension abono',
+      montoOrigen: 1000000, montoCOP: 1000000, fechaInicio: '2026-07-15', diaPago: 15 }));
+    const id1 = r1.json && r1.json.id;
+    R.check('I1 precondicion: se creo el credito de solo intereses', r1.status === 201 && !!id1, r1.text.slice(0, 200));
+    const ab = await pedir(S, 'POST', '/api/loans/' + id1 + '/abono', { monto: 500000, fecha: hoy, observaciones: '', recalcMode: 'mantener' });
+    R.check('I1 precondicion: el abono de $500.000 se registro', ab.status === 200, ab.text.slice(0, 200));
+    R.eq('I1 precondicion: /abono ya rebajo montoCOP (la causa de la doble resta)',
+      conDb(DB, d => d.prepare('SELECT montoCOP FROM loans WHERE id=?').get(id1).montoCOP), 500000);
+    // Se quitan las Pendientes para que la extension tenga que generarlas ella.
+    conDbW(DB, d => d.prepare("DELETE FROM payments WHERE prestamoId=? AND estadoPago='Pendiente' AND id NOT LIKE '%-ab-%'").run(id1));
+    R.eq('I1 control: sin cuotas por venir antes del GET', porVenir(id1).length, 0);
+    await pedir(S, 'GET', '/api/payments');
+    const v1 = porVenir(id1);
+    R.eq('I1 tras el GET quedan 3 cuotas por venir (antes: ninguna, el saldo daba 0)', v1.length, 3);
+    R.check('I1 cada una cobra el interes de $500.000 (= $50.000), no el de un saldo restado dos veces',
+      v1.length === 3 && v1.every(p => p.interesPeriodo === 50000 && p.cuotaTotal === 50000),
+      v1.map(p => p.cuotaN + ': ' + p.interesPeriodo).join(', '));
+
+    // I2 — un credito muy atrasado: una sola pasada deja 3 por venir; las de en medio se deben (En Mora).
+    const r2 = await pedir(S, 'POST', '/api/loans', Object.assign({}, base, { nombre: 'ZZ Extension atrasado',
+      montoOrigen: 2000000, montoCOP: 2000000, fechaInicio: '2025-01-10', diaPago: 10 }));
+    const id2 = r2.json && r2.json.id;
+    R.check('I2 precondicion: se creo el credito de 2025', r2.status === 201 && !!id2, r2.text.slice(0, 200));
+    conDbW(DB, d => d.prepare("DELETE FROM payments WHERE prestamoId=? AND cuotaN > 2").run(id2));
+    const ult = regulares(id2);
+    R.check('I2 precondicion: la ultima cuota (la 2) vencio hace mas de un año', ult.length === 2 && ult[1].fechaPago < '2025-07-31',
+      ult.map(p => p.cuotaN + ' ' + p.fechaPago).join(', '));
+    await pedir(S, 'GET', '/api/payments');
+    const todas2 = regulares(id2);
+    R.eq('I2 una sola pasada deja exactamente 3 cuotas por venir (antes: 3 nuevas, todas vencidas)', porVenir(id2).length, 3);
+    R.check('I2 los numeros de cuota quedan seguidos, sin huecos', todas2.every((p, i) => p.cuotaN === i + 1),
+      todas2.map(p => p.cuotaN).join(','));
+    R.check('I2 las que vencieron entre tanto quedan En Mora (se deben, como en Sincronizar)',
+      todas2.filter(p => p.fechaPago < hoy).every(p => p.estadoPago === 'En Mora') && todas2.filter(p => p.fechaPago < hoy).length > 3,
+      todas2.filter(p => p.fechaPago < hoy).map(p => p.cuotaN + ' ' + p.estadoPago).join(', '));
+    R.check('I2 todas cobran el interes del capital entero ($200.000)', todas2.every(p => p.interesPeriodo === 200000),
+      todas2.filter(p => p.interesPeriodo !== 200000).map(p => p.cuotaN + ': ' + p.interesPeriodo).join(', '));
+
+    // I3 — ANTI-TRIVIAL: con 3 por venir no se agrega nada (otro GET no cambia el conteo).
+    const antes = regulares(id2).length;
+    await pedir(S, 'GET', '/api/payments');
+    R.eq('I3 un segundo GET no agrega cuotas', regulares(id2).length, antes);
+  } finally { await cerrar(S); }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
 // FASE D — SENSIBILIDAD A REGRESIONES
 //
 // Por que existe: las fases A-C afirmaban varias reglas sobre datos que YA cumplian la
@@ -1900,6 +1963,7 @@ async function main() {
   await faseUndo();
   await faseRenombre();
   await faseHistorialDolares();
+  await faseExtensionIntereses();
   await faseRegresiones();
   await faseBlindaje();
   await faseDiario();
