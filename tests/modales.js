@@ -689,5 +689,21 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
       /Devengado por cobrar al 31 jul\s*\$ 5\.000/.test(resDD) && conClase(desD, 'cgm-hielo').length === 1, resDD);
   }
 
+  // ── H — LIQUIDAR DEUDA ─────────────────────────────────────────────────────────
+  // La cabecera rotula la modalidad como el resto de la app (hallazgo post-4.1.6 n.o 5): el valor de
+  // la BD no lleva tildes («Interes Diario», «Pago Unico»), asi que se pasa por `opModalidad`.
+  R.seccion('H — Liquidar deuda: la cabecera, la condonacion en el mismo paso');
+  {
+    const cab = loan => {
+      const a = montar(X.LiquidarModal, { loan, pays, datosPago: '', onConfirm: prom, onClose: nada }).arbol;
+      return textos(a).find(t => t.indexOf(loan.nombre + ' • ') === 0) || '';
+    };
+    const pu = loans.filter(l => l.modalidad === 'Pago Unico')[0];
+    R.check('H1 la cabecera dice la modalidad con su rotulo: «Interés diario», «Solo intereses» y «Pago único»',
+      / • Interés diario • /.test(cab(L(DIARIO))) && / • Solo intereses • /.test(cab(L(INT_MORA))) && !!pu && / • Pago único/.test(cab(pu)),
+      [cab(L(DIARIO)), cab(L(INT_MORA)), pu && cab(pu)]);
+    R.check('H1 y nunca el valor interno de la BD', [L(DIARIO), L(INT_MORA), pu].every(l => cab(l).indexOf(l.modalidad) === -1 || l.modalidad === X.opModalidad(l.modalidad)));
+  }
+
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

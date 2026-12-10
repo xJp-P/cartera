@@ -9,6 +9,7 @@ import { Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
 import { computeLiquidacion, detalleInteresEnCurso } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD } from '../core/format.js';
+import { opModalidad } from '../core/operacion.js';
 import { generateEstadoLiquidacion } from '../pdf/estado-liquidacion.js';
 import { h, useState } from '../core/react.js';
 import { _submitGuard, nowStr } from '../core/ui.js';
@@ -53,7 +54,8 @@ export function LiquidarModal(props){
   return h(Modal,{onClose:onClose},
     h('div',{className:'v4m-tit',style:{display:'flex',alignItems:'center',gap:8}},
       h(Ico,{name:'dollar',size:16,color:'var(--red)',sw:2.4}),'Liquidar deuda'),
-    h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:14}},cLoan.nombre+' • '+cLoan.modalidad+(aplicaInteres?' • '+cLoan.tasaMensual+'% mensual':'')),
+    // La modalidad se ROTULA (el valor de la BD no lleva tildes: «Interes Diario» -> «Interés diario»).
+    h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:14}},cLoan.nombre+' • '+opModalidad(cLoan.modalidad)+(aplicaInteres?' • '+cLoan.tasaMensual+'% mensual':'')),
     h('div',{style:{background:'var(--bg3)',borderRadius:12,padding:'4px 14px',border:'1px solid var(--border)',marginBottom:12}},
       rowLine('Capital pendiente','Saldo de la deuda',L.capitalPendiente,'var(--text)'),
       L.moraCount>0&&rowLine('Intereses atrasados',L.moraCount+' cuota'+(L.moraCount>1?'s':'')+' a '+mesTxt,L.intMora,'var(--yellow)'),
