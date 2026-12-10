@@ -49,6 +49,7 @@ const SUITES = [
   { nombre: 'calculadora',   archivo: 'calculadora.js',   desc: 'la Calculadora v4: calculos identicos a los de antes y al motor, y la vista nueva' },
   { nombre: 'unificacion',   archivo: 'unificacion.js',   desc: 'unificar prestamos: modal == server == motor, caja intacta, deshacer exacto, la carga y el cierre forzoso' },
   { nombre: 'congelar',      archivo: 'congelar.js',      desc: 'congelar y descongelar: la cuota de cierre fija, sin cuotas ni intereses, deshacer exacto' },
+  { nombre: 'liquidar',      archivo: 'liquidar.js',      desc: 'liquidar deuda: lo ya abonado no se pierde ni se cobra dos veces, el capital suma lo prestado' },
 ];
 
 const args  = process.argv.slice(2);

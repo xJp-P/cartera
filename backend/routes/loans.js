@@ -588,6 +588,76 @@ module.exports = function crearRutasLoans(ctx) {
     if (nuevoSaldo > 0) abortarSiHuerfanos(nuevasCuotas, cobrosPrevAb);
     restaurarCobros(nuevasCuotas, cobrosPrevAb);
 
+    // ── LIQUIDAR: LAS CUOTAS QUE YA TRAIAN DINERO (2026-12-10) ─────────────────
+    // El deudor entrega el total de `computeLiquidacion`, que RESTA lo ya abonado en cuotas sin
+    // saldar. Ese dinero ya entro (esta en el ledger `recibos` de su cuota, con su fecha), asi que la
+    // liquidacion no puede volver a registrarlo ni hacerlo desaparecer. Antes pasaban las dos cosas:
+    //   - una cuota VENCIDA con abono quedaba Pagada con el ledger viejo; como el ledger manda sobre
+    //     `montoCOPRecibido`, lo que se pago por ella el dia de la liquidacion no se veia en "Cobros
+    //     del mes", el Flujo de caja ni la Ganancia;
+    //   - una cuota POR VENCER con abono se BORRABA con su ledger, y la fila del abono registraba como
+    //     cobrado ese dia el capital entero (dinero que ya habia entrado antes).
+    // Ahora: la vencida suma a su ledger lo que faltaba (`rem`), y la por vencer se cierra POR LO
+    // ABONADO (la pieza del cierre forzoso y de la unificacion). Su abono cubre primero el interes que
+    // la liquidacion SI cobra de esas cuotas (`intExtra`: el del mes en curso, la mora consolidada, la
+    // carga de una unificacion); lo demas es capital, porque el interes de un periodo que no se cobra
+    // no es interes. Lo que esas cuotas cierran sale de la fila del abono (`capCerrado`/`intCerrado`):
+    // asi esa fila registra EXACTAMENTE lo que entra el dia de la liquidacion y el capital suma lo
+    // prestado. Sin abonos encima, todo queda como antes.
+    const fechaAb = fecha || hoyStr();
+    const cierresPend = [], cierresMora = [];
+    let capCerrado = 0, intCerrado = 0;
+    if (liquidar) {
+      let intDisp = intExtraNum;
+      const esUSDLiq = loan.moneda === 'USD' && loan.trmAcordada > 0;
+      const gananciaPU = loan.modalidad === 'Pago Unico' ? Math.round(+loan.gananciaFija || 0) : 0;
+      allPays.filter(p => !esAbono(p) && (p.estadoPago === 'Pendiente' || p.estadoPago === 'En Mora'))
+        .sort((a, b) => a.cuotaN - b.cuotaN)
+        .forEach(p => {
+          const pp = Math.max(0, Math.round(+p.partialPaid || 0));
+          let led; try { led = JSON.parse(p.recibos || '[]'); } catch (_) { led = []; }
+          if (!Array.isArray(led)) led = [];
+          const cajaLed = led.reduce((s, e) => s + (Math.round(+e.cop) || 0), 0);
+          if (p.estadoPago === 'Pendiente') {
+            if (pp <= 0) return;   // sin dinero encima: se borra con las demas, como siempre
+            const i = Math.min(pp, Math.max(0, Math.round(+p.interesPeriodo || 0)), intDisp);
+            intDisp -= i;
+            const c = cuotaCerradaPorLoAbonado(p, i, 'Liquidación: se cerró por lo abonado');
+            capCerrado += c.abonoCapital; intCerrado += i;
+            cierresPend.push(Object.assign({ id: p.id }, c, {
+              // Sin ledger (abono anterior a v1.11.4) el dinero se cuenta el dia de la liquidacion,
+              // como lo contaba la fila del abono hasta ahora.
+              fechaRecaudo: c.fechaRecaudo || fechaAb,
+              montoCOPRecibido: led.length ? Math.round(+p.montoCOPRecibido || 0) : pp,
+              partialPaid: pp, recibos: p.recibos || '[]',
+            }));
+            return;
+          }
+          // En Mora. En las modalidades de una sola cuota (Prestamo, Pago Unico) la limpieza de abajo
+          // le pasa su capital a la fila del abono y la deja con la ganancia pactada: lo abonado cubre
+          // esa ganancia y lo demas es capital que ya entro (sale de la fila del abono).
+          let interes = Math.round(+p.interesPeriodo || 0), capital = Math.round(+p.abonoCapital || 0);
+          let cuota = Math.round(+p.cuotaTotal || 0), saldoFinal = p.saldoFinal;
+          if (esSingleCuota) {
+            const i = Math.min(pp, gananciaPU);
+            capital = pp - i; cuota = gananciaPU + capital; saldoFinal = 0;
+            capCerrado += capital;
+          }
+          const rem = Math.max(0, cuota - pp);
+          let campos;
+          if (led.length) {
+            const ev = { fecha: fechaAb, cop: rem };
+            if (esUSDLiq) ev.obl = rem;   // la deuda que extingue, como los pagos en dolares (post-4.1.4)
+            campos = { recibos: JSON.stringify(rem > 0 ? led.concat([ev]) : led), montoCOPRecibido: cajaLed + rem, partialPaid: cuota };
+          } else {
+            // Sin ledger, lo de siempre: la cuota entera el dia de la liquidacion.
+            campos = { recibos: p.recibos || '[]', montoCOPRecibido: cuota, partialPaid: pp };
+          }
+          cierresMora.push(Object.assign({ id: p.id, interesPeriodo: interes, abonoCapital: capital, cuotaTotal: cuota,
+            saldoFinal: saldoFinal, fechaRecaudo: fechaAb, observaciones: p.observaciones || '' }, campos));
+        });
+    }
+
     // ── FASE 2: ESCRITURA — la ejecuta mutacionAtomica dentro de UNA transaccion,
     // junto al INSERT del journal de undo y el activity_log. Todo o nada.
     // Post-4.1.7: en dolares, el mensaje dice los dolares que entrego el cliente, los pesos que entraron y el
@@ -605,7 +675,12 @@ module.exports = function crearRutasLoans(ctx) {
       payload: { ok: true, nuevoSaldo: Math.max(0, nuevoSaldo) },
       aplicar: () => {
       const abonoId = req.params.id + '-ab-' + Date.now();
-      const fechaAbono = fecha || hoyStr();
+      const fechaAbono = fechaAb;
+      const cerrarFila = db.prepare("UPDATE payments SET estadoPago='Pagado', interesPeriodo=@interesPeriodo, abonoCapital=@abonoCapital, " +
+        "cuotaTotal=@cuotaTotal, saldoFinal=@saldoFinal, fechaRecaudo=@fechaRecaudo, observaciones=@observaciones, " +
+        "montoCOPRecibido=@montoCOPRecibido, partialPaid=@partialPaid, recibos=@recibos, paidAt=datetime('now','localtime') WHERE id=@id");
+      // Liquidar: las cuotas por vencer con abono se cierran por lo abonado ANTES del DELETE (ver FASE 1).
+      cierresPend.forEach(c => cerrarFila.run(c));
       // Solo borrar cuotas PENDIENTES; las cuotas En Mora permanecen intactas (deuda independiente)
       db.prepare("DELETE FROM payments WHERE prestamoId = ? AND estadoPago = 'Pendiente'").run(req.params.id);
 
@@ -641,8 +716,9 @@ module.exports = function crearRutasLoans(ctx) {
       // "capital recuperado" superaria el monto prestado. En single-cuota (Prestamo/Pago Unico)
       // saldoReal == montoNum, asi que no cambia. El interes del proximo mes (intExtra, opcional) se
       // registra como interesPeriodo del abono para que cuente como ingreso real.
-      const abonoCapReg = liquidar ? Math.round(saldoReal) : Math.round(montoNum);
-      const abonoInt = liquidar ? intExtraNum : 0;
+      // 2026-12-10: menos lo que cierran por lo abonado las cuotas que ya traian dinero (FASE 1).
+      const abonoCapReg = liquidar ? Math.max(0, Math.round(saldoReal) - capCerrado) : Math.round(montoNum);
+      const abonoInt = liquidar ? Math.max(0, intExtraNum - intCerrado) : 0;
       // En liquidacion con saldoReal 0 y sin interes extra (todo el capital estaba en la mora) no hay
       // nada que registrar en un abono aparte -> se omite la fila (las cuotas mora ya lo capturan).
       const crearAbono = !liquidar || abonoCapReg > 0 || abonoInt > 0;
@@ -674,9 +750,9 @@ module.exports = function crearRutasLoans(ctx) {
       if (nuevoSaldo <= 0) {
         // Capital saldado
         if (liquidar) {
-          // Las cuotas En Mora se saldan: Pagado + montoCOPRecibido = su cuotaTotal (capital + interes
-          // de esa cuota), asi el efectivo recibido cuadra y el interes de mora cuenta como cobrado.
-          db.prepare("UPDATE payments SET estadoPago = 'Pagado', fechaRecaudo = ?, montoCOPRecibido = cuotaTotal, paidAt = datetime('now','localtime') WHERE prestamoId = ? AND estadoPago = 'En Mora'").run(fechaAbono, req.params.id);
+          // Las cuotas En Mora se saldan (capital + interes de esa cuota, el interes de mora cuenta como
+          // cobrado). La que ya traia un abono suma a su ledger solo lo que faltaba (FASE 1).
+          cierresMora.forEach(c => cerrarFila.run(c));
           db.prepare("UPDATE loans SET montoCOP = 0, estado = 'Finalizado', cuotaFijaPactada = 0 WHERE id = ?").run(req.params.id);
         } else {
           const moraRestante = db.prepare("SELECT COUNT(*) as c FROM payments WHERE prestamoId = ? AND estadoPago = 'En Mora'").get(req.params.id);
