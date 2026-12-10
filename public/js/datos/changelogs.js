@@ -842,5 +842,11 @@ export const CHANGELOGS = {
     'Préstamos de solo intereses: siempre quedan 3 cuotas por venir, y las cuotas nuevas después de un abono a capital se calculan con el saldo correcto.',
     'Préstamo nuevo en interés diario: el resumen dice «Interés diario» (antes decía «Cuota mensual») y ya no muestra un cronograma tentativo, porque un crédito abierto no tiene cuotas.',
     'Préstamo nuevo en dólares: en Préstamo sin interés y Pago único, la línea en dólares del resumen dice «Monto a devolver en USD» y «Total a cobrar en USD» (antes decía «Cuota mensual en USD»).'
+  ],
+  '4.3.0': [
+    'Condonar al liquidar: en Liquidar deuda, si el préstamo tiene cuotas vencidas, puedes perdonar parte o todo su interés en el mismo paso. Escribes cuánto (o eliges «Todo») y qué cuotas, y ves cuáles quedan condonadas, cuál en parte y cuáles se cobran; el total se actualiza en vivo. Queda un solo movimiento en el Historial, que se puede deshacer, y lo condonado no cuenta como cobrado.',
+    'Estado de liquidación y Paz y salvo con lo condonado: el Estado de liquidación muestra la línea «Intereses condonados por acuerdo» y cuánto se perdona de cada cuota, y el Paz y salvo dice lo condonado aparte del total recibido.',
+    'Liquidar un crédito de interés diario: ya se puede (antes daba error). Se cobran todo el interés acumulado y todo el capital en un solo corte, sin interés por adelantado, y sale el Paz y salvo. También puedes condonar parte del interés acumulado.',
+    'Liquidar con abonos en una cuota: lo que el cliente ya había abonado a una cuota se conserva, y lo que paga ese día entra completo en Cobros del mes, el Flujo de caja y la Ganancia. El Historial de cada liquidación dice cuánto entró y cuánto fue capital e intereses.'
   ]
 };
