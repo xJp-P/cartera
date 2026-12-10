@@ -866,9 +866,10 @@ export function computeLiquidacion(loan, loanPays, opts){
   // vencida, ya esta en `intMora`). La casilla los ofrece en vez de un periodo entero.
   var cong = aplicaInteres ? congeladoAbierto(loan) : null;
   var filaCierre = null;
-  if (cong && esDiario(loan)) {
-    // Credito abierto congelado (Fase 2): lo devengado hasta el congelamiento se debe y se cobra
-    // (va en `interesDevengado`), pero hacia adelante no corre nada: no hay interes que adelantar.
+  if (esDiario(loan)) {
+    // Credito abierto (2026-12-10, decision del PO): el interes ya corre al dia y liquidar es UN corte
+    // con todo lo devengado (`interesDevengado`) y el capital. No se cobra el mes siguiente por
+    // adelantado. Congelado (Fase 2), hacia adelante ni siquiera corre.
     intProxMes = 0; incluye = false;
   } else if (cong) {
     irregular = null; diasCobrados = 0; validoHasta = null;

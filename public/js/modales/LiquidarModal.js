@@ -103,7 +103,10 @@ export function LiquidarModal(props){
       },disabled:pdfBusy,className:'btn-primary',style:{background:'transparent',border:'1px solid var(--border)',color:'var(--text2)',cursor:pdfBusy?'wait':'pointer',marginBottom:14,display:'flex',alignItems:'center',justifyContent:'center',gap:8}},
       h(Ico,{name:'receipt',size:15,color:'var(--text3)',sw:2}),
       'Generar PDF de liquidación'),
-    h('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:14,lineHeight:1.5}},'Al confirmar, las cuotas pendientes y en mora se marcarán como pagadas y el préstamo se cerrará.'),
+    h('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:14,lineHeight:1.5}},L.esDiario
+      // Credito abierto (2026-12-10): no hay cuotas; se registra un corte con lo devengado y el capital.
+      ? 'Al confirmar se registra un corte con el interés acumulado y todo el capital, y el crédito se cerrará.'
+      : 'Al confirmar, las cuotas pendientes y en mora se marcarán como pagadas y el préstamo se cerrará.'),
     h('button',{onClick:function(){_submitGuard(liqSending,setLiqSending,function(){return onConfirm(cLoan.id,L.capitalPendiente,L.intExtra);});},disabled:liqSending,className:'btn-primary',style:{background:liqSending?'var(--bg3)':undefined,border:'1px solid '+(liqSending?'var(--border)':'transparent'),color:liqSending?'var(--text3)':undefined,cursor:liqSending?'not-allowed':'pointer',marginBottom:6}},liqSending?'Procesando...':'Confirmar liquidación'),
     h('button',{onClick:onClose,className:'btn-primary',style:{background:'var(--bg3)',border:'1px solid var(--border)',color:'var(--text2)'}},'Cancelar'));
 }

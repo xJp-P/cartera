@@ -703,6 +703,14 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
       / • Interés diario • /.test(cab(L(DIARIO))) && / • Solo intereses • /.test(cab(L(INT_MORA))) && !!pu && / • Pago único/.test(cab(pu)),
       [cab(L(DIARIO)), cab(L(INT_MORA)), pu && cab(pu)]);
     R.check('H1 y nunca el valor interno de la BD', [L(DIARIO), L(INT_MORA), pu].every(l => cab(l).indexOf(l.modalidad) === -1 || l.modalidad === X.opModalidad(l.modalidad)));
+
+    // Un credito abierto se liquida con un corte de cierre (2026-12-10): sin la casilla del mes
+    // siguiente, y la ventana dice que pasa al confirmar.
+    const tD = unir(montar(X.LiquidarModal, { loan: L(DIARIO), pays, datosPago: '', onConfirm: prom, onClose: nada }).arbol);
+    const tI = unir(montar(X.LiquidarModal, { loan: L(INT_MORA), pays, datosPago: '', onConfirm: prom, onClose: nada }).arbol);
+    R.check('H2 credito abierto: sin la casilla del interes del mes siguiente', tD.indexOf('Cobrar el') === -1 && tI.indexOf('Cobrar el') !== -1, tD.slice(0, 300));
+    R.check('H2 y la ventana dice que se registra un corte de cierre', tD.indexOf('se registra un corte con el interés acumulado') !== -1 &&
+      tI.indexOf('se registra un corte') === -1);
   }
 
   process.exit(R.finalizar());

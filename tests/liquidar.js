@@ -13,6 +13,9 @@
 //      la liquidacion la borraba con su ledger. Ahora se cierra por lo abonado (la pieza del
 //      cierre forzoso y de la unificacion) y la fila del abono registra solo lo que entra ese dia.
 //   C. Lo mismo en dolares (la caja de cada pago con su TRM) y en un Pago unico.
+//   D. Un credito de interes diario: hasta ahora respondia 400. Liquidar es UN corte con todo lo
+//      devengado y el capital vivo; no se cobra el mes siguiente por adelantado; el papel es el
+//      Paz y salvo, con el interes acumulado en su desglose.
 //
 // Las propiedades, en cada liquidacion:
 //   P1 ningun evento de caja anterior desaparece ni cambia de fecha o monto;
@@ -27,13 +30,15 @@
 
 // ── RELOJ: calendario CONGELADO en la fecha de referencia del fixture (31-jul-2026) ──────────
 // Misma tecnica que e2e-api: se congela `new Date()` y NO `Date.now()` (ids unicos).
+// La seccion D lo mueve al 20-ago: el credito abierto del fixture tiene su ultimo corte el 31-jul,
+// y ese dia no hay interes acumulado que liquidar.
 const RelojReal = Date;
-const INSTANTE_FIJO = new RelojReal(2026, 6, 31, 12, 0, 0);
+let INSTANTE_FIJO = new RelojReal(2026, 6, 31, 12, 0, 0);
 global.Date = class extends RelojReal {
   constructor(...args) { if (args.length === 0) super(INSTANTE_FIJO.getTime()); else super(...args); }
   static now() { return RelojReal.now(); }
 };
-const HOY = '2026-07-31';
+let HOY = '2026-07-31';
 
 const path = require('path');
 const { Reporter }          = require('./lib/report');
@@ -49,6 +54,7 @@ const INT_MORA = '1773655076017';       // Solo intereses, COP, cuotas vencidas
 const CI_MORA  = '1773656997026zqmp';   // Capital + intereses, COP
 const USD_MORA = '1782151590658w66y';   // Capital + intereses, USD, cuotas vencidas
 const PU_COP   = '1783874778375ziu4';   // Pago unico, COP, una cuota por vencer
+const DIARIO   = 'fixture-diario-01';   // Interes diario, COP
 
 function arrancar(dbPath) {
   return new Promise((ok, mal) => {
@@ -75,7 +81,8 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
 
 (async function main() {
   const { cargarFrontend } = require('./lib/load-frontend');
-  const X = cargarFrontend({ silenciarConsola: true }).sandbox;
+  const FE = cargarFrontend({ silenciarConsola: true });
+  const X = FE.sandbox;
   X.Date = Date;
   const esAbono = p => p.id.indexOf('-ab-') !== -1;
   const origDe = l => l.moneda === 'USD' ? Math.round(l.montoOrigen * l.trmAcordada) : Math.round(l.montoOrigen);
@@ -241,6 +248,53 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
       await deshacer(etq, S, PU_COP, x);
     });
   }
+
+  // ── D — interes diario ─────────────────────────────────────────────────────
+  R.seccion('D — un credito de interes diario se liquida con un corte de cierre');
+  INSTANTE_FIJO = new RelojReal(2026, 7, 20, 12, 0, 0); HOY = '2026-08-20';
+  await conCopia('D1', async S => {
+    const etq = 'D1 interes diario';
+    const e0 = await estado(S, DIARIO);
+    const L0 = X.computeLiquidacion(e0.loan, e0.pays, { hasta: HOY });
+    R.check(etq + ' ANTI-VACIO: hay interes acumulado y capital vivo', L0.interesDevengado > 0 && L0.capitalPendiente > 0,
+      [L0.interesDevengado, L0.capitalPendiente]);
+    const conMes = X.computeLiquidacion(e0.loan, e0.pays, { hasta: HOY, incluyeProxMes: true });
+    R.check(etq + ' no se cobra el mes siguiente por adelantado (aunque se pida)', conMes.intExtra === 0 && conMes.total === L0.total,
+      [conMes.intExtra, conMes.total, L0.total]);
+    // El capital que la ventana mostro tiene que ser el vivo: con otro, rechazo y BD intacta.
+    const agr0 = agregado(S, DIARIO);
+    const rViejo = await pedir(S, 'POST', '/api/loans/' + DIARIO + '/abono',
+      { monto: L0.capitalPendiente - 1000, fecha: HOY, liquidar: true, intExtra: 0, observaciones: 'Liquidación total' });
+    R.check(etq + ' un capital que no es el vivo se rechaza (4xx)', rViejo.status >= 400 && rViejo.status < 500, rViejo.text.slice(0, 160));
+    R.check(etq + ' y el rechazo deja la BD intacta', agregado(S, DIARIO) === agr0);
+    const rAb = await pedir(S, 'POST', '/api/loans/' + DIARIO + '/abono', { monto: 100000, fecha: HOY, observaciones: 'abono' });
+    R.check(etq + ' un abono que no liquida se sigue rechazando: va por corte', rAb.status === 400 && /CORTE/.test(rAb.text), rAb.text.slice(0, 120));
+
+    const x = await liquidar(S, DIARIO, true);
+    propiedades(etq, S, DIARIO, x);
+    const cortes = x.despues.pays.filter(p => p.id.indexOf('-ct-') !== -1);
+    const ult = cortes.sort((a, b) => a.cuotaN - b.cuotaN)[cortes.length - 1];
+    R.eq(etq + ' un solo corte nuevo, el de cierre', cortes.length, x.antes.pays.filter(p => p.id.indexOf('-ct-') !== -1).length + 1);
+    R.eq(etq + ' el corte cobra todo el interes acumulado', Math.round(ult.interesPeriodo), Math.round(x.L.interesDevengado));
+    R.eq(etq + ' y todo el capital vivo', Math.round(ult.abonoCapital), Math.round(x.L.capitalPendiente));
+    const ed = X.estadoDiario(x.despues.loan, x.despues.pays, HOY);
+    R.check(etq + ' el motor no deja nada pendiente', ed.capitalVivo === 0 && ed.interesPendiente === 0, [ed.capitalVivo, ed.interesPendiente]);
+    const hist = (await pedir(S, 'GET', '/api/activity')).json[0];
+    R.check(etq + ' el Historial dice que se liquido, cuanto entro y como se reparte',
+      /^Liquidaste el préstamo de .+: entraron \$[\d.]+ \(capital \$[\d.]+ \+ intereses \$[\d.]+\) — SALDADO$/.test(hist.mensaje), hist.mensaje);
+
+    // El Paz y salvo de la app, con el MISMO `pre.liq` que arma `_snapshotAbono`.
+    FE.captura.pdfs.length = 0;
+    X.generateReciboAbono(x.despues.loan, x.despues.pays, { monto: x.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0,
+      observaciones: 'Liquidación total', pre: { liq: X.computeLiquidacion(x.antes.loan, x.antes.pays, { hasta: HOY }) } });
+    const pdf = FE.captura.pdfs[0];
+    const txt = pdf ? pdf.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ') : '';
+    R.check(etq + ' el Paz y salvo se emite', !!pdf && /PAZ Y SALVO/.test(txt));
+    R.check(etq + ' titula con lo que entro', txt.indexOf('Total recibido ' + X.fmt(x.L.total).replace(/\u00a0/g, ' ')) !== -1, txt.slice(0, 400));
+    R.check(etq + ' y su desglose nombra el interes acumulado cubierto',
+      txt.indexOf('Interés acumulado cubierto') !== -1 && txt.indexOf(X.fmt(x.L.interesDevengado).replace(/\u00a0/g, ' ')) !== -1);
+    await deshacer(etq, S, DIARIO, x);
+  });
 
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

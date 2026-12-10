@@ -34,11 +34,11 @@ export function generateReciboAbono(loan, allPays, opts) {
   opts = opts || {};
   if (!loan) return;
   // En un credito de interes diario los abonos NO pasan por aqui: van por CORTE, y su
-  // comprobante es `generateReciboCorte`. La ruta /abono ya los rechaza, asi que esto
-  // es inalcanzable — pero si algun dia se alcanzara, este generador imprimiria un
-  // documento SIN SENTIDO: un "cronograma actualizado" vacio y un impacto sobre una
-  // cuota que no existe. Se prefiere no emitir nada a emitir algo falso.
-  if (esDiario(loan)) return;
+  // comprobante es `generateReciboCorte`. Un abono que no liquida emitiria un documento SIN
+  // SENTIDO (un "cronograma actualizado" vacio y un impacto sobre una cuota que no existe): se
+  // prefiere no emitir nada. LIQUIDAR si llega (2026-12-10, decision del PO): es un corte que cierra
+  // el credito, y su papel es este Paz y Salvo, con el interes acumulado en el desglose.
+  if (esDiario(loan) && !opts.liquidar) return;
   var esUSD = loan.moneda === 'USD';
   var trm = loan.trmAcordada || 1;
   var monto = Math.round(+opts.monto || 0);
@@ -220,7 +220,9 @@ export function generateReciboAbono(loan, allPays, opts) {
     var uCarga = uni(liq.cargaPendiente || 0);
     var uExtra = uni(intExtraPag);
     var uPart  = uni(liq.partialPend);
-    var uCap   = uni(totalRecibido) - uMora - uMoraC - uCarga - uExtra + uPart;
+    // Credito abierto (2026-12-10): el interes devengado al dia viene dentro de `liq.total`.
+    var uDev   = uni(liq.esDiario ? (liq.interesDevengado || 0) : 0);
+    var uCap   = uni(totalRecibido) - uMora - uMoraC - uCarga - uExtra - uDev + uPart;
     var uOrig  = uni(originalCOP);
     var filasD = dsgRow('Aplicado a capital',
       fmtUni(uOrig) + ' prestados &minus; ' + fmtUni(Math.max(0, uOrig - uCap)) + ' ya amortizados',
@@ -242,6 +244,11 @@ export function generateReciboAbono(loan, allPays, opts) {
       filasD += dsgRow('Intereses de la unificación',
         'Intereses de los préstamos unificados que aún no se habían cobrado',
         fmtUni(uCarga), C.amber);
+    }
+    if (uDev > 0) {
+      filasD += dsgRow('Interés acumulado cubierto',
+        liq.diasDevengados + ' día(s) de interés hasta el día del pago',
+        fmtUni(uDev), C.amber);
     }
     if (uPart > 0) {
       filasD += dsgRow('Abonos parciales ya recibidos', 'Se descontaron del total',

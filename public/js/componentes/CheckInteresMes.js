@@ -14,13 +14,13 @@ import { h } from '../core/react.js';
 import { fmt, fmtD } from '../core/format.js';
 import { periodoEnCursoDe } from '../core/dominio.js';
 
-// En un credito abierto el devengo ya corre al dia, asi que el mes opcional es un
-// cobro HACIA ADELANTE; en los de cuotas es el mes en curso que aun no se facturo.
-// Con un periodo irregular en curso (3.2.0) no hay "mes": se cobran los dias elegidos.
-// En Semanal y Quincenal (3.3.0) el periodo en curso es una semana o una quincena.
+// El mes en curso que aun no se facturo. Con un periodo irregular en curso (3.2.0) no hay
+// "mes": se cobran los dias elegidos. En Semanal y Quincenal (3.3.0) el periodo en curso es una
+// semana o una quincena. Un credito abierto no tiene casilla (2026-12-10): liquidarlo es un corte
+// con lo devengado al dia.
 export function etiquetaInteresMes(L) {
   if (L && L.periodoIrregular) return 'Interés de ' + L.diasCobrados + ' días del periodo en curso';
-  return L && L.esDiario ? 'Interés del próximo mes' : 'Interés ' + periodoEnCursoDe(L && L.frecuencia);
+  return 'Interés ' + periodoEnCursoDe(L && L.frecuencia);
 }
 
 export function CheckInteresMes(props) {
@@ -29,6 +29,9 @@ export function CheckInteresMes(props) {
   if (L.enGracia) return avisoGracia(L);
   if (L.plazoTerminado) return avisoPlazoTerminado();
   if (L.esDiario && L.congelado) return avisoCongeladoDiario(L);
+  // Credito abierto (2026-12-10, decision del PO): el interes ya esta cobrado al dia en el total
+  // (la fila «Interés acumulado») y no se ofrece cobrar el mes siguiente por adelantado.
+  if (L.esDiario) return null;
   if (L.periodoIrregular) return casillaPeriodoIrregular(L, checked, onChange, props.onDias);
   var lbl = etiquetaInteresMes(L);
   var esePeriodo = L.frecuencia === 'Semanal' ? 'esa semana' : L.frecuencia === 'Quincenal' ? 'esa quincena' : 'ese mes';
@@ -42,9 +45,7 @@ export function CheckInteresMes(props) {
         h('span',{style:{fontSize:13,color:'var(--text)',fontWeight:500}},'Cobrar el '+lbl.toLowerCase()),
         h('span',{className:'mono',style:{fontSize:12,color:'var(--yellow)',whiteSpace:'nowrap'}},'+ '+fmt(L.intProxMes))),
       h('span',{style:{display:'block',fontSize:11,color:'var(--text3)',marginTop:4,lineHeight:1.45}},
-        L.esDiario
-          ? 'El interés ya está cobrado al día de hoy. Actívalo solo si pactaste cobrarle además el mes siguiente.'
-          : 'El crédito se cierra antes del próximo vencimiento, así que '+esePeriodo+' aún no se ha facturado. Actívalo solo si lo pactaste con el deudor.')));
+        'El crédito se cierra antes del próximo vencimiento, así que '+esePeriodo+' aún no se ha facturado. Actívalo solo si lo pactaste con el deudor.')));
 }
 
 // ── Plazo terminado (bloque 5, post-4.1.7, decision del PO) ───────────────────

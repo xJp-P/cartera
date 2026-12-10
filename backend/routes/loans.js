@@ -449,6 +449,36 @@ module.exports = function crearRutasLoans(ctx) {
   // ATOMICO (v1.9.0): toda validacion + buildSchedule(FixedPMT) ocurre ANTES de cualquier
   // escritura. Si algo falla, se retorna 400 sin tocar la BD. Las escrituras se aplican
   // dentro de una transaccion SQLite (all-or-nothing).
+  // ── LIQUIDAR UN CREDITO ABIERTO (2026-12-10, decision del PO) ──────────────
+  // Hasta ahora "Liquidar deuda" de un credito de interes diario respondia 400 (/abono no crea filas
+  // `-ab-` en esta modalidad). Liquidar es UN corte con todo lo devengado y todo el capital vivo, que
+  // lo cierra por la regla estricta de siempre. No se cobra el mes siguiente por adelantado: el interes
+  // ya corre al dia. El servidor calcula el interes con su motor (no lo toma del cliente) y exige que el
+  // capital que la ventana mostro sea el vivo: si otro movimiento lo cambio, rechaza sin escribir.
+  function liquidacionDiario(loan, body) {
+    if (loan.estado !== 'Activo') throw new ClientError('Solo se pueden liquidar créditos activos');
+    const cortes = cortesDe(loan.id);
+    const fechaLiq = fechaDeCorte(loan, body.fecha, cortes);
+    const dev = devengoDiario(loan, cortes, fechaLiq);
+    if (Math.abs(Math.round(+body.monto || 0) - dev.capitalVivo) > 1) {
+      throw new ClientError('El capital a liquidar (' + pesosLog(body.monto) + ') no coincide con el capital vivo del crédito (' +
+        pesosLog(dev.capitalVivo) + '). Vuelve a abrir la ventana para ver el valor actualizado.');
+    }
+    if (dev.capitalVivo <= 0 && dev.interesPendiente <= 0) throw new ClientError('Este crédito no tiene nada pendiente que liquidar');
+    const c = armarCorte(loan, cortes, dev, fechaLiq, dev.interesPendiente, dev.capitalVivo,
+      body.observaciones || 'Liquidación total', body.montoCOPRecibido, body.montoUSD);
+    const esUSD = loan.moneda === 'USD' && loan.trmAcordada > 0;
+    const plata = x => esUSD ? usdLog(x / loan.trmAcordada) : pesosLog(x);
+    return {
+      descripcion: 'Liquidaste el préstamo de ' + loan.nombre + ': entraron ' + plata(c.total) +
+        (dev.interesPendiente > 0 ? ' (capital ' + plata(dev.capitalVivo) + ' + intereses ' + plata(dev.interesPendiente) + ')' : ' (todo capital)') +
+        ' — SALDADO',
+      afectaCaja: true,
+      payload: { ok: true, nuevoSaldo: 0, corte: { id: c.filaCorte.id, fecha: fechaLiq, interesPagado: dev.interesPendiente, abonoCapital: dev.capitalVivo, total: c.total } },
+      aplicar: () => aplicarCorte(loan, c.filaCorte, c.devPost, c.saldado),
+    };
+  }
+
   router.post('/api/loans/:id/abono', (req, res) => {
     const { monto, fecha, observaciones, montoUSD, liquidar, recalcMode, recalcValor, intExtra, montoCOPRecibido } = req.body;
     const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
@@ -465,6 +495,7 @@ module.exports = function crearRutasLoans(ctx) {
     // cada dia. La ruta correcta es POST /api/loans/:id/corte, que registra el abono
     // Y el interes en el mismo evento.
     if (loan.modalidad === MODALIDAD_DIARIA) {
+      if (liquidar) return liquidacionDiario(loan, req.body);
       throw new ClientError('Este crédito es de interés diario: los abonos se registran como un CORTE (POST /api/loans/:id/corte), que baja el capital y liquida el interés devengado en el mismo movimiento.');
     }
     // ── FASE 1: LECTURA + VALIDACION (sin escrituras) ────────────────────────
@@ -884,6 +915,79 @@ module.exports = function crearRutasLoans(ctx) {
   // Atomico via `mutacionAtomica`: FASE 1 valida y computa TODO (lanzando
   // ClientError -> 4xx con la BD intacta), FASE 2 escribe dentro de la transaccion
   // junto al journal de undo.
+  // ── EL CORTE DE UN CREDITO ABIERTO: UNA SOLA IMPLEMENTACION ─────────────────
+  // Lo registran /corte y la liquidacion de un credito abierto (/abono con `liquidar`, 2026-12-10).
+  // `dev` es el devengo a la fecha del corte (lo usa quien valida antes de armar la fila).
+  function armarCorte(loan, cortes, dev, fechaCorte, intPagado, abonoCap, observaciones, montoCOPRecibido, montoUSDRecibido) {
+    const n = cortes.reduce((m, c) => Math.max(m, c.cuotaN), 0) + 1;
+    const total = intPagado + abonoCap;
+    // Caja REAL. En COP coincide con la composicion; en USD puede diferir por la TRM
+    // del dia (misma doctrina del Bug #37: el capital se mide a TRM pactada, la caja
+    // es lo que de verdad entro). Si el cliente no la envia, se deriva.
+    const cajaCOP = Math.round(+montoCOPRecibido) > 0 ? Math.round(+montoCOPRecibido) : total;
+    const filaCorte = {
+      id: `${loan.id}-ct-${n}`,
+      prestamoId: loan.id,
+      nombreCliente: loan.nombre,
+      cuotaN: n,
+      fechaPago: fechaCorte,
+      saldoInicial: dev.capitalVivo,
+      interesPeriodo: intPagado,
+      abonoCapital: abonoCap,
+      cuotaTotal: total,
+      saldoFinal: Math.max(0, dev.capitalVivo - abonoCap),
+      // Un corte nace 'Pagado' y no vuelve a cambiar (invariante I1). Es lo que lo
+      // deja fuera de las 4 copias de la auto-mora, que filtran por 'Pendiente'.
+      estadoPago: 'Pagado',
+      fechaRecaudo: fechaCorte,
+      observaciones: observaciones || '',
+      montoCOPRecibido: cajaCOP,
+      montoUSDRecibido: montoUSDRecibido ? Math.round(+montoUSDRecibido * 100) / 100 : 0,
+      // partialPaid = cuotaTotal: el corte esta saldado por definicion. Sin esto,
+      // `pendCuota` lo mostraria como si se debiera entero.
+      partialPaid: total,
+      extraConsolidado: 0,
+      // Ledger SIEMPRE escrito (invariante I5): asi `cobrosDe` usa el ledger y nunca
+      // el fallback, y el evento entra en "Cobros del Mes" con su fecha real.
+      recibos: JSON.stringify([{ fecha: fechaCorte, cop: cajaCOP }]),
+    };
+
+    // Estado DESPUES del corte, derivado del mismo motor (no una cuenta aparte).
+    const devPost = devengoDiario(loan, cortes.concat([filaCorte]), fechaCorte);
+    // ── CIERRE ESTRICTO ─────────────────────────────────────────────────────
+    // Un credito abierto solo se salda si NO queda capital NI interes devengado.
+    // Con capital 0 pero interes pendiente el credito sigue vivo: ese interes se
+    // debe y hay que poder cobrarlo. Y con interes 0 pero capital vivo, obviamente.
+    const saldado = devPost.capitalVivo === 0 && devPost.interesPendiente === 0;
+
+    return { filaCorte, devPost, saldado, n, total };
+  }
+  // La fecha de un corte: valida, no futura, no antes del inicio ni del ultimo corte.
+  function fechaDeCorte(loan, fecha, cortes) {
+    const fechaCorte = fecha || hoyStr();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fechaCorte))) throw new ClientError('Fecha inválida: se espera YYYY-MM-DD');
+    if (fechaCorte > hoyStr()) throw new ClientError('No se puede registrar un corte con fecha futura: devengaría intereses aún no causados');
+    if (fechaCorte < loan.fechaInicio) throw new ClientError('El corte no puede ser anterior al inicio del crédito (' + loan.fechaInicio + ')');
+    const ultimaFecha = cortes.length ? cortes[cortes.length - 1].fechaPago : loan.fechaInicio;
+    // Se permite el MISMO dia (tramo de 0 dias, sin interes: es el caso de dos
+    // movimientos en una jornada), pero nunca antes: retroceder partiria los tramos
+    // y haria que un periodo ya liquidado se recalculara sobre otra base.
+    if (fechaCorte < ultimaFecha) {
+      throw new ClientError('El corte no puede ser anterior al último registrado (' + ultimaFecha + ')');
+    }
+    return fechaCorte;
+  }
+  function aplicarCorte(loan, filaCorte, devPost, saldado) {
+    runPayment(filaCorte);
+    db.prepare("UPDATE payments SET paidAt = datetime('now','localtime') WHERE id = ?").run(filaCorte.id);
+    // El cache queda derivado del motor, nunca calculado aqui: una sola formula.
+    db.prepare('UPDATE loans SET montoCOP = ?, fechaUltimoCorte = ?, interesAcumuladoPend = ? WHERE id = ?')
+      .run(devPost.capitalVivo, devPost.cache.fechaUltimoCorte, devPost.cache.interesAcumuladoPend, loan.id);
+    if (saldado) {
+      db.prepare("UPDATE loans SET estado = 'Finalizado' WHERE id = ? AND estado = 'Activo'").run(loan.id);
+    }
+  }
+
   router.post('/api/loans/:id/corte', (req, res) => {
     const { fecha, interesPagado, abonoCapital, observaciones, montoCOPRecibido, montoUSDRecibido } = req.body;
     const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
@@ -899,19 +1003,8 @@ module.exports = function crearRutasLoans(ctx) {
       }
       if (loan.estado !== 'Activo') throw new ClientError('Solo se pueden registrar cortes en créditos activos');
 
-      const fechaCorte = fecha || hoyStr();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fechaCorte))) throw new ClientError('Fecha inválida: se espera YYYY-MM-DD');
-      if (fechaCorte > hoyStr()) throw new ClientError('No se puede registrar un corte con fecha futura: devengaría intereses aún no causados');
-      if (fechaCorte < loan.fechaInicio) throw new ClientError('El corte no puede ser anterior al inicio del crédito (' + loan.fechaInicio + ')');
-
       const cortes = cortesDe(req.params.id);
-      const ultimaFecha = cortes.length ? cortes[cortes.length - 1].fechaPago : loan.fechaInicio;
-      // Se permite el MISMO dia (tramo de 0 dias, sin interes: es el caso de dos
-      // movimientos en una jornada), pero nunca antes: retroceder partiria los tramos
-      // y haria que un periodo ya liquidado se recalculara sobre otra base.
-      if (fechaCorte < ultimaFecha) {
-        throw new ClientError('El corte no puede ser anterior al último registrado (' + ultimaFecha + ')');
-      }
+      const fechaCorte = fechaDeCorte(loan, fecha, cortes);
 
       const dev = devengoDiario(loan, cortes, fechaCorte);
       const intPagado = Math.round(+interesPagado || 0);
@@ -932,46 +1025,8 @@ module.exports = function crearRutasLoans(ctx) {
           dev.capitalVivo.toLocaleString('es-CO') + ').');
       }
 
-      const n = cortes.reduce((m, c) => Math.max(m, c.cuotaN), 0) + 1;
-      const total = intPagado + abonoCap;
-      // Caja REAL. En COP coincide con la composicion; en USD puede diferir por la TRM
-      // del dia (misma doctrina del Bug #37: el capital se mide a TRM pactada, la caja
-      // es lo que de verdad entro). Si el cliente no la envia, se deriva.
-      const cajaCOP = Math.round(+montoCOPRecibido) > 0 ? Math.round(+montoCOPRecibido) : total;
-      const filaCorte = {
-        id: `${loan.id}-ct-${n}`,
-        prestamoId: loan.id,
-        nombreCliente: loan.nombre,
-        cuotaN: n,
-        fechaPago: fechaCorte,
-        saldoInicial: dev.capitalVivo,
-        interesPeriodo: intPagado,
-        abonoCapital: abonoCap,
-        cuotaTotal: total,
-        saldoFinal: Math.max(0, dev.capitalVivo - abonoCap),
-        // Un corte nace 'Pagado' y no vuelve a cambiar (invariante I1). Es lo que lo
-        // deja fuera de las 4 copias de la auto-mora, que filtran por 'Pendiente'.
-        estadoPago: 'Pagado',
-        fechaRecaudo: fechaCorte,
-        observaciones: observaciones || '',
-        montoCOPRecibido: cajaCOP,
-        montoUSDRecibido: montoUSDRecibido ? Math.round(+montoUSDRecibido * 100) / 100 : 0,
-        // partialPaid = cuotaTotal: el corte esta saldado por definicion. Sin esto,
-        // `pendCuota` lo mostraria como si se debiera entero.
-        partialPaid: total,
-        extraConsolidado: 0,
-        // Ledger SIEMPRE escrito (invariante I5): asi `cobrosDe` usa el ledger y nunca
-        // el fallback, y el evento entra en "Cobros del Mes" con su fecha real.
-        recibos: JSON.stringify([{ fecha: fechaCorte, cop: cajaCOP }]),
-      };
-
-      // Estado DESPUES del corte, derivado del mismo motor (no una cuenta aparte).
-      const devPost = devengoDiario(loan, cortes.concat([filaCorte]), fechaCorte);
-      // ── CIERRE ESTRICTO ─────────────────────────────────────────────────────
-      // Un credito abierto solo se salda si NO queda capital NI interes devengado.
-      // Con capital 0 pero interes pendiente el credito sigue vivo: ese interes se
-      // debe y hay que poder cobrarlo. Y con interes 0 pero capital vivo, obviamente.
-      const saldado = devPost.capitalVivo === 0 && devPost.interesPendiente === 0;
+      const { filaCorte, devPost, saldado, n, total } = armarCorte(loan, cortes, dev, fechaCorte, intPagado, abonoCap,
+        observaciones, montoCOPRecibido, montoUSDRecibido);
 
       const partes = [];
       if (intPagado > 0) partes.push('intereses $' + intPagado.toLocaleString('es-CO'));
@@ -988,16 +1043,7 @@ module.exports = function crearRutasLoans(ctx) {
           despues: { capitalVivo: devPost.capitalVivo, interesPendiente: devPost.interesPendiente },
           saldado: saldado,
         },
-        aplicar: () => {
-          runPayment(filaCorte);
-          db.prepare("UPDATE payments SET paidAt = datetime('now','localtime') WHERE id = ?").run(filaCorte.id);
-          // El cache queda derivado del motor, nunca calculado aqui: una sola formula.
-          db.prepare('UPDATE loans SET montoCOP = ?, fechaUltimoCorte = ?, interesAcumuladoPend = ? WHERE id = ?')
-            .run(devPost.capitalVivo, devPost.cache.fechaUltimoCorte, devPost.cache.interesAcumuladoPend, loan.id);
-          if (saldado) {
-            db.prepare("UPDATE loans SET estado = 'Finalizado' WHERE id = ? AND estado = 'Activo'").run(loan.id);
-          }
-        },
+        aplicar: () => aplicarCorte(loan, filaCorte, devPost, saldado),
       };
     });
   });
