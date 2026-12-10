@@ -39,6 +39,8 @@ export function generateReciboAbono(loan, allPays, opts) {
   // prefiere no emitir nada. LIQUIDAR si llega (2026-12-10, decision del PO): es un corte que cierra
   // el credito, y su papel es este Paz y Salvo, con el interes acumulado en el desglose.
   if (esDiario(loan) && !opts.liquidar) return;
+  // Liquidar con condonacion (2026-12-10): lo condonado no es caja; el papel lo nombra aparte.
+  var CN = opts.condonacion && opts.condonacion.condonado > 0 ? opts.condonacion : null;
   var esUSD = loan.moneda === 'USD';
   var trm = loan.trmAcordada || 1;
   var monto = Math.round(+opts.monto || 0);
@@ -117,7 +119,7 @@ export function generateReciboAbono(loan, allPays, opts) {
   // dos veces -- el defecto que el rediseno de 2.9.7 vino a eliminar. Un Paz y Salvo que sale
   // de un abono normal (sin `liquidar`) tampoco entra: no es una liquidacion y su titular
   // sigue siendo, con razon, "Abono recibido a capital".
-  var esLiquidacion = esPazYSalvo && !!opts.liquidar && !!liq && totalRecibido !== monto;
+  var esLiquidacion = esPazYSalvo && !!opts.liquidar && !!liq && (totalRecibido !== monto || !!CN);
   var heroRotulo = esLiquidacion ? 'Total recibido' : 'Abono recibido a capital';
   var heroTxt    = esLiquidacion ? fmtUni(uni(totalRecibido)) : montoTxt;
   var heroChip   = esLiquidacion ? 'Recibido el ' : 'Aplicado el ';
@@ -231,7 +233,7 @@ export function generateReciboAbono(loan, allPays, opts) {
       filasD += dsgRow('Intereses atrasados cubiertos',
         liq.moraCount + ' cuota' + (liq.moraCount > 1 ? 's' : '') +
         ' vencida' + (liq.moraCount > 1 ? 's' : '') + ' &nbsp;&middot;&nbsp; ' +
-        fmtUni(uni(liq.moraValorMes)) + ' por mes' + (liq.moraUniforme ? '' : ' (promedio)'),
+        (CN ? 'lo que quedó tras la condonación' : fmtUni(uni(liq.moraValorMes)) + ' por mes' + (liq.moraUniforme ? '' : ' (promedio)')),
         fmtUni(uMora), C.amber);
     }
     if (uMoraC > 0) {
@@ -247,7 +249,7 @@ export function generateReciboAbono(loan, allPays, opts) {
     }
     if (uDev > 0) {
       filasD += dsgRow('Interés acumulado cubierto',
-        liq.diasDevengados + ' día(s) de interés hasta el día del pago',
+        liq.diasDevengados + ' día(s) de interés hasta el día del pago' + (CN ? ' &nbsp;&middot;&nbsp; lo que quedó tras la condonación' : ''),
         fmtUni(uDev), C.amber);
     }
     if (uPart > 0) {
@@ -263,7 +265,11 @@ export function generateReciboAbono(loan, allPays, opts) {
           : detalleInteresEnCurso(loan.frecuencia, loan.tasaMensual) + ' &nbsp;&middot;&nbsp; pactado con el deudor',
         fmtUni(uExtra), C.amber);
     }
-    dsgHTML = '<div class="ab-st">Cómo se aplicó tu pago</div><div class="ab-dsg">' + filasD + '</div>';
+    dsgHTML = '<div class="ab-st">Cómo se aplicó tu pago</div><div class="ab-dsg">' + filasD + '</div>' +
+      // Lo condonado va APARTE del desglose: no entro, asi que no suma al total recibido.
+      (CN ? '<div class="ab-cond" style="margin-top:7px;padding:8px 11px;border:1px dashed ' + C.bd2 + ';border-radius:8px;font-size:10.5px;line-height:1.5;color:' + C.text2 + '">' +
+        '<b style="color:' + C.text + '">Intereses condonados por acuerdo: ' + fmtUni(uni(CN.condonado)) + '</b> &nbsp;&middot;&nbsp; ' + esc(CN.sub) +
+        '. No los pagaste y ya no se deben: no están en el total recibido.</div>' : '');
   }
 
   // ── Bloque RESUMEN (Paz y Salvo + variante corta) ──

@@ -1556,8 +1556,10 @@ async function seccionI() {
   R.seccion('I6 — el cable: los dias viajan a los tres documentos');
   const fuente = f => fs.readFileSync(path.join(REPO, 'public', 'js', f), 'utf8');
   R.check('I6 LiquidarModal los usa en la cifra y en el Estado de Liquidacion',
-    /computeLiquidacion\(cLoan,pays,\{incluyeProxMes:incluyeProxMes,diasProxMes:diasProxMes,hasta:hoyLiq\}\)/.test(fuente('modales/LiquidarModal.js')) &&
-    /generateEstadoLiquidacion\(cLoan,pays,datosPago,\{incluyeProxMes:incluyeProxMes,diasProxMes:diasProxMes,hasta:hoyLiq\}\)/.test(fuente('modales/LiquidarModal.js')));
+    // 2026-12-10: las opciones viven en `optsL` (la condonacion del mismo paso recalcula con ellas).
+    /var optsL=\{incluyeProxMes:incluyeProxMes,diasProxMes:diasProxMes,hasta:hoyLiq\};/.test(fuente('modales/LiquidarModal.js')) &&
+    /computeLiquidacion\(cLoan,pays,optsL\)/.test(fuente('modales/LiquidarModal.js')) &&
+    /generateEstadoLiquidacion\(loanD,paysD,datosPago,Object\.assign\(\{\},optsL,/.test(fuente('modales/LiquidarModal.js')));
   R.check('I6 CronogramaPdfModal los manda al PDF',
     /\{incluyeProxMes:incluyeProxMes,diasProxMes:diasProxMes\}\)/.test(fuente('modales/CronogramaPdfModal.js')));
   R.check('I6 los generadores los pasan a computeLiquidacion',
@@ -1796,7 +1798,7 @@ async function seccionJ() {
     /var moraCons=\(liquidar&&pre\.liq\)\?Math\.max\(0,Math\.round\(pre\.liq\.moraConsolidada\|\|0\)\)/.test(app));
   R.check('J5 la peticion de abono la suma al interes', /intExtra:\(intExtra\|\|0\)\+moraCons/.test(app));
   R.check('J5 al recibo se le pasa `intExtra` a secas: `pre.liq.total` ya la lleva dentro',
-    /liquidar:!!liquidar,intExtra:intExtra\|\|0\}\)/.test(app));
+    /liquidar:!!liquidar,intExtra:intExtra\|\|0,\s*condonacion:/.test(app));
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -16,6 +16,11 @@
 //   D. Un credito de interes diario: hasta ahora respondia 400. Liquidar es UN corte con todo lo
 //      devengado y el capital vivo; no se cobra el mes siguiente por adelantado; el papel es el
 //      Paz y salvo, con el interes acumulado en su desglose.
+//   E. Condonar intereses en el mismo paso (2026-12-10): la ventana arma el reparto con
+//      `planCondonacion` y manda el total que mostro (`esperado`); el servidor condona y liquida en
+//      UNA operacion (un movimiento en el Historial, un Deshacer). Lo condonado no es caja, las cuotas
+//      perdonadas enteras quedan «Condonada», y el Estado de liquidacion y el Paz y salvo lo nombran.
+//      Si el total cambio en el camino: 409 con la BD intacta. Tambien en dolares y en interes diario.
 //
 // Las propiedades, en cada liquidacion:
 //   P1 ningun evento de caja anterior desaparece ni cambia de fecha o monto;
@@ -293,6 +298,217 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     R.check(etq + ' titula con lo que entro', txt.indexOf('Total recibido ' + X.fmt(x.L.total).replace(/\u00a0/g, ' ')) !== -1, txt.slice(0, 400));
     R.check(etq + ' y su desglose nombra el interes acumulado cubierto',
       txt.indexOf('Interés acumulado cubierto') !== -1 && txt.indexOf(X.fmt(x.L.interesDevengado).replace(/\u00a0/g, ' ')) !== -1);
+    await deshacer(etq, S, DIARIO, x);
+  });
+
+  // ── E — condonar en el mismo paso ─────────────────────────────────────────
+  // El acuerdo "liquidame y te perdono parte de los intereses vencidos" (2026-12-10): la ventana arma el
+  // reparto con `planCondonacion` (el de «Condonar intereses»), calcula el total sobre el estado ya
+  // condonado y manda ese total como `esperado`. El servidor repite la cuenta, condona y liquida en
+  // UNA operacion: un movimiento en el Historial, un Deshacer, y lo condonado nunca es caja.
+  R.seccion('E — condonar intereses al liquidar: una operacion, lo condonado no es caja');
+  const pesos = x => '$' + Math.round(x).toLocaleString('es-CO');
+  const plano = html => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;| /g, ' ').replace(/&minus;/g, '−').replace(/&middot;/g, '·').replace(/\s+/g, ' ');
+  const fmtP = x => X.fmt(x).replace(/ /g, ' ');
+  // Lo que hace la ventana: el plan, el "despues" y el total; `cond` = {monto, cuotas} (sin campos = todo).
+  function ventana(antes, cond) {
+    const diario = antes.loan.modalidad === 'Interes Diario';
+    let plan = null, condonado, paysD = antes.pays, cuotas = null;
+    if (diario) {
+      condonado = cond.monto != null ? cond.monto : Math.round(X.estadoDiario(antes.loan, antes.pays, HOY).interesPendiente);
+    } else {
+      const mora = antes.pays.filter(p => p.estadoPago === 'En Mora' && !esAbono(p));
+      const eleg = cond.cuotas ? mora.filter(p => cond.cuotas.indexOf(p.id) !== -1) : mora;
+      plan = X.planCondonacion(eleg, cond.monto != null ? cond.monto : null);
+      condonado = plan.condonado;
+      paysD = X.aplicarCondonacion(antes.pays, plan);
+      cuotas = eleg.map(p => p.id);
+    }
+    const loanD = Object.assign({}, antes.loan, { interesesCondonados: Math.round(+antes.loan.interesesCondonados || 0) + condonado });
+    const L0 = X.computeLiquidacion(antes.loan, antes.pays, { hasta: HOY });
+    const L = X.computeLiquidacion(loanD, paysD, { hasta: HOY });
+    return { plan, condonado, loanD, paysD, L0, L, condonar: diario ? { monto: condonado } : { monto: condonado, cuotas } };
+  }
+  async function liquidarCond(S, id, cond, esperadoForzado) {
+    const antes = await estado(S, id);
+    const v = ventana(antes, cond);
+    const agrAntes = agregado(S, id);
+    const nAct = (await pedir(S, 'GET', '/api/activity?todo=1')).json.length;
+    const extra = (v.L.intExtra || 0) + Math.round(v.L.moraConsolidada || 0) + Math.round(v.L.cargaPendiente || 0);
+    const r = await pedir(S, 'POST', '/api/loans/' + id + '/abono', { monto: v.L.capitalPendiente, fecha: HOY,
+      observaciones: 'Liquidación total', liquidar: true, intExtra: extra, recalcMode: 'mantener',
+      condonar: v.condonar, esperado: esperadoForzado !== undefined ? esperadoForzado : v.L.total });
+    const despues = await estado(S, id);
+    const act = (await pedir(S, 'GET', '/api/activity?todo=1')).json;
+    return Object.assign(v, { antes, despues, r, agrAntes, nuevas: act.length - nAct, hist: act[0] });
+  }
+
+  INSTANTE_FIJO = new RelojReal(2026, 6, 31, 12, 0, 0); HOY = '2026-07-31';
+  await conCopia('E1', async S => {
+    const etq = 'E1 solo intereses, $1.000.000 de cinco cuotas vencidas';
+    const e0 = await estado(S, INT_MORA);
+    const mora = e0.pays.filter(p => p.estadoPago === 'En Mora' && !esAbono(p)).sort((a, b) => a.cuotaN - b.cuotaN);
+    R.check(etq + ' ANTI-VACIO: cinco cuotas vencidas de $300.000 de puro interes',
+      mora.length === 5 && mora.every(p => Math.round(p.interesPeriodo) === 300000 && Math.round(p.abonoCapital) === 0), mora.map(p => [p.cuotaN, p.interesPeriodo]));
+
+    // El Estado de liquidacion que se le manda ANTES, con la condonacion acordada.
+    const v0 = ventana(e0, { monto: 1000000 });
+    const por = {}; v0.plan.filas.forEach(f => { if (f.condonar > 0) por[f.p.id] = f.condonar; });
+    const sub = X.lqDetalleCondonacion(v0.plan, X.fmt);
+    FE.captura.pdfs.length = 0;
+    X.generateEstadoLiquidacion(v0.loanD, v0.paysD, '', { hasta: HOY, condonacion: { condonado: 1000000, sub, L0: v0.L0, paysAntes: e0.pays, por } });
+    X.generateEstadoLiquidacion(e0.loan, e0.pays, '', { hasta: HOY });
+    const [lqCon, lqSin] = FE.captura.pdfs.map(p => plano(p.html));
+    R.check(etq + ' Estado de liquidacion: los intereses atrasados completos y la linea que resta lo condonado',
+      !!lqCon && lqCon.indexOf(fmtP(1500000)) !== -1 && /Intereses condonados por acuerdo .{0,200}− \$ 1\.000\.000/.test(lqCon), lqCon && lqCon.slice(0, 900));
+    R.check(etq + ' Estado de liquidacion: el total a liquidar es el de la ventana, ya sin lo condonado',
+      lqCon.indexOf(fmtP(v0.L.total)) !== -1 && lqCon.indexOf('Con esta liquidación se condonan ' + fmtP(1000000)) !== -1);
+    R.check(etq + ' Estado de liquidacion: el respaldo dice cuanto se condona de cada cuota',
+      (lqCon.match(/se condona \$ 300\.000/g) || []).length === 3 && (lqCon.match(/se condona \$ 100\.000/g) || []).length === 1);
+    R.check(etq + ' ANTI-TRIVIAL: sin la condonacion el Estado no nombra nada de eso',
+      !!lqSin && lqSin.indexOf('condonados por acuerdo') === -1 && lqSin.indexOf('se condona ') === -1 && lqSin.indexOf(fmtP(v0.L0.total)) !== -1);
+
+    const x = await liquidarCond(S, INT_MORA, { monto: 1000000 });
+    R.eq(etq + ' ANTI-VACIO: la ventana reparte 3 completas y $100.000 de la cuarta',
+      x.plan.filas.map(f => f.condonar), [300000, 300000, 300000, 100000, 0]);
+    R.eq(etq + ' el total de la ventana baja exactamente lo condonado', x.L.total, x.L0.total - 1000000);
+    propiedades(etq, S, INT_MORA, x);
+    R.eq(etq + ' el prestamo acumula lo condonado', Math.round(x.despues.loan.interesesCondonados) - Math.round(+x.antes.loan.interesesCondonados || 0), 1000000);
+    const fila = p => x.despues.pays.find(q => q.id === p.id);
+    R.check(etq + ' las tres cuotas perdonadas enteras: «Condonada», sin caja',
+      mora.slice(0, 3).every(p => X.esCondonada(fila(p)) && X.condonadoDe(fila(p)) === 300000 && X.cobrosDe(fila(p)).length === 0),
+      mora.slice(0, 3).map(p => [fila(p).estadoPago, fila(p).interesCondonado, X.cobrosDe(fila(p))]));
+    const f4 = fila(mora[3]), f5 = fila(mora[4]);
+    R.check(etq + ' la cuarta, condonada en parte: entran los $200.000 que quedaron, como interes',
+      X.condonadoDe(f4) === 100000 && f4.estadoPago === 'Pagado' && !X.esCondonada(f4) &&
+      JSON.stringify(X.cobrosDe(f4).map(e => [e.fecha, Math.round(e.cop)])) === JSON.stringify([[HOY, 200000]]) &&
+      X.imputarCobros(f4).totales.interes === 200000, [f4.interesCondonado, f4.estadoPago, X.cobrosDe(f4)]);
+    R.check(etq + ' la quinta, a la que no llego el monto, se cobra entera',
+      X.condonadoDe(f5) === 0 && JSON.stringify(X.cobrosDe(f5).map(e => Math.round(e.cop))) === '[300000]');
+    R.check(etq + ' las observaciones de la cuota dicen que se condono al liquidar',
+      /Intereses condonados: \$100\.000 de \$300\.000 \(2026-07-31\) — al liquidar/.test(f4.observaciones || ''), f4.observaciones);
+
+    R.eq(etq + ' UN solo movimiento en el Historial', x.nuevas, 1);
+    const capital = x.L.total - 500000;
+    R.eq(etq + ' el Historial: lo que entro, como se reparte y lo condonado (en las mismas palabras que la ventana)', x.hist.mensaje,
+      'Liquidaste el préstamo de ' + x.antes.loan.nombre + ': entraron ' + pesos(x.L.total) + ' (capital ' + pesos(capital) +
+      ' + intereses ' + pesos(500000) + ') — condonaste ' + pesos(1000000) + ' de intereses (' +
+      X.lqDetalleCondonacion(x.plan, pesos) + ') — SALDADO');
+    R.check(etq + ' ANTI-VACIO: la frase de la ventana es la esperada', X.lqDetalleCondonacion(x.plan, pesos) === 'todo el interés de 3 cuotas y $100.000 de la cuota #' + mora[3].cuotaN);
+
+    // El Paz y salvo de la app: `pre.liq` sobre el estado condonado y la condonacion aparte.
+    FE.captura.pdfs.length = 0;
+    const optsPaz = { monto: x.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0, observaciones: 'Liquidación total', pre: { liq: x.L } };
+    X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: 1000000, sub } }));
+    X.generateReciboAbono(x.despues.loan, x.despues.pays, optsPaz);
+    const [paz, pazSin] = FE.captura.pdfs.map(p => plano(p.html));
+    R.check(etq + ' Paz y salvo: titula con lo que entro', !!paz && /PAZ Y SALVO/.test(paz) && paz.indexOf('Total recibido ' + fmtP(x.L.total)) !== -1, paz && paz.slice(0, 500));
+    R.check(etq + ' Paz y salvo: nombra lo condonado fuera del total recibido',
+      paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(1000000)) !== -1 && paz.indexOf('no están en el total recibido') !== -1 &&
+      paz.indexOf('lo que quedó tras la condonación') !== -1);
+    R.check(etq + ' ANTI-TRIVIAL: sin la condonacion el Paz y salvo no la nombra', !!pazSin && pazSin.indexOf('condonados por acuerdo') === -1);
+
+    // Un solo Deshacer devuelve todo: la condonacion y la liquidacion.
+    await deshacer(etq, S, INT_MORA, x);
+  });
+
+  await conCopia('E2', async S => {
+    const etq = 'E2 dolares, capital + intereses, todo el interes vencido';
+    const x = await liquidarCond(S, USD_MORA, {});
+    const venc = x.antes.pays.filter(p => p.estadoPago === 'En Mora' && !esAbono(p));
+    R.check(etq + ' ANTI-VACIO: hay cuotas vencidas con interes y capital', venc.length > 0 && venc.every(p => p.interesPeriodo > 0 && p.abonoCapital > 0));
+    R.eq(etq + ' se condona todo su interes', x.condonado, venc.reduce((s, p) => s + Math.round(p.interesPeriodo), 0));
+    propiedades(etq, S, USD_MORA, x);
+    R.check(etq + ' cada cuota vencida se cobra solo por su capital: ningun interes entra',
+      venc.every(p => { const f = x.despues.pays.find(q => q.id === p.id); return X.condonadoDe(f) === Math.round(p.interesPeriodo) && X.imputarCobros(f).totales.interes === 0; }));
+    R.check(etq + ' el Historial en dolares', /— condonaste USD \$[\d,]+\.\d\d de intereses \(.+\) — SALDADO$/.test(x.hist.mensaje), x.hist.mensaje);
+    R.check(etq + ' sin interes que entre, el Historial dice «(todo capital)»', / \(todo capital\) — condonaste /.test(x.hist.mensaje), x.hist.mensaje);
+    await deshacer(etq, S, USD_MORA, x);
+  });
+  await conCopia('E2b', async S => {
+    const etq = 'E2b dolares, unos USD 100 de la primera cuota vencida';
+    const e0 = await estado(S, USD_MORA);
+    // Un monto (unos USD 100, peso a peso: escrito en dolares la fraccion de centavo casi no se mueve)
+    // donde convertir el capital por separado se iria un centavo: el caso que la reconciliacion arregla.
+    const trm = e0.loan.trmAcordada, cents = v => Math.round(v / trm * 100);
+    let m = Math.round(100 * trm);
+    for (; m <= Math.round(100 * trm) + 80; m++) {
+      const v = ventana(e0, { monto: m });
+      if (cents(v.L.total) - cents(v.L.intMora) !== cents(v.L.total - v.L.intMora)) break;
+    }
+    R.check(etq + ' ANTI-VACIO: hay un monto donde convertir el capital por separado descuadra un centavo', m <= Math.round(100 * trm) + 80, m);
+    const x = await liquidarCond(S, USD_MORA, { monto: m });
+    R.check(etq + ' ANTI-VACIO: queda interes por cobrar', x.L.intMora > 0, x.L.intMora);
+    propiedades(etq, S, USD_MORA, x);
+    // En dolares el capital del Historial se reconcilia como en el Paz y salvo: capital + intereses = lo que entro, al centavo.
+    const usdDe = t => Math.round(+t.replace(/[^\d.]/g, '') * 100);
+    const mH = x.hist.mensaje.match(/entraron (USD \$[\d,.]+) \(capital (USD \$[\d,.]+) \+ intereses (USD \$[\d,.]+)\)/);
+    R.check(etq + ' el Historial suma al centavo: capital + intereses = lo que entro', !!mH && usdDe(mH[2]) + usdDe(mH[3]) === usdDe(mH[1]), x.hist.mensaje);
+    const cu = 'USD $' + (Math.round(m / trm * 100) / 100).toFixed(2);
+    R.check(etq + ' y nombra lo condonado en dolares', x.hist.mensaje.indexOf('— condonaste ' + cu + ' de intereses (' + cu + ' de la cuota #') !== -1, x.hist.mensaje);
+    await deshacer(etq, S, USD_MORA, x);
+  });
+
+  await conCopia('E3', async S => {
+    const etq = 'E3 rechazos';
+    const agr = id => agregado(S, id);
+    const prueba = async (txt, id, cuerpo, status, re) => {
+      const a = agr(id);
+      const r = await pedir(S, 'POST', '/api/loans/' + id + '/abono', cuerpo);
+      R.check(etq + ' ' + txt + ': ' + status, r.status === status && (!re || re.test(r.text)), r.status + ' ' + r.text.slice(0, 200));
+      R.check(etq + ' ' + txt + ': la BD queda intacta', agr(id) === a);
+    };
+    const e0 = await estado(S, INT_MORA);
+    const v = ventana(e0, { monto: 1000000 });
+    const base = { monto: v.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0, recalcMode: 'mantener', observaciones: 'Liquidación total' };
+    await prueba('si el total ya no es el que mostro la ventana', INT_MORA,
+      Object.assign({}, base, { condonar: v.condonar, esperado: v.L.total + 1000 }), 409, /cambió/);
+    await prueba('sin condonar, tambien se exige el total de la ventana', INT_MORA,
+      Object.assign({}, base, { esperado: v.L0.total - 1 }), 409, /cambió/);
+    await prueba('un monto mayor que lo condonable', INT_MORA,
+      Object.assign({}, base, { condonar: { monto: 99999999 }, esperado: 0 }), 400, /solo tienen/);
+    await prueba('un monto en cero', INT_MORA, Object.assign({}, base, { condonar: { monto: 0 } }), 400, /mayor que cero/);
+    const ajena = (await estado(S, USD_MORA)).pays.find(p => p.estadoPago === 'En Mora');
+    await prueba('una cuota de otro prestamo', INT_MORA, Object.assign({}, base, { condonar: { cuotas: [ajena.id] } }), 400, /no están En Mora/);
+    await prueba('condonar sin liquidar', INT_MORA, { monto: 100000, fecha: HOY, recalcMode: 'mantener', condonar: { monto: 1000 } }, 400, /solo aplica al liquidar/);
+    const pu = await estado(S, PU_COP);
+    const Lpu = X.computeLiquidacion(pu.loan, pu.pays, { hasta: HOY });
+    await prueba('en un pago unico', PU_COP, { monto: Lpu.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0, condonar: {} }, 400, /no aplica a la modalidad Pago Unico/);
+    const ci = await estado(S, CI_MORA);
+    R.check(etq + ' ANTI-VACIO: el C+I de prueba no tiene cuotas vencidas', ci.pays.every(p => p.estadoPago !== 'En Mora'));
+    const Lci = X.computeLiquidacion(ci.loan, ci.pays, { hasta: HOY });
+    await prueba('sin cuotas vencidas no hay que condonar', CI_MORA, { monto: Lci.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0, condonar: {} }, 400, /no tiene cuotas en mora/);
+  });
+
+  INSTANTE_FIJO = new RelojReal(2026, 7, 20, 12, 0, 0); HOY = '2026-08-20';
+  await conCopia('E4', async S => {
+    const etq = 'E4 interes diario, la mitad del interes acumulado';
+    const e0 = await estado(S, DIARIO);
+    const dev = X.estadoDiario(e0.loan, e0.pays, HOY);
+    const mitad = Math.floor(dev.interesPendiente / 2);
+    R.check(etq + ' ANTI-VACIO: hay interes acumulado', mitad > 0, dev.interesPendiente);
+    const a0 = agregado(S, DIARIO);
+    const vX = ventana(e0, { monto: mitad });
+    const rEx = await pedir(S, 'POST', '/api/loans/' + DIARIO + '/abono', { monto: vX.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0,
+      condonar: { monto: Math.round(dev.interesPendiente) + 1 } });
+    R.check(etq + ' mas que el interes acumulado se rechaza, BD intacta', rEx.status === 400 && /solo tiene/.test(rEx.text) && agregado(S, DIARIO) === a0, rEx.text.slice(0, 160));
+    const rEsp = await pedir(S, 'POST', '/api/loans/' + DIARIO + '/abono', { monto: vX.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0,
+      condonar: vX.condonar, esperado: vX.L.total + 1 });
+    R.check(etq + ' un total distinto del de la ventana: 409, BD intacta', rEsp.status === 409 && agregado(S, DIARIO) === a0, rEsp.status + ' ' + rEsp.text.slice(0, 160));
+
+    const x = await liquidarCond(S, DIARIO, { monto: mitad });
+    R.eq(etq + ' el total de la ventana baja exactamente lo condonado', x.L.total, x.L0.total - mitad);
+    propiedades(etq, S, DIARIO, x);
+    const cortes = x.despues.pays.filter(p => p.id.indexOf('-ct-') !== -1).sort((a, b) => a.cuotaN - b.cuotaN);
+    const ult = cortes[cortes.length - 1];
+    R.eq(etq + ' el corte de cierre cobra el interes que quedo', Math.round(ult.interesPeriodo), Math.round(dev.interesPendiente) - mitad);
+    R.eq(etq + ' y todo el capital', Math.round(ult.abonoCapital), Math.round(dev.capitalVivo));
+    R.eq(etq + ' el prestamo acumula lo condonado', Math.round(x.despues.loan.interesesCondonados) - Math.round(+e0.loan.interesesCondonados || 0), mitad);
+    const ed = X.estadoDiario(x.despues.loan, x.despues.pays, HOY);
+    R.check(etq + ' el motor no deja nada pendiente', ed.capitalVivo === 0 && ed.interesPendiente === 0, [ed.capitalVivo, ed.interesPendiente]);
+    R.eq(etq + ' UN solo movimiento en el Historial', x.nuevas, 1);
+    R.check(etq + ' el Historial nombra lo condonado del interes acumulado',
+      x.hist.mensaje.indexOf(' — condonaste ' + pesos(mitad) + ' de intereses (del interés acumulado) — SALDADO') !== -1, x.hist.mensaje);
     await deshacer(etq, S, DIARIO, x);
   });
 

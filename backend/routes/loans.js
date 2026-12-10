@@ -465,22 +465,47 @@ module.exports = function crearRutasLoans(ctx) {
         pesosLog(dev.capitalVivo) + '). Vuelve a abrir la ventana para ver el valor actualizado.');
     }
     if (dev.capitalVivo <= 0 && dev.interesPendiente <= 0) throw new ClientError('Este crédito no tiene nada pendiente que liquidar');
-    const c = armarCorte(loan, cortes, dev, fechaLiq, dev.interesPendiente, dev.capitalVivo,
-      body.observaciones || 'Liquidación total', body.montoCOPRecibido, body.montoUSD);
     const esUSD = loan.moneda === 'USD' && loan.trmAcordada > 0;
     const plata = x => esUSD ? usdLog(x / loan.trmAcordada) : pesosLog(x);
+    // Condonar en el mismo paso: una parte (o todo) el interes acumulado. Se acumula en
+    // `interesesCondonados`, que el motor ya descuenta del devengo (Bug #95), y el corte cobra el resto.
+    let condonado = 0;
+    if (body.condonar) {
+      const pend = Math.round(dev.interesPendiente);
+      if (pend <= 0) throw new ClientError('Este crédito no tiene interés acumulado por condonar.');
+      const m = body.condonar.monto;
+      condonado = (m === undefined || m === null || String(m).trim() === '') ? pend : Math.round(+m);
+      if (!(condonado > 0)) throw new ClientError('Escribe un monto a condonar mayor que cero.');
+      if (condonado > pend) throw new ClientError('Este crédito solo tiene ' + pesosLog(pend) + ' de interés acumulado por condonar.');
+    }
+    const loanC = condonado > 0
+      ? Object.assign({}, loan, { interesesCondonados: Math.round(+loan.interesesCondonados || 0) + condonado }) : loan;
+    const intCobrado = Math.round(dev.interesPendiente) - condonado;
+    const c = armarCorte(loanC, cortes, dev, fechaLiq, intCobrado, dev.capitalVivo,
+      body.observaciones || 'Liquidación total', body.montoCOPRecibido, body.montoUSD);
+    if (body.esperado !== undefined && body.esperado !== null && String(body.esperado).trim() !== '' &&
+        Math.round(+body.esperado) !== c.total) {
+      throw new ClientError('El valor a liquidar cambió: la ventana mostraba ' + plata(+body.esperado) + ' y hoy son ' + plata(c.total) +
+        '. Vuelve a abrir «Liquidar deuda» para ver el valor actualizado.', 409);
+    }
     return {
-      descripcion: 'Liquidaste el préstamo de ' + loan.nombre + ': entraron ' + plata(c.total) +
-        (dev.interesPendiente > 0 ? ' (capital ' + plata(dev.capitalVivo) + ' + intereses ' + plata(dev.interesPendiente) + ')' : ' (todo capital)') +
+      descripcion: 'Liquidaste el préstamo de ' + loan.nombre + ': entraron ' + plata(c.total) + repartoLiquidacion(loan, c.total, intCobrado) +
+        (condonado > 0 ? ' — condonaste ' + plata(condonado) + ' de intereses (del interés acumulado)' : '') +
         ' — SALDADO',
       afectaCaja: true,
-      payload: { ok: true, nuevoSaldo: 0, corte: { id: c.filaCorte.id, fecha: fechaLiq, interesPagado: dev.interesPendiente, abonoCapital: dev.capitalVivo, total: c.total } },
-      aplicar: () => aplicarCorte(loan, c.filaCorte, c.devPost, c.saldado),
+      payload: { ok: true, nuevoSaldo: 0, entraron: c.total, condonado: condonado,
+        corte: { id: c.filaCorte.id, fecha: fechaLiq, interesPagado: intCobrado, abonoCapital: dev.capitalVivo, total: c.total } },
+      aplicar: () => {
+        if (condonado > 0) {
+          db.prepare('UPDATE loans SET interesesCondonados = COALESCE(interesesCondonados, 0) + ? WHERE id = ?').run(condonado, loan.id);
+        }
+        aplicarCorte(loanC, c.filaCorte, c.devPost, c.saldado);
+      },
     };
   }
 
   router.post('/api/loans/:id/abono', (req, res) => {
-    const { monto, fecha, observaciones, montoUSD, liquidar, recalcMode, recalcValor, intExtra, montoCOPRecibido } = req.body;
+    const { monto, fecha, observaciones, montoUSD, liquidar, recalcMode, recalcValor, intExtra, montoCOPRecibido, condonar, esperado } = req.body;
     const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
     if (!loan) return res.status(404).json({ error: 'No encontrado' });
 
@@ -494,12 +519,40 @@ module.exports = function crearRutasLoans(ctx) {
     // Serian dos verdades distintas sobre el mismo credito, en silencio y creciendo
     // cada dia. La ruta correcta es POST /api/loans/:id/corte, que registra el abono
     // Y el interes en el mismo evento.
+    if (condonar && !liquidar) throw new ClientError('Condonar intereses en el mismo paso solo aplica al liquidar la deuda.');
     if (loan.modalidad === MODALIDAD_DIARIA) {
       if (liquidar) return liquidacionDiario(loan, req.body);
       throw new ClientError('Este crédito es de interés diario: los abonos se registran como un CORTE (POST /api/loans/:id/corte), que baja el capital y liquida el interés devengado en el mismo movimiento.');
     }
     // ── FASE 1: LECTURA + VALIDACION (sin escrituras) ────────────────────────
     const allPays = db.prepare('SELECT * FROM payments WHERE prestamoId = ? ORDER BY cuotaN').all(req.params.id);
+    const fechaAb = fecha || hoyStr();
+
+    // ── CONDONAR INTERESES EN EL MISMO PASO (2026-12-10, decision del PO) ──────
+    // El acuerdo "liquidame y te perdono parte de los intereses vencidos": la condonacion de siempre
+    // (`planCondonar`, el mismo reparto de «Condonar intereses») y la liquidacion, en UNA operacion,
+    // con un solo movimiento en el Historial y un solo Deshacer. Se aplica primero EN MEMORIA, sobre
+    // las cuotas leidas: asi todo lo de abajo (capital, mora, caja) ya ve la deuda condonada, igual
+    // que la ventana, que calcula el total sobre `aplicarCondonacion`. Lo condonado no es caja: no
+    // entra en la fila del abono ni en ningun registro de pagos.
+    let cond = null;
+    if (liquidar && condonar) {
+      if (loan.modalidad !== 'Intereses' && loan.modalidad !== 'Capital + Intereses') {
+        throw new ClientError('La condonación de intereses no aplica a la modalidad ' + loan.modalidad + '.');
+      }
+      const moraC = allPays.filter(p => p.estadoPago === 'En Mora' && !esAbono(p));
+      if (!moraC.length) throw new ClientError('Este crédito no tiene cuotas en mora: no hay intereses que condonar.');
+      cond = planCondonar(moraC, condonar.cuotas, condonar.monto);
+      const porId = new Map(cond.filas.map(f => [f.id, f]));
+      allPays.forEach(p => {
+        const f = porId.get(p.id);
+        if (!f) return;
+        p.interesPeriodo = f.interesQueda;
+        p.cuotaTotal = f.cuotaQueda;
+        p.estadoPago = f.saldada ? 'Pagado' : 'En Mora';
+        p.observaciones = observacionesCondonada(f, fechaAb, 'al liquidar');
+      });
+    }
 
     const originalCOP = loan.moneda === 'USD' ? Math.round(loan.montoOrigen * loan.trmAcordada) : Math.round(loan.montoOrigen);
     // Regla canonica de abono: id con '-ab-'. Las modalidades de cuota unica (Prestamo, Pago Unico)
@@ -635,9 +688,8 @@ module.exports = function crearRutasLoans(ctx) {
     // no es interes. Lo que esas cuotas cierran sale de la fila del abono (`capCerrado`/`intCerrado`):
     // asi esa fila registra EXACTAMENTE lo que entra el dia de la liquidacion y el capital suma lo
     // prestado. Sin abonos encima, todo queda como antes.
-    const fechaAb = fecha || hoyStr();
     const cierresPend = [], cierresMora = [];
-    let capCerrado = 0, intCerrado = 0;
+    let capCerrado = 0, intCerrado = 0, remHoy = 0, intRemHoy = 0;
     if (liquidar) {
       let intDisp = intExtraNum;
       const esUSDLiq = loan.moneda === 'USD' && loan.trmAcordada > 0;
@@ -675,6 +727,9 @@ module.exports = function crearRutasLoans(ctx) {
             capCerrado += capital;
           }
           const rem = Math.max(0, cuota - pp);
+          // Lo que entra hoy por esta cuota y cuanto de eso es interes (lo abonado cubrio primero el interes).
+          remHoy += rem;
+          intRemHoy += Math.max(0, (esSingleCuota ? gananciaPU : interes) - pp);
           let campos;
           if (led.length) {
             const ev = { fecha: fechaAb, cop: rem };
@@ -689,6 +744,29 @@ module.exports = function crearRutasLoans(ctx) {
         });
     }
 
+    // La fila del abono. v1.19.0 — al LIQUIDAR captura SOLO el capital pendiente NO en mora (=
+    // saldoReal): el capital de las cuotas En Mora ya queda contabilizado al marcarlas Pagadas. Sin
+    // esto el capital se contaria DOBLE y "capital recuperado" superaria el monto prestado. En
+    // single-cuota (Prestamo/Pago Unico) saldoReal == montoNum. El interes del proximo mes (intExtra,
+    // opcional) se registra como interesPeriodo del abono para que cuente como ingreso real.
+    // 2026-12-10: menos lo que cierran por lo abonado las cuotas que ya traian dinero.
+    const abonoCapReg = liquidar ? Math.max(0, Math.round(saldoReal) - capCerrado) : Math.round(montoNum);
+    const abonoInt = liquidar ? Math.max(0, intExtraNum - intCerrado) : 0;
+
+    // ── LO QUE ENTRA HOY AL LIQUIDAR, Y LO QUE LA VENTANA MOSTRO (2026-12-10) ──
+    // `entraron` es la caja nueva de la liquidacion: lo que faltaba de las cuotas vencidas mas la fila
+    // del abono. Es el TOTAL de la ventana (`computeLiquidacion`), por construccion; la suite
+    // `liquidar` lo fija. Si la ventana manda lo que mostro (`esperado`) y no coincide, algo cambio en
+    // el camino (otro cobro, otra condonacion): se rechaza sin escribir, como la unificacion.
+    const esUSDLog = loan.moneda === 'USD' && loan.trmAcordada > 0;
+    const plata = x => esUSDLog ? usdLog(x / loan.trmAcordada) : pesosLog(x);
+    const entraron = remHoy + abonoCapReg + abonoInt;
+    if (liquidar && esperado !== undefined && esperado !== null && String(esperado).trim() !== '' &&
+        Math.round(+esperado) !== entraron) {
+      throw new ClientError('El valor a liquidar cambió: la ventana mostraba ' + plata(+esperado) + ' y hoy son ' + plata(entraron) +
+        '. Vuelve a abrir «Liquidar deuda» para ver el valor actualizado.', 409);
+    }
+
     // ── FASE 2: ESCRITURA — la ejecuta mutacionAtomica dentro de UNA transaccion,
     // junto al INSERT del journal de undo y el activity_log. Todo o nada.
     // Post-4.1.7: en dolares, el mensaje dice los dolares que entrego el cliente, los pesos que entraron y el
@@ -699,12 +777,24 @@ module.exports = function crearRutasLoans(ctx) {
         + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: ' + usdLog(nuevoSaldo / loan.trmAcordada))
       : 'Registraste abono de $' + Math.round(montoNum).toLocaleString() + ' a ' + loan.nombre + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: $' + Math.round(nuevoSaldo).toLocaleString());
     if (recalcMode === 'modificarPlazo' || recalcMode === 'fijarCuota') logBase += ' [recalc: ' + recalcMode + ']';
+    // Liquidar (2026-12-10): una linea que dice que se liquido, cuanto entro y como se reparte, y lo que
+    // se condono en el mismo paso (que no es caja).
+    if (liquidar) {
+      const intHoy = intRemHoy + abonoInt;
+      logBase = 'Liquidaste el préstamo de ' + loan.nombre + ': entraron ' + plata(entraron) + repartoLiquidacion(loan, entraron, intHoy) +
+        (cond ? ' — condonaste ' + plata(cond.condonado) + ' de intereses (' + fraseCondonacion(cond.filas, plata) + ')' : '') +
+        ' — SALDADO';
+    }
     return {
       descripcion: logBase,
       // El abono (y la liquidacion) generan Recibo de Abono / Paz y Salvo automaticamente.
       afectaCaja: true,
-      payload: { ok: true, nuevoSaldo: Math.max(0, nuevoSaldo) },
+      payload: Object.assign({ ok: true, nuevoSaldo: Math.max(0, nuevoSaldo) },
+        liquidar ? { entraron: entraron, condonado: cond ? cond.condonado : 0 } : {}),
       aplicar: () => {
+      // Condonar en el mismo paso: primero la condonacion (las mismas escrituras de /condonar-intereses);
+      // despues la liquidacion cierra lo que quedo de esas cuotas.
+      if (cond) aplicarCondonacion(req.params.id, cond.filas, cond.condonado, fechaAb, 'al liquidar');
       const abonoId = req.params.id + '-ab-' + Date.now();
       const fechaAbono = fechaAb;
       const cerrarFila = db.prepare("UPDATE payments SET estadoPago='Pagado', interesPeriodo=@interesPeriodo, abonoCapital=@abonoCapital, " +
@@ -740,16 +830,7 @@ module.exports = function crearRutasLoans(ctx) {
         });
       }
 
-      // Registrar el abono como cuota especial.
-      // v1.19.0 — al LIQUIDAR el abono captura SOLO el capital pendiente NO en mora (= saldoReal):
-      // el capital de las cuotas En Mora ya queda contabilizado al marcarlas Pagadas abajo. Sin esto
-      // el capital se contaria DOBLE (abono por el total + cuotas mora con su propio capital) y
-      // "capital recuperado" superaria el monto prestado. En single-cuota (Prestamo/Pago Unico)
-      // saldoReal == montoNum, asi que no cambia. El interes del proximo mes (intExtra, opcional) se
-      // registra como interesPeriodo del abono para que cuente como ingreso real.
-      // 2026-12-10: menos lo que cierran por lo abonado las cuotas que ya traian dinero (FASE 1).
-      const abonoCapReg = liquidar ? Math.max(0, Math.round(saldoReal) - capCerrado) : Math.round(montoNum);
-      const abonoInt = liquidar ? Math.max(0, intExtraNum - intCerrado) : 0;
+      // Registrar el abono como cuota especial (`abonoCapReg` / `abonoInt`, ver FASE 1).
       // En liquidacion con saldoReal 0 y sin interes extra (todo el capital estaba en la mora) no hay
       // nada que registrar en un abono aparte -> se omite la fila (las cuotas mora ya lo capturan).
       const crearAbono = !liquidar || abonoCapReg > 0 || abonoInt > 0;
@@ -1396,6 +1477,111 @@ module.exports = function crearRutasLoans(ctx) {
     });
   });
 
+  // ── CONDONAR INTERESES DE CUOTAS EN MORA: UNA SOLA IMPLEMENTACION ─────────
+  // Lo usan /condonar-intereses y la liquidacion que condona en el mismo paso (2026-12-10).
+  // `mora`: las cuotas En Mora del prestamo. `cuotas`: los ids elegidos (sin lista = todas). `monto`:
+  // pesos a condonar (sin monto = todo lo condonable de las elegidas). No escribe nada.
+  function planCondonar(mora, cuotas, monto) {
+    // Seleccion por cuota. Sin lista (o vacia) = todas las cuotas En Mora. Se valida
+    // contra el conjunto real en vez de confiar en el cliente: un id de otra cuota
+    // —o de otro prestamo— tiene que rebotar con la BD intacta, no colarse.
+    const pedidas = Array.isArray(cuotas) ? cuotas.map(String) : null;
+    let seleccion = mora;
+    if (pedidas && pedidas.length) {
+      const porId = new Map(mora.map(p => [String(p.id), p]));
+      const ajenas = pedidas.filter(id => !porId.has(id));
+      if (ajenas.length) {
+        throw new ClientError('Estas cuotas no están En Mora en este crédito: ' + ajenas.join(', ') +
+          '. Solo se pueden condonar intereses de cuotas vencidas.');
+      }
+      seleccion = pedidas.map(id => porId.get(id));
+    }
+
+    // ── CUANTO SE CONDONA Y A QUE CUOTAS ────────────────────────────────────
+    // De cada cuota se puede condonar su interes, pero sin dejarla por debajo de lo que ya
+    // tiene abonado: min(interes, cuota - abonado). Hasta post-4.1.5 una cuota con mas
+    // abonado que su capital se RECHAZABA; ahora se acota a lo que falta (el abono ya pago
+    // parte de ese interes). Un monto escrito se reparte de la cuota MAS VIEJA a la mas
+    // nueva; sin monto se condona todo lo condonable de las elegidas (como siempre).
+    const pesos = x => '$' + Math.round(x).toLocaleString('es-CO');
+    const ordenadas = seleccion.slice().sort((a, b) =>
+      String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0)));
+    const condonables = ordenadas.map(p => ({ p,
+      max: Math.max(0, Math.min(Math.round(p.interesPeriodo || 0), Math.round((p.cuotaTotal || 0) - (p.partialPaid || 0)))) }));
+    const totalCondonable = condonables.reduce((s, x) => s + x.max, 0);
+    if (totalCondonable <= 0) {
+      throw new ClientError('Las cuotas seleccionadas no tienen intereses por condonar.');
+    }
+    let condonado = totalCondonable;
+    if (monto !== undefined && monto !== null && String(monto).trim() !== '') {
+      const m = Math.round(+monto);
+      if (!(m > 0)) throw new ClientError('Escribe un monto a condonar mayor que cero.');
+      if (m > totalCondonable) {
+        throw new ClientError('Las cuotas seleccionadas solo tienen ' + pesos(totalCondonable) + ' de intereses por condonar.');
+      }
+      condonado = m;
+    }
+    let resto = condonado;
+    const filas = condonables.map(x => {
+      const c = Math.min(x.max, resto); resto -= c;
+      const p = x.p, interes = Math.round(p.interesPeriodo || 0), abonado = Math.round(p.partialPaid || 0);
+      const cuota = Math.round(p.cuotaTotal || 0) - c;
+      // Tras condonar, la cuota cuesta su capital mas el interes que no se perdono. Si lo ya
+      // abonado la cubre (en `Intereses` sin abono, cuando se condona todo: cuesta 0), queda
+      // saldada y su estado terminal es 'Pagado' — la app la ROTULA «Condonada» si no entro dinero.
+      return { id: p.id, cuotaN: p.cuotaN, interes, condonar: c, interesQueda: interes - c, cuotaQueda: cuota,
+        capital: Math.round(p.abonoCapital || 0), abonado, parcial: c < interes, saldada: abonado >= cuota,
+        previa: p.observaciones || '' };
+    }).filter(f => f.condonar > 0);
+
+    return { condonado, filas };
+  }
+  // Las observaciones de una cuota tras condonarle intereses: las que tenia mas la marca.
+  function observacionesCondonada(f, fecha, nota) {
+    const pesos = x => '$' + Math.round(x).toLocaleString('es-CO');
+    const marca = 'Intereses condonados: ' + pesos(f.condonar) + (f.parcial ? ' de ' + pesos(f.interes) : '') + ' (' + fecha + ')' +
+      (nota ? ' — ' + nota : '');
+    return f.previa ? (f.previa + ' | ' + marca) : marca;
+  }
+  // El reparto dicho en una frase, como la ventana de Liquidar deuda (`detalleCondonacion`):
+  // "todo el interés de 3 cuotas y $100.000 de la cuota #7".
+  function fraseCondonacion(filas, plata) {
+    const comp = filas.filter(f => !f.parcial), parte = filas.filter(f => f.parcial);
+    let t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota #' + comp[0].cuotaN : comp.length + ' cuotas') : '';
+    parte.forEach((f, i) => { t += (t ? (i === parte.length - 1 ? ' y ' : ', ') : '') + plata(f.condonar) + ' de la cuota #' + f.cuotaN; });
+    return t;
+  }
+  // "(capital X + intereses Y)" de lo que entro al liquidar. En dolares el capital se reconcilia en la
+  // moneda visible (total en dolares menos intereses en dolares), como el Paz y salvo: asi la linea del
+  // Historial suma al centavo y dice las mismas cifras que el papel.
+  function repartoLiquidacion(loan, total, interes) {
+    if (!(interes > 0)) return ' (todo capital)';
+    if (loan.moneda === 'USD' && loan.trmAcordada > 0) {
+      const u = x => Math.round(x / loan.trmAcordada * 100) / 100;
+      return ' (capital ' + usdLog(u(total) - u(interes)) + ' + intereses ' + usdLog(u(interes)) + ')';
+    }
+    return ' (capital ' + pesosLog(total - interes) + ' + intereses ' + pesosLog(interes) + ')';
+  }
+  // La escritura de un plan de `planCondonar`, dentro de la transaccion de quien la llama.
+  function aplicarCondonacion(loanId, filas, condonado, fecha, nota) {
+    const upd = db.prepare('UPDATE payments SET interesPeriodo = ?, cuotaTotal = ?, estadoPago = ?, observaciones = ?, ' +
+      'interesCondonado = COALESCE(interesCondonado, 0) + ? WHERE id = ?');
+    filas.forEach(f => {
+      upd.run(f.interesQueda, f.cuotaQueda, f.saldada ? 'Pagado' : 'En Mora', observacionesCondonada(f, fecha, nota), f.condonar, f.id);
+    });
+    // Una fila saldada por condonacion SIN dinero encima no produjo caja. Se le limpia el ledger y
+    // se le deja `fechaRecaudo` en NULL A PROPOSITO: `cobrosDe` solo cae al fallback si hay
+    // `fechaRecaudo`, asi que sin ella no emite ningun evento. Con ella emitiria uno de $0 que
+    // ensuciaria los cobros del mes — y si algun dia `cuotaTotal` no fuera 0, el fallback
+    // `montoCOPRecibido || cuotaTotal` declararia como ingreso la cuota entera (el `0` es falsy).
+    // Una fila con un abono encima conserva su ledger: ese dinero si entro.
+    const limpiar = db.prepare("UPDATE payments SET recibos = '[]', montoCOPRecibido = 0, montoUSDRecibido = 0, fechaRecaudo = NULL, paidAt = NULL WHERE id = ?");
+    filas.filter(f => f.saldada && f.abonado <= 0).forEach(f => limpiar.run(f.id));
+
+    db.prepare('UPDATE loans SET interesesCondonados = COALESCE(interesesCondonados, 0) + ? WHERE id = ?')
+      .run(condonado, loanId);
+  }
+
   router.post('/api/loans/:id/condonar-intereses', (req, res) => {
     const { cuotas, observaciones, monto } = req.body;
     const loan = db.prepare('SELECT * FROM loans WHERE id = ?').get(req.params.id);
@@ -1474,57 +1660,8 @@ module.exports = function crearRutasLoans(ctx) {
         .all(req.params.id).filter(p => !esAbono(p));
       if (!mora.length) throw new ClientError('Este crédito no tiene cuotas en mora: no hay intereses que condonar.');
 
-      // Seleccion por cuota. Sin lista (o vacia) = todas las cuotas En Mora. Se valida
-      // contra el conjunto real en vez de confiar en el cliente: un id de otra cuota
-      // —o de otro prestamo— tiene que rebotar con la BD intacta, no colarse.
-      const pedidas = Array.isArray(cuotas) ? cuotas.map(String) : null;
-      let seleccion = mora;
-      if (pedidas && pedidas.length) {
-        const porId = new Map(mora.map(p => [String(p.id), p]));
-        const ajenas = pedidas.filter(id => !porId.has(id));
-        if (ajenas.length) {
-          throw new ClientError('Estas cuotas no están En Mora en este crédito: ' + ajenas.join(', ') +
-            '. Solo se pueden condonar intereses de cuotas vencidas.');
-        }
-        seleccion = pedidas.map(id => porId.get(id));
-      }
-
-      // ── CUANTO SE CONDONA Y A QUE CUOTAS ────────────────────────────────────
-      // De cada cuota se puede condonar su interes, pero sin dejarla por debajo de lo que ya
-      // tiene abonado: min(interes, cuota - abonado). Hasta post-4.1.5 una cuota con mas
-      // abonado que su capital se RECHAZABA; ahora se acota a lo que falta (el abono ya pago
-      // parte de ese interes). Un monto escrito se reparte de la cuota MAS VIEJA a la mas
-      // nueva; sin monto se condona todo lo condonable de las elegidas (como siempre).
+      const { condonado, filas } = planCondonar(mora, cuotas, monto);
       const pesos = x => '$' + Math.round(x).toLocaleString('es-CO');
-      const ordenadas = seleccion.slice().sort((a, b) =>
-        String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0)));
-      const condonables = ordenadas.map(p => ({ p,
-        max: Math.max(0, Math.min(Math.round(p.interesPeriodo || 0), Math.round((p.cuotaTotal || 0) - (p.partialPaid || 0)))) }));
-      const totalCondonable = condonables.reduce((s, x) => s + x.max, 0);
-      if (totalCondonable <= 0) {
-        throw new ClientError('Las cuotas seleccionadas no tienen intereses por condonar.');
-      }
-      let condonado = totalCondonable;
-      if (monto !== undefined && monto !== null && String(monto).trim() !== '') {
-        const m = Math.round(+monto);
-        if (!(m > 0)) throw new ClientError('Escribe un monto a condonar mayor que cero.');
-        if (m > totalCondonable) {
-          throw new ClientError('Las cuotas seleccionadas solo tienen ' + pesos(totalCondonable) + ' de intereses por condonar.');
-        }
-        condonado = m;
-      }
-      let resto = condonado;
-      const filas = condonables.map(x => {
-        const c = Math.min(x.max, resto); resto -= c;
-        const p = x.p, interes = Math.round(p.interesPeriodo || 0), abonado = Math.round(p.partialPaid || 0);
-        const cuota = Math.round(p.cuotaTotal || 0) - c;
-        // Tras condonar, la cuota cuesta su capital mas el interes que no se perdono. Si lo ya
-        // abonado la cubre (en `Intereses` sin abono, cuando se condona todo: cuesta 0), queda
-        // saldada y su estado terminal es 'Pagado' — la app la ROTULA «Condonada» si no entro dinero.
-        return { id: p.id, cuotaN: p.cuotaN, interes, condonar: c, interesQueda: interes - c, cuotaQueda: cuota,
-          capital: Math.round(p.abonoCapital || 0), abonado, parcial: c < interes, saldada: abonado >= cuota,
-          previa: p.observaciones || '' };
-      }).filter(f => f.condonar > 0);
 
       const completas = filas.filter(f => !f.parcial), enParte = filas.filter(f => f.parcial);
       const totalCapital = filas.reduce((s, f) => s + f.capital, 0);
@@ -1546,25 +1683,7 @@ module.exports = function crearRutasLoans(ctx) {
           capitalEnMora: totalCapital, saldadas: nSaldadas,
         },
         aplicar: () => {
-          const upd = db.prepare('UPDATE payments SET interesPeriodo = ?, cuotaTotal = ?, estadoPago = ?, observaciones = ?, ' +
-            'interesCondonado = COALESCE(interesCondonado, 0) + ? WHERE id = ?');
-          filas.forEach(f => {
-            const marca = 'Intereses condonados: ' + pesos(f.condonar) + (f.parcial ? ' de ' + pesos(f.interes) : '') + ' (' + fecha + ')' +
-              (nota ? ' — ' + nota : '');
-            upd.run(f.interesQueda, f.cuotaQueda, f.saldada ? 'Pagado' : 'En Mora',
-              f.previa ? (f.previa + ' | ' + marca) : marca, f.condonar, f.id);
-          });
-          // Una fila saldada por condonacion SIN dinero encima no produjo caja. Se le limpia el ledger y
-          // se le deja `fechaRecaudo` en NULL A PROPOSITO: `cobrosDe` solo cae al fallback si hay
-          // `fechaRecaudo`, asi que sin ella no emite ningun evento. Con ella emitiria uno de $0 que
-          // ensuciaria los cobros del mes — y si algun dia `cuotaTotal` no fuera 0, el fallback
-          // `montoCOPRecibido || cuotaTotal` declararia como ingreso la cuota entera (el `0` es falsy).
-          // Una fila con un abono encima conserva su ledger: ese dinero si entro.
-          const limpiar = db.prepare("UPDATE payments SET recibos = '[]', montoCOPRecibido = 0, montoUSDRecibido = 0, fechaRecaudo = NULL, paidAt = NULL WHERE id = ?");
-          filas.filter(f => f.saldada && f.abonado <= 0).forEach(f => limpiar.run(f.id));
-
-          db.prepare('UPDATE loans SET interesesCondonados = COALESCE(interesesCondonados, 0) + ? WHERE id = ?')
-            .run(condonado, req.params.id);
+          aplicarCondonacion(req.params.id, filas, condonado, fecha, nota);
 
           // Auto-finalizacion, releida DESPUES de escribir (dentro de la transaccion).
           // Sin esto un credito cuyo capital ya estaba pagado quedaria 'Activo' sin nada

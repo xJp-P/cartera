@@ -296,6 +296,12 @@
 .cdm-cancelar { flex: 1; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); border-radius: 13px; padding: 12px 8px;
   font: 600 13.5px var(--font); cursor: pointer; }
 
+/* ── LIQUIDAR DEUDA: condonar en el mismo paso (2026-12-10, prefijo lqm-) ─────────────────────
+   La casilla se tine de morado al marcarla, y la fila del desglose que resta lo condonado tambien
+   (a sangre dentro del recuadro del desglose). */
+.lqm-cond.on { border-color: var(--purple-bd); background: var(--purple-bg); }
+.lqm-fila-cond { background: color-mix(in srgb, var(--purple) 7%, transparent); margin: 0 -14px; padding: 10px 14px; }
+
 /* ── RECIBO DE COBRO GENERAL: el modal previo (post-4.0.0, punto 4 del PO; prefijo rg-) ──────
    Las tres cifras de "Tu deuda hoy" tal como se imprimen y la casilla del interes del periodo en
    curso, credito por credito. */

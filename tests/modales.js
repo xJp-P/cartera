@@ -445,7 +445,8 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     cls('LoanModal (C+I con cronograma)', 'v4m-crono-tr') === 6 && cls('DebtPayModal (abono que excede)', 'v4m-num') === 1 &&
     cls('LoanModal (C+I con cronograma)', 'v4m-num') === 1 && cls('DebtPayModal (cargo)', 'v4m-mayus') === 1);
   // La casilla del interes del mes (componentes/CheckInteresMes.js): marcarla no cambia el borde.
-  const casilla = a => conClase(a, 'v4m-casilla')[0];
+  // La de la condonacion (`lqm-cond`, 2026-12-10) usa la misma caja; aqui se mira la del interes del mes.
+  const casilla = a => conClase(a, 'v4m-casilla').filter(n => clsDe(n).indexOf('lqm-cond') === -1)[0];
   const liqSin = montar(X.LiquidarModal, { loan: L(INT_MORA), pays, datosPago: '', onConfirm: prom, onClose: nada }, [false]).arbol;
   R.check('D8 la casilla del interes del mes lleva `v4m-casilla`, marcada o no, sin fondo ni borde en linea',
     !!casilla(arboles['LiquidarModal']) && !!casilla(liqSin) && !!casilla(arboles['CronogramaPdfModal']) &&
@@ -711,6 +712,53 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     R.check('H2 credito abierto: sin la casilla del interes del mes siguiente', tD.indexOf('Cobrar el') === -1 && tI.indexOf('Cobrar el') !== -1, tD.slice(0, 300));
     R.check('H2 y la ventana dice que se registra un corte de cierre', tD.indexOf('se registra un corte con el interés acumulado') !== -1 &&
       tI.indexOf('se registra un corte') === -1);
+
+    // Condonar en el mismo paso (2026-12-10). El estado por posicion: incluyeProxMes, enviando, pdf,
+    // dias, casilla de condonar, monto, cuotas marcadas.
+    const hoyM = X.nowStr();
+    const moraI = P(INT_MORA).filter(p => reg(p) && p.estadoPago === 'En Mora');
+    const L0 = X.computeLiquidacion(L(INT_MORA), pays, { hasta: hoyM });
+    const liq = (loan, cond, monto, onConfirm) => montar(X.LiquidarModal, { loan, pays, datosPago: '', onConfirm: onConfirm || prom, onClose: nada },
+      [false, false, false, null, cond, monto]).arbol;
+    const cerrada = liq(L(INT_MORA), false, '');
+    const tC = unir(cerrada);
+    R.check('H3 ANTI-VACIO: el credito de solo intereses trae 5 o mas cuotas vencidas de $300.000',
+      moraI.length >= 5 && moraI.every(p => Math.round(p.interesPeriodo) === 300000), moraI.length);
+    R.check('H3 con cuotas vencidas aparece la casilla, desmarcada, y el total no cambia',
+      tC.indexOf('Condonar intereses atrasados') !== -1 && tC.indexOf('Intereses condonados') === -1 && tC.indexOf('¿Cuánto vas a condonar?') === -1 &&
+      unir(conClase(cerrada, 'v4m-total-v')[0]) === X.fmt(L0.total));
+    const puA = loans.filter(l => l.modalidad === 'Pago Unico' && l.estado === 'Activo')[0];
+    const sinMora = loans.filter(l => l.modalidad === 'Capital + Intereses' && l.estado === 'Activo' &&
+      !P(l.id).some(p => p.estadoPago === 'En Mora'))[0];
+    R.check('H3 sin la casilla en un pago unico y en un credito sin cuotas vencidas',
+      !!puA && unir(liq(puA, false, '')).indexOf('Condonar inter') === -1 &&
+      (!sinMora || unir(liq(sinMora, false, '')).indexOf('Condonar inter') === -1), [puA && puA.id, sinMora && sinMora.id]);
+    let enviado = null;
+    const abierta = liq(L(INT_MORA), true, '1.000.000', function () { enviado = Array.prototype.slice.call(arguments); return Promise.resolve(null); });
+    const tA = unir(abierta);
+    const total = L0.total - 1000000;
+    R.check('H3 marcada con $1.000.000: el monto, el reparto y el desglose que lo resta',
+      tA.indexOf('¿Cuánto vas a condonar?') !== -1 && tA.indexOf('3 completas') !== -1 && tA.indexOf('1 en parte') !== -1 &&
+      conClase(abierta, 'lqm-fila-cond').length === 1 && unir(conClase(abierta, 'lqm-fila-cond')[0]).indexOf('− ' + X.fmt(1000000)) !== -1, tA.slice(0, 900));
+    R.eq('H3 el total ya sin lo condonado', unir(conClase(abierta, 'v4m-total-v')[0]), X.fmt(total));
+    R.check('H3 cada cuota dice su resultado', (tA.match(/Condonada/g) || []).length === 3 && tA.indexOf('En parte · se cobran ' + X.fmt(200000)) !== -1 &&
+      (tA.match(/No se perdona · no le llega el monto/g) || []).length === moraI.length - 4, tA.slice(0, 1600));
+    R.check('H3 la casilla marcada se tine (clase `lqm-cond on`)', conClase(abierta, 'lqm-cond').length === 1 && clsDe(conClase(abierta, 'lqm-cond')[0]).indexOf('on') !== -1);
+    boton(abierta, 'Confirmar liquidación').props.onClick();
+    const ex = enviado && enviado[3];
+    R.check('H3 confirmar manda el total que se ve y la condonacion (monto y cuotas marcadas)',
+      !!ex && ex.esperado === total && ex.condonar.monto === 1000000 && ex.condonar.cuotas.length === moraI.length &&
+      ex.condonacion.condonado === 1000000, ex && { esperado: ex.esperado, condonar: ex.condonar });
+    // El cable de App (estatico: el arnes no monta App): la peticion lleva lo que la ventana mando, y el
+    // Paz y salvo titula con el estado ya condonado y nombra la condonacion aparte.
+    const appJs = leer('public/js/app.js');
+    R.check('H3 App manda `esperado` y `condonar` al liquidar, y el Paz y salvo usa el estado condonado',
+      /cuerpo\.esperado=Math\.round\(liqExtra\.esperado\)/.test(appJs) && /cuerpo\.condonar=liqExtra\.condonar/.test(appJs) &&
+      /if\(cn\) pre\.liq=computeLiquidacion\(cn\.loanD,/.test(appJs) && /condonacion:cn\?\{condonado:cn\.condonado,sub:cn\.sub\}:null/.test(appJs) &&
+      /registrarAbono\(loanId,monto,nowStr\(\),obs,0,true,null,null,undefined,intExtra,0,liqExtra\)/.test(appJs));
+    const excede = liq(L(INT_MORA), true, '99.999.999');
+    R.check('H3 un monto mayor que lo condonable: el aviso y confirmar apagado',
+      unir(excede).indexOf('solo tienen') !== -1 && boton(excede, 'Confirmar liquidación').props.disabled === true);
   }
 
   process.exit(R.finalizar());

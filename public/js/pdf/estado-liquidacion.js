@@ -73,6 +73,11 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     hasta: hasta
   });
 
+  // CONDONAR EN EL MISMO PASO (2026-12-10): quien liquida con una condonacion llama con el estado YA
+  // condonado (el total correcto) y `opts.condonacion` trae el de antes (`L0`): el desglose muestra los
+  // intereses atrasados completos y resta lo que se condona, y el respaldo lista las cuotas de hoy.
+  var CN = opts.condonacion && opts.condonacion.condonado > 0 ? opts.condonacion : null;
+  var LA = CN ? CN.L0 : L;
   var pays = (allPays || []).filter(function(p){ return String(p.prestamoId) === String(loan.id); });
   var origCOP = esUSD ? Math.round(loan.montoOrigen * trm) : Math.round(loan.montoOrigen);
   var capAmortizado = Math.max(0, origCOP - L.capitalPendiente);
@@ -107,19 +112,19 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   var desglose = [];
   desglose.push(dsg('Capital pendiente',
     money(origCOP) + ' prestados &minus; ' + money(capAmortizado) + ' ya amortizados',
-    money(L.capitalPendiente)));
+    money(LA.capitalPendiente)));
 
   if (diario) {
-    var porDia = L.interesDia;
+    var porDia = LA.interesDia;
     desglose.push(dsg('Interés acumulado',
-      L.diasDevengados + ' día(s) x ' + money(porDia) + ' por día' +
-        (L.diasCongeladosDiario > 0 ? ', sin ' + L.diasCongeladosDiario + ' día(s) congelados' : ''),
-      money(L.interesDevengado), C.amber));
-  } else if (L.moraCount > 0) {
+      LA.diasDevengados + ' día(s) x ' + money(porDia) + ' por día' +
+        (LA.diasCongeladosDiario > 0 ? ', sin ' + LA.diasCongeladosDiario + ' día(s) congelados' : ''),
+      money(LA.interesDevengado), C.amber));
+  } else if (LA.moraCount > 0) {
     desglose.push(dsg('Intereses atrasados',
-      L.moraCount + ' cuota' + (L.moraCount > 1 ? 's' : '') + ' vencida' + (L.moraCount > 1 ? 's' : '') +
-      ' &nbsp;&middot;&nbsp; ' + money(L.moraValorMes) + ' por mes' + (L.moraUniforme ? '' : ' (promedio)'),
-      money(L.intMora), C.amber));
+      LA.moraCount + ' cuota' + (LA.moraCount > 1 ? 's' : '') + ' vencida' + (LA.moraCount > 1 ? 's' : '') +
+      ' &nbsp;&middot;&nbsp; ' + money(LA.moraValorMes) + ' por mes' + (LA.moraUniforme ? '' : ' (promedio)'),
+      money(LA.intMora), C.amber));
   }
   // 3.2.0 (Fase 4) — la mora que el cambio de dia de cobro consolido dentro de la cuota
   // transitoria. No tiene fila `En Mora` que la respalde (se borraron), pero se debe igual,
@@ -136,9 +141,14 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
       'Intereses de los préstamos unificados que aún no se han cobrado',
       money(L.cargaPendiente), C.amber));
   }
-  if (L.partialPend > 0) {
+  // Lo que se condona en esta liquidacion, restando, justo despues de los intereses que perdona.
+  if (CN) {
+    desglose.push(dsg('Intereses condonados por acuerdo', CN.sub + ' &nbsp;&middot;&nbsp; no se cobran',
+      '&minus; ' + money(CN.L0.total - L.total), C.muted));
+  }
+  if (LA.partialPend > 0) {
     desglose.push(dsg('Abonos parciales ya recibidos', 'Se descuentan del total',
-      '&minus; ' + money(L.partialPend), C.blue));
+      '&minus; ' + money(LA.partialPend), C.blue));
   }
   if (L.incluyeProxMes && L.intExtra > 0 && L.periodoIrregular) {
     // 3.2.0 — el periodo en curso no es un mes: se dice cuantos dias y de que periodo.
@@ -195,7 +205,7 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     // deudor deja de pagar al liquidar, asi que listarlas invita a la confusion que este
     // documento existe para evitar. Se incluye igual cualquier fila que YA tenga dinero
     // encima aunque su vencimiento sea futuro (un parcial en vuelo si es historia).
-    var todas = pays.filter(function(p){ return !esCorte(p); });
+    var todas = (CN ? CN.paysAntes.filter(function(p){ return String(p.prestamoId) === String(loan.id); }) : pays).filter(function(p){ return !esCorte(p); });
     var filas = todas.filter(function(p){
       return String(p.fechaPago) <= String(hasta) || imputarCobros(p).totales.cobrado > 0;
     }).sort(function(a,b){
@@ -205,7 +215,7 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     var omitidas = todas.length - filas.length;
     // Post-4.1.6 (pruebas del PO): una cuota que el perdon saldo sin dinero se rotula «Condonada»
     // (no «Pagado»), y bajo su interes va lo que se le condono, tambien en las condonadas en parte.
-    hayCondonada = filas.some(function(p){ return condonadoDe(p) > 0; });
+    hayCondonada = !!CN || filas.some(function(p){ return condonadoDe(p) > 0; });
     hayAbonoFila = filas.some(esAbono);
     var fr = filas.map(function(p){
       var imp = imputarCobros(p);
@@ -234,7 +244,7 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
         '<td>' + fmtD(p.fechaPago) + '</td>' +
         '<td class="n">' + moneyT(Math.round(+p.cuotaTotal || 0)) + '</td>' +
         '<td class="n">' + (ab ? '&mdash;' : moneyT(interes)) +
-          (!ab && condonadoDe(p) > 0 ? '<span class="lq-cd">se condonó ' + moneyT(condonadoDe(p)) + '</span>' : '') + '</td>' +
+          (!ab && CN && CN.por[p.id] ? '<span class="lq-cd">se condona ' + moneyT(CN.por[p.id]) + '</span>' : !ab && condonadoDe(p) > 0 ? '<span class="lq-cd">se condonó ' + moneyT(condonadoDe(p)) + '</span>' : '') + '</td>' +
         '<td class="n">' + moneyT(ab ? Math.round(+p.abonoCapital || 0) : capital) + '</td>' +
         '<td class="n">' + (cobrado > 0 ? (esUSD ? usdT(pagU) : moneyT(cobrado)) : '&mdash;') + '</td>' +
         '<td>' + recaudo + '</td>' +
@@ -422,7 +432,9 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     '<div class="lq-total"><div><div class="q">Total a liquidar hoy</div>',
     '<div class="qs">Con este pago el crédito queda cancelado en su totalidad</div></div>',
     '<div class="v">' + money(L.total) + '</div></div>' +
-      (condonadoT > 0 ? '\n<div class="lq-sm lq-condt">Se condonaron ' + money(condonadoT) + ' de intereses por acuerdo: ya no están en este valor.</div>' : ''),
+      (CN ? '\n<div class="lq-sm lq-condt">Con esta liquidación se condonan ' + money(CN.condonado) + ' de intereses por acuerdo: ya están descontados del total.' +
+        (condonadoT - CN.condonado > 0 ? ' Antes ya se habían condonado ' + money(condonadoT - CN.condonado) + '.' : '') + '</div>'
+     : condonadoT > 0 ? '\n<div class="lq-sm lq-condt">Se condonaron ' + money(condonadoT) + ' de intereses por acuerdo: ya no están en este valor.</div>' : ''),
 
     '<div class="lq-sec">Respaldo &middot; historial del crédito al ' + fmtD(hasta) + '</div>',
     respaldo,

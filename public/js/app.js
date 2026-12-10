@@ -544,8 +544,13 @@ function App(){
             intereses:pend.reduce(function(s,p){return s+p.interesPeriodo;},0),plazo:l.plazoMeses,
             totalPorPagar:porPagarPre,pendPorPagar:pendPorPagar,liq:computeLiquidacion(l,lp,{})};
   }
-  function _doAbono(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido){
+  function _doAbono(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido,liqExtra){
     var pre=_snapshotAbono(loanId);
+    // Liquidar con condonacion (2026-12-10): el Paz y Salvo titula con lo que entra, asi que su `liq`
+    // es el del estado YA condonado (el mismo que la ventana calculo para el total), y nombra aparte
+    // lo condonado. `esperado` es el total que la ventana mostro: el servidor lo exige igual.
+    var cn=(liquidar&&liqExtra&&liqExtra.condonacion)||null;
+    if(cn) pre.liq=computeLiquidacion(cn.loanD,cn.paysD.filter(function(p){return p.prestamoId===loanId;}),{});
     // 3.2.0 (Fase 4) — la mora que "Cambiar fecha" consolido dentro de la cuota transitoria
     // es deuda YA causada y vive en una cuota Pendiente que la liquidacion BORRA. El deudor
     // la paga (esta en el TOTAL que vio en el modal), asi que tiene que quedar registrada:
@@ -566,13 +571,15 @@ function App(){
     // v2.0.0 — montoCOPRecibido = CAJA REAL del abono (solo prestamos USD). NO toca el capital
     // (que va en `monto`, a TRM pactada): el backend lo persiste en la fila del abono para que el
     // desfase cambiario quede registrado. Si es 0 el backend conserva el valor derivado de antes.
-    return API.post('/api/loans/'+loanId+'/abono',{monto:monto,fecha:fecha,observaciones:obs,montoUSD:montoUSD||0,liquidar:!!liquidar,recalcMode:recalcMode||null,recalcValor:recalcValor||null,intExtra:(intExtra||0)+moraCons,montoCOPRecibido:copRecibido||0})
+    var cuerpo={monto:monto,fecha:fecha,observaciones:obs,montoUSD:montoUSD||0,liquidar:!!liquidar,recalcMode:recalcMode||null,recalcValor:recalcValor||null,intExtra:(intExtra||0)+moraCons,montoCOPRecibido:copRecibido||0};
+    if(liquidar&&liqExtra){ if(liqExtra.esperado!=null) cuerpo.esperado=Math.round(liqExtra.esperado); if(liqExtra.condonar) cuerpo.condonar=liqExtra.condonar; }
+    return API.post('/api/loans/'+loanId+'/abono',cuerpo)
       .then(function(r){
         if(!r)return;
         if(r.error){showToast(r.error,'error');return;}
         // v1.9.0 — await reload antes de cerrar, para que el panel del deudor no muestre datos viejos
         return reload().then(function(fresh){
-          showToast(liquidar?'Deuda liquidada':'Abono registrado');
+          showToast(liquidar?(cn?'Deuda liquidada · se condonaron '+fmt(cn.condonado)+' de intereses':'Deuda liquidada'):'Abono registrado');
           // v1.17.0 — Recibo de Abono con el estado YA persistido (cronograma real regenerado
           // por el backend; no se replica aqui el motor financiero). Nunca rompe el flujo.
           try{
@@ -581,7 +588,8 @@ function App(){
             // genRecibo!==false: la liquidacion (que no pasa el flag) mantiene el Paz y Salvo por defecto
             // `intExtra` (el mes en curso del checkbox) se persiste como `interesPeriodo` del
             // abono, asi que es caja real: sin el, el hero de la liquidacion se quedaria corto.
-            if(fl&&genRecibo!==false) generateReciboAbono(fl,fp,{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0});
+            if(fl&&genRecibo!==false) generateReciboAbono(fl,fp,{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0,
+              condonacion:cn?{condonado:cn.condonado,sub:cn.sub}:null});
           }catch(e){}
         });
       });
@@ -808,8 +816,8 @@ function App(){
   // abono se borro), y Liquidar no recalcula el cronograma, asi que el pre-flight de mora que vivia
   // aqui ya no tenia por donde dispararse. Se devuelve la promesa: LiquidarModal libera su guarda
   // anti doble-submit con ella.
-  var registrarAbono=useCallback(function(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido){
-    return _doAbono(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido);
+  var registrarAbono=useCallback(function(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido,liqExtra){
+    return _doAbono(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido,liqExtra);
   },[reload,pays,loans]);
   var reestructurarPrestamo=useCallback(function(loanId,mode,valor){
     var enRiesgo=_cuotasEnRiesgo(pays,loanId);
@@ -1140,11 +1148,13 @@ function App(){
       onClose:function(){setCronoPdfModal(null);}}),
     liquidarModal&&h(LiquidarModal,{loan:liquidarModal.loan,pays:pays,datosPago:cfg.datos_pago,
       onClose:function(){setLiquidarModal(null);},
-      onConfirm:function(loanId,monto,intExtra){var fqLiq=liquidarModal.loan.frecuencia; // 3.3.0: semana o quincena en curso
+      onConfirm:function(loanId,monto,intExtra,liqExtra){var fqLiq=liquidarModal.loan.frecuencia; // 3.3.0: semana o quincena en curso
         var obs='Liquidación total'+(intExtra>0?' + intereses anticipados '+((fqLiq==='Semanal'||fqLiq==='Quincenal')?periodoEnCursoDe(fqLiq):'próximo mes')+': $'+Math.round(intExtra).toLocaleString('es-CO'):'');
+        if(liqExtra&&liqExtra.condonacion) obs+=' — se condonaron $'+Math.round(liqExtra.condonacion.condonado).toLocaleString('es-CO')+' de intereses';
       // v1.18.1: se devuelve la promesa para que el modal de liquidacion libere su guarda (antes
       // la unica proteccion era accidental: el modal se desmontaba en el mismo click).
-      var _p=registrarAbono(loanId,monto,nowStr(),obs,0,true,null,null,undefined,intExtra);setLiquidarModal(null);return _p;}}),
+      // 2026-12-10: `liqExtra` trae el total que la ventana mostro y la condonacion del mismo paso.
+      var _p=registrarAbono(loanId,monto,nowStr(),obs,0,true,null,null,undefined,intExtra,0,liqExtra);setLiquidarModal(null);return _p;}}),
     restructureModal&&h(RestructureModal,{loan:restructureModal.loan||restructureModal,pays:pays,onSave:reestructurarPrestamo,onClose:function(){setRestructureModal(null);}}),
     preflightDlg&&h(PreflightMoraModal,{cuotas:preflightDlg.cuotas,loan:preflightDlg.loan,onMarkMora:preflightDlg.onMarkMora,onContinue:preflightDlg.onContinue,onCancel:preflightDlg.onCancel}),
     confirmDlg&&h(ConfirmModal,Object.assign({},confirmDlg,{onCancel:function(){setConfirmDlg(null);}})),
