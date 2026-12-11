@@ -1,41 +1,36 @@
 // public/js/pdf/recibo-corte.js — Comprobante de un CORTE de interes diario.
 //
-// Es el equivalente del Recibo de Pago para esta modalidad: se entrega al deudor
-// justo despues de registrar un corte, y certifica que ese dinero entro.
+// Es el equivalente del Recibo de Pago para esta modalidad: se entrega al deudor justo despues de
+// registrar un corte, y certifica que ese dinero entro.
 //
-// Responde tres cosas, en este orden: cuanto entrego, DE DONDE SALE esa cifra
-// (dias x interes diario, no un numero caido del cielo), y como le queda el credito
-// — incluido cuanto va a generar desde manana, que es lo que un credito abierto
-// tiene de particular y lo que el deudor necesita saber para decidir su proximo pago.
+// ── EL DISENO (2026-12-11, pedido del PO: "que no se impriman mas recibos de disenos antiguos") ──
+// La linea de los recibos (`rbCss`), la misma del recibo de "Cobrar": una cifra protagonista con lo
+// que entro, "Como se aplico tu pago" como TABLA (los intereses con sus dias x el interes de cada
+// dia, el abono a capital), "Asi quedo tu credito" en tarjetas (capital, interes por cobrar y lo que
+// genera cada dia desde manana, cada una con su "antes"), una nota con lo que costaria cancelarlo hoy
+// y un cierre que lo certifica. Si el corte lo salda, la franja PAZ Y SALVO con el prestamo.
 //
-// El estado PREVIO no se pide por parametro: se deriva excluyendo este corte del
-// ledger, con el mismo `estadoDiario` que usa la pantalla. Asi el recibo no puede
-// contradecir a la app aunque el llamador pase datos incompletos.
+// El estado PREVIO no se pide por parametro: se deriva excluyendo este corte del ledger, con el mismo
+// `estadoDiario` que usa la pantalla. Asi el recibo no puede contradecir a la app aunque el llamador
+// pase datos incompletos.
 
-import { fmt, fmtD, copToUsd } from '../core/format.js';
+import { fmt, fmtUSD } from '../core/format.js';
+import { nowStr } from '../core/ui.js';
 import { estadoDiario, congeladoAbierto } from '../core/dominio.js';
-import { rbPaleta, rbTokens, rbImpresionPapel, rbIniciales, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
+import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
-
-function campoValido(v){
-  if (v === null || v === undefined) return false;
-  var s = String(v).trim();
-  return s !== '' && s !== '0';
-}
-function esc(s){
-  return String(s == null ? '' : s)
-    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
+import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbEsc, rbCampoValido, rbPrimerNombre, rbIniciales, rbMoneda, rbTarjeta, rbRejilla,
+         rbEmitir, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
 
 export function generateReciboCorte(loan, allPays, corte, opts) {
   opts = opts || {};
   if (!loan || !corte) return;
-  var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  var esUSD = loan.moneda === 'USD';
-  var trm = loan.trmAcordada || 1;
-  function money(cop){ return esUSD ? copToUsd(cop, trm) : fmt(cop); }
+  var C = rbPaleta(document.documentElement.getAttribute('data-theme') === 'dark');
+  var mon = rbMoneda(loan), money = mon.money, esUSD = mon.esUSD;
 
   var fechaCorte = corte.fechaPago;
+  var anio = String(fechaCorte).slice(0, 4);
+  function fechaV(f){ return String(f).slice(0, 4) !== anio ? rbLarga(f) : rbMedia(f); }
   var intCobrado = Math.round(+corte.interesPeriodo || 0);
   var abonoCap   = Math.round(+corte.abonoCapital  || 0);
   var total      = intCobrado + abonoCap;
@@ -51,113 +46,78 @@ export function generateReciboCorte(loan, allPays, corte, opts) {
   // Congelado al registrar el corte (post-4.1.6, Fase 2): no genera interes hasta descongelarlo.
   var cgR = congeladoAbierto(loan), congR = !!(cgR && String(fechaCorte) >= String(cgR.desde));
 
-  var fechaEmision = new Date().toLocaleDateString('es-CO', {day:'2-digit', month:'long', year:'numeric'});
-  // Iniciales con la lista blanca comun (con dieresis): antes un apellido con "ü" perdia esa letra.
-  // Punto 5 (post-4.0.0): CT- (corte), no RC-, que es el recibo del cobro en cascada. Nada busca
-  // este codigo, asi que cambiarlo no rompe ningun papel ya entregado.
-  var rcCode = 'CT-' + rbIniciales(loan.nombre) + '-' + String(loan.id).slice(-3) + '-' + String(corte.cuotaN).padStart(2,'0');
+  // Iniciales con la lista blanca comun (con dieresis). Punto 5 (post-4.0.0): CT- (corte), no RC-,
+  // que es el recibo del cobro en cascada. Nada busca este codigo.
+  var codigo = 'CT-' + rbIniciales(loan.nombre) + '-' + String(loan.id).slice(-3) + '-' + String(corte.cuotaN).padStart(2, '0');
 
-  // Rediseño v4: la paleta del papel de recibo-estilo.js, en el tema de la app (claro, u oscuro v4).
-  var C = rbPaleta(dark);
+  // ── COMO SE APLICO TU PAGO ─────────────────────────────────────────────────
+  // Los intereses dicen DE DONDE salen (dias x interes de cada dia), no una cifra caida del cielo.
+  var filas = [];
+  if (intCobrado > 0) filas.push({ c: 'Intereses', i: intCobrado, k: 0,
+    sub: devPre.diasActivosDesdeUltimoCorte + ' día(s) x ' + money(interesDiaAntes) + '/día desde el ' +
+      fechaV(devPre.fechaUltimoCorte || loan.fechaInicio) +
+      (devPre.diasCongeladosDesdeUltimoCorte > 0 ? ', sin ' + devPre.diasCongeladosDesdeUltimoCorte + ' día(s) congelados' : '') });
+  if (abonoCap > 0) filas.push({ c: 'Abono a capital', i: 0, k: abonoCap, sub: 'baja tu capital y el interés de cada día' });
+  var conI = intCobrado > 0, conK = abonoCap > 0;
+  function celda(v, cls){ return '<td class="n">' + (v > 0 ? '<span class="' + cls + '">' + money(v) + '</span>' : '<span class="muted">—</span>') + '</td>'; }
+  var aplicacionHTML = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicó tu pago</div>' +
+    '<table class="r-t"><thead><tr><th>Concepto</th>' + (conI ? '<th class="n">Intereses</th>' : '') + (conK ? '<th class="n">Capital</th>' : '') + '</tr></thead><tbody>' +
+    filas.map(function(f){
+      return '<tr><td>' + f.c + (f.sub ? '<span class="rc-sub">' + f.sub + '</span>' : '') + '</td>' +
+        (conI ? celda(f.i, 'r-i') : '') + (conK ? celda(f.k, 'r-a') : '') + '</tr>';
+    }).join('') + '</tbody></table></div>';
 
-  function row(l, v, color){
-    return '<div class="rc-row"><span class="rc-lab">' + l + '</span>' +
-           '<span class="rc-val"' + (color ? ' style="color:' + color + '"' : '') + '>' + v + '</span></div>';
+  // ── ASI QUEDO TU CREDITO ───────────────────────────────────────────────────
+  var quedoHTML = '';
+  if (!saldado) {
+    var tar = [
+      rbTarjeta('', 'Capital', money(devPost.capitalVivo),
+        abonoCap > 0 ? 'antes ' + money(devPre.capitalVivo) : 'sin cambio: este pago no incluyó abono'),
+      rbTarjeta('', 'Interés por cobrar', money(devPost.interesPendiente),
+        devPost.interesPendiente > 0 ? 'interés acumulado que aún no pagas' : 'estás al día con los intereses'),
+      congR
+        ? rbTarjeta('', 'Congelado desde el ' + fechaV(cgR.desde), 'En pausa',
+            'No genera interés hasta que se descongele; después, ' + money(interesDiaDespues) + '/día')
+        : rbTarjeta('', 'Desde mañana genera', money(interesDiaDespues) + ' / día',
+            abonoCap > 0 ? 'antes ' + money(interesDiaAntes) + ' / día' : 'mientras no abones a capital')
+    ];
+    var liquidarHoy = devPost.capitalVivo + devPost.interesPendiente;
+    quedoHTML = '<div class="r-sec"><div class="r-sec-t">Así quedó tu crédito</div>' + rbRejilla(tar) +
+      '<div class="r-tip">' + RB_ICONO_TIP + '<span>Para cancelar tu crédito hoy pagarías <b>' + money(liquidarHoy) + '</b>' +
+      (devPost.interesPendiente > 0 ? ' (el capital y el interés por cobrar)' : '') + '.' +
+      (congR ? '' : ' Cada día que pasa suma ' + money(interesDiaDespues) + ' de interés.') + '</span></div></div>';
   }
 
-  var deudorMeta = [
-    campoValido(loan.cedula) ? 'C.C. ' + esc(loan.cedula) : '',
-    campoValido(loan.telefono) ? 'Tel. ' + esc(loan.telefono) : ''
-  ].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
+  var obsHTML = rbCampoValido(corte.observaciones) ? '<div class="r-obs"><b>Observaciones:</b> ' + rbEsc(String(corte.observaciones).trim()) + '</div>' : '';
+  var contacto = [rbCampoValido(loan.cedula) ? 'C.C. ' + rbEsc(String(loan.cedula).trim()) : '',
+                  rbCampoValido(loan.telefono) ? 'Tel. ' + rbEsc(String(loan.telefono).trim()) : ''].filter(Boolean);
+  var titulo = saldado ? 'Paz y salvo' : 'Recibo de corte';
+  var nombre1 = rbEsc(rbPrimerNombre(loan.nombre));
+  var recibidoTxt = money(total);
 
   var html = [
-    '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Recibo de Corte - ' + esc(loan.nombre) + '</title><style>',
-    '*{box-sizing:border-box}',
-    rbTokens(C),
-    'body{font-family:' + RB_LETRA + ';margin:0;padding:26px 30px;background:var(--r-bg);color:var(--r-text);font-size:12px;line-height:1.45;max-width:580px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}',
-    '.rc-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:11px;border-bottom:1px solid var(--r-bd);margin-bottom:14px}',
-    '.rc-brand{display:flex;align-items:center;gap:10px}',
-    '.rc-logo{width:32px;height:32px;border-radius:10px;background:var(--r-text);color:var(--r-bg);display:flex;align-items:center;justify-content:center;flex-shrink:0}',
-    '.rc-wm{font-size:16px;font-weight:600;letter-spacing:-.02em}',
-    '.rc-sub{font-size:10.5px;color:var(--r-muted);margin-top:1px}',
-    '.rc-meta{text-align:right}',
-    '.rc-type{font-size:11px;font-weight:500;color:var(--r-muted)}',
-    '.rc-num{font-size:12.5px;font-weight:600;color:var(--r-text);margin-top:1px}',
-    '.rc-date{font-size:10.5px;color:var(--r-muted);margin-top:1px}',
-    '.rc-st{font-size:11px;color:var(--r-muted)}',
-    '.rc-name{font-size:16px;font-weight:600;letter-spacing:-.01em;margin:1px 0}',
-    '.rc-cc{font-size:10.5px;color:var(--r-muted)}',
-    '.rc-sec{font-size:12px;font-weight:600;color:var(--r-text);margin:16px 0 6px}',
-    '.rc-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--r-bd);font-size:11.5px}',
-    '.rc-lab{color:var(--r-muted)}',
-    '.rc-val{font-weight:600;white-space:nowrap}',
-    '.rc-sm{font-size:9.5px;color:var(--r-muted)}',
-    // Lo recibido: la cifra en tinta sobre una tarjeta neutra; el verde va en el rotulo y la fecha.
-    '.rc-hero{margin:14px 0 2px;padding:14px;text-align:center;background:var(--r-card);border:1px solid var(--r-bd);border-radius:18px}',
-    '.rc-hero .l{font-size:12px;font-weight:600;color:var(--r-green)}',
-    '.rc-hero .a{font-size:29px;font-weight:600;letter-spacing:-.03em;color:var(--r-text);margin-top:2px}',
-    '.rc-chip{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:99px;background:var(--r-green-bg);color:var(--r-green);font-size:10.5px;font-weight:500}',
-    '.rc-caja{margin-top:11px;padding:11px 14px;border-radius:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--r-blue-bg);border:1px solid ' + C.blueBd + '}',
-    '.rc-caja .q{font-size:12px;font-weight:600;color:var(--r-blue)}',
-    '.rc-caja .v{font-size:18px;font-weight:600;letter-spacing:-.02em;color:var(--r-blue);white-space:nowrap}',
-    '.rc-paz{margin:12px 0 4px;padding:13px;text-align:center;background:var(--r-green-bg);border:1px solid var(--r-green-bd);border-radius:16px}',
-    '.rc-paz-t{font-size:17px;font-weight:700;letter-spacing:.08em;color:var(--r-green)}',
-    '.rc-paz-s{font-size:12px;color:var(--r-text);margin-top:4px}',
-    '.rc-foot{margin-top:17px;padding-top:9px;border-top:1px solid var(--r-bd);text-align:center;color:var(--r-muted);font-size:9.5px;line-height:1.55}',
-    '.rc-foot b{color:var(--r-text);font-weight:600}',
-    rbImpresionPapel(dark),
+    '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>' + titulo + '</title><style>'
+  ].concat(rbCss(C)).concat([
+    '.r-t .muted{color:var(--r-muted)}',
+    '.r-t .rc-sub{display:block;font-size:11.5px;color:var(--r-muted);font-weight:400}',
+    '.r-obs{margin-top:8px;font-size:12px;color:var(--r-muted)}',
+    RB_PAZ_CSS,
     '</style></head><body>' + RB_MARCO_ABRE,
-    '<div class="rc-head"><div class="rc-brand">',
-    '<div class="rc-logo">' + RB_LOGO + '</div>',
-    '<div><div class="rc-wm">Cartera</div><div class="rc-sub">Gestión de cartera de crédito</div></div></div>',
-    '<div class="rc-meta"><div class="rc-type">Recibo de Corte</div><div class="rc-num">' + rcCode + '</div>',
-    '<div class="rc-date">Emisión: ' + fechaEmision + '</div></div></div>',
-    '<div class="rc-st">Recibido de</div>',
-    '<div class="rc-name">' + esc(loan.nombre) + '</div>',
-    (deudorMeta ? '<div class="rc-cc">' + deudorMeta + '</div>' : ''),
-
-    '<div class="rc-hero"><div class="l">Total recibido</div><div class="a">' + money(total) + '</div>',
-    '<div><span class="rc-chip">Registrado el ' + fmtD(fechaCorte) + '</span></div></div>',
-
-    '<div class="rc-sec">Detalle</div>',
-    (intCobrado > 0
-      ? row('Intereses<div class="rc-sm">' + devPre.diasActivosDesdeUltimoCorte + ' día(s) x ' + money(interesDiaAntes) + '/día desde ' +
-            (devPre.fechaUltimoCorte ? fmtD(devPre.fechaUltimoCorte) : fmtD(loan.fechaInicio)) +
-            (devPre.diasCongeladosDesdeUltimoCorte > 0 ? ', sin ' + devPre.diasCongeladosDesdeUltimoCorte + ' día(s) congelados' : '') + '</div>', money(intCobrado), C.green)
-      : row('Intereses', money(0))),
-    row('Abono a capital', money(abonoCap), abonoCap > 0 ? C.blue : undefined),
-    (corte.observaciones ? row('Observaciones', esc(corte.observaciones)) : ''),
-
-    (saldado
-      ? '<div class="rc-paz"><div class="rc-paz-t">PAZ Y SALVO</div><div class="rc-paz-s">Este crédito quedó cancelado en su totalidad.</div></div>'
-      : [
-          '<div class="rc-sec">Cómo queda tu crédito</div>',
-          row('Capital vivo' + (abonoCap === 0 ? '<div class="rc-sm">Sin cambio: este corte no incluyo abono</div>' : ''), money(devPost.capitalVivo)),
-          row('Interés por cobrar', money(devPost.interesPendiente), devPost.interesPendiente > 0 ? C.blue : undefined),
-          congR
-            ? row('Congelado desde el ' + fmtD(cgR.desde) + '<div class="rc-sm">No genera interés hasta que se descongele; después, ' + money(interesDiaDespues) + '/día</div>', 'En pausa', C.blue)
-            : row('Desde mañana genera' + (abonoCap > 0 ? '<div class="rc-sm">Antes generaba ' + money(interesDiaAntes) + '/día</div>' : ''),
-              money(interesDiaDespues) + ' / día'),
-          '<div class="rc-caja"><span class="q">Si liquidas hoy</span><span class="v">' +
-            money(devPost.capitalVivo + devPost.interesPendiente) + '</span></div>'
-        ].join('\n')),
-
-    '<div class="rc-foot">' + (saldado
-        ? 'Este documento certifica que el crédito fue cancelado en su totalidad.'
-        : 'Este documento certifica el dinero recibido y cómo queda tu crédito a la fecha.') +
-      '<br>Generado por <b>Cartera</b> &nbsp;&middot;&nbsp; ' + rcCode + ' &nbsp;&middot;&nbsp; ' + fechaEmision + '</div>',
+    rbCabecera(titulo, codigo, nowStr()),
+    '<div class="r-hero"><div class="r-hero-l"><small>Recibimos tu pago</small><div class="r-monto">' + recibidoTxt + '</div>',
+    '<div class="r-quien"><b>' + rbEsc(loan.nombre) + '</b> <span>· ' + contacto.concat([rbLarga(fechaCorte)]).join(' · ') + '</span></div></div>',
+    '<div class="r-sello">' + RB_ICONO_OK + '</div></div>',
+    saldado ? rbPazYSalvo(loan, esUSD ? fmtUSD(loan.montoOrigen) : fmt(loan.montoOrigen), opModalidad(loan.modalidad)) : '',
+    aplicacionHTML, quedoHTML, obsHTML,
+    '<div class="r-pie"><div>' + (saldado
+        ? '<b>¡Felicidades, ' + nombre1 + '!</b>Este documento certifica que recibimos ' + recibidoTxt + ' el ' + rbLarga(fechaCorte) + ' y que tu crédito quedó cancelado en su totalidad.'
+        : '<b>Gracias por tu pago, ' + nombre1 + '.</b>Este recibo certifica que recibimos ' + recibidoTxt + ' el ' + rbLarga(fechaCorte) + ' y cómo quedó tu crédito.') +
+      '</div><div class="r-pie-d">' + codigo + '<br>Generado por Cartera</div></div>',
     RB_MARCO_CIERRA + '</body></html>'
-  ].join('\n');
+  ]).join('\n');
 
   // Punto 5 (post-4.0.0): `nombrePdf` arma el nombre (monto y fecha del corte; el Paz y salvo, el prestamo).
-  var montoFname = montoArchivo(esUSD ? (trm > 0 ? total / trm : 0) : total, esUSD);
-  var fname = saldado ? nombrePdf('pazYSalvo', loan.nombre, [prestamoArchivo(loan), fechaCorte])
-                      : nombrePdf('reciboCorte', loan.nombre, [montoFname, fechaCorte]);
-  if (window.electronAPI && window.electronAPI.printPDF) {
-    window.electronAPI.printPDF(html, fname);
-  } else {
-    var w = window.open('', '_blank', 'width=600,height=800');
-    w.document.write(html); w.document.close();
-    w.onload = function(){ w.print(); };
-  }
+  var montoFname = montoArchivo(esUSD ? (mon.trm > 0 ? total / mon.trm : 0) : total, esUSD);
+  rbEmitir(html, saldado ? nombrePdf('pazYSalvo', loan.nombre, [prestamoArchivo(loan), fechaCorte])
+                         : nombrePdf('reciboCorte', loan.nombre, [montoFname, fechaCorte]));
 }
