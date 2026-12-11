@@ -607,6 +607,28 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     llamadas.length = 0;
     boton(montar(X.PayModal, base, [undefined, undefined, undefined, undefined, undefined, 'parcial', '1000', String(Math.round((falta + 0.02) * 100) / 100)]).arbol, 'Registrar parcial').props.onClick();
     R.eq('F5 en modo parcial, mas dolares de los que faltan se rechaza', llamadas.length, 0);
+    // 2026-12-11: el boton "Pagó" emite el recibo del cobro DESPUES de recargar; el formulario le manda
+    // la cuota de antes, el estado previo del prestamo (`previoCobro`), la caja y los dolares. Solo con
+    // la casilla "Generar recibo" marcada (nace desmarcada); sin ella, nada.
+    llamadas.length = 0;
+    boton(montar(X.PayModal, base, [undefined, undefined, '400000', undefined, true]).arbol, 'Completar').props.onClick();
+    const rec = llamadas.length ? llamadas[0][5] : null;
+    const preEsp = X.previoCobro(loanUSD, pays.filter(p => p.prestamoId === loanUSD.id));
+    R.check('F6 con "Generar recibo", el pago lleva la cuota de antes, el estado previo, la caja y los dolares',
+      !!rec && rec.antes === conAbono && rec.caja === 400000 && rec.usd === falta &&
+      JSON.stringify(rec.pre) === JSON.stringify(preEsp), rec && { caja: rec.caja, usd: rec.usd });
+    llamadas.length = 0;
+    boton(montar(X.PayModal, base, [undefined, undefined, '400000']).arbol, 'Completar').props.onClick();
+    R.check('F6 sin la casilla, el pago no lleva recibo', llamadas.length === 1 && llamadas[0][5] === null, llamadas.map(a => a[5]));
+    const marcas = [];
+    const onMark = function(){ marcas.push([].slice.call(arguments)); return Promise.resolve({ ok: true }); };
+    const pendiente = est(CI, 'Pendiente')[0];
+    const conMarca = { pay: pendiente, loan: L(CI), allPays: pays, onMark: onMark, onPartial: prom, onClose: nada };
+    boton(montar(X.PayModal, conMarca, [undefined, undefined, undefined, undefined, true]).arbol, 'Pagado').props.onClick();
+    boton(montar(X.PayModal, conMarca, [undefined, undefined, undefined, undefined, true]).arbol, 'En Mora').props.onClick();
+    R.check('F7 "Pagado" con la casilla lleva el recibo (la cuota entera como caja); "En Mora" nunca',
+      marcas.length === 2 && marcas[0][1] === 'Pagado' && marcas[0][6] && marcas[0][6].antes === pendiente &&
+      marcas[0][6].caja === pendiente.cuotaTotal && marcas[1][1] === 'En Mora' && !marcas[1][6], marcas.map(a => [a[1], !!a[6]]));
   }
 
   // ── G — CONGELAR Y DESCONGELAR: LA VENTANA ES DINAMICA (post-4.1.6, Fase 1) ──────

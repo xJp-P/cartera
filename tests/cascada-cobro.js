@@ -100,7 +100,7 @@ function cargarCascada() {
   const api = vm.runInContext(
     '({planCascada,cobrableTotal,contextoCascada,proyeccionCobro,filasPreview,previewRecalculo,aplicarTransitoriaPreview,' +
     '_pmt,_tasaPeriodo,generateReciboCobro,generatePropuestaAbono,saldoConCaja,pendCuota,imputarCobros,cobrosDe,rbMedia,' +
-    'cierraEnDolares,faltaUSD,dolaresPorPago,gananciaDe})', ctx);
+    'cierraEnDolares,faltaUSD,dolaresPorPago,gananciaDe,previoCobro,pasoDePago})', ctx);
   api.pdfs = pdfs;
   return api;
 }
@@ -1558,8 +1558,9 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
         // Desde post-4.1.6 (opcion A) es la tarjeta "Te falta por pagar" de "Asi quedo tu credito",
         // con el valor de antes del pago debajo ("antes $X").
         const totalReciboCard = (() => {
-          const m = /<div class="r-tar-l">Te falta (?:por pagar|un solo pago)<\/div><div class="r-tar-v">([^<]*)<\/div>(?:<div class="r-tar-s">([^<]*)<\/div>)?/.exec(htmlRec);
-          const a = m && m[2] ? /antes ([^·]*)/.exec(m[2]) : null;
+          // La linea pequena puede traer "quedan N de M cuotas · <span>antes $X</span>" (2026-12-11).
+          const m = /<div class="r-tar-l">Te falta (?:por pagar|un solo pago)<\/div><div class="r-tar-v">([^<]*)<\/div>(?:<div class="r-tar-s">(.*?)<\/div>)?/.exec(htmlRec);
+          const a = m && m[2] ? /antes ([^·]*)/.exec(m[2].replace(/<[^>]*>/g, '')) : null;
           return m ? { antes: a ? numJ(a[1]) : null, valor: numJ(m[1]) } : null;
         })();
         R.check('J ANTI-VACIO: los dos documentos declaran su total por pagar',
@@ -1864,6 +1865,72 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     R.check('N4 los dolares de cada pago: el viejo, por diferencia con el total de la fila',
       dp[0].usd === u1 && dp[1].usd === u2 && Math.round(fila.montoUSDRecibido * 100) / 100 === u1 + u2, dp);
     srvN.close();
+  }
+
+  {
+    // ════════════════════════════════════════════════════════════════════════
+    R.seccion('O — el boton "Pagó": su recibo dice lo que el servidor registro (2026-12-11)');
+    // ════════════════════════════════════════════════════════════════════════
+    // Desde 2026-12-11 el boton "Pagó" emite el MISMO recibo del cobro en cascada, con UN paso que
+    // `pasoDePago` arma DESPUES de recargar, con la cuota de antes y la cuota como quedo. Aqui se hace el
+    // recorrido de la app contra el servidor REAL (PUT -> Pagado o /partial), y el paso tiene que declarar
+    // exactamente la deuda que el servidor extinguio y el interes que la imputacion le reconoce despues.
+    const { previoCobro, pasoDePago, imputarCobros, pendCuota, generateReciboCobro, pdfs } = cargarCascada();
+    const DB_O = copiaDeProduccion('cascada-boton-pago');
+    const appO = require(path.join(REPO, 'backend', 'server.js'))(DB_O);
+    const srvO = http.createServer(appO);
+    const PORT_O = 3980;
+    await new Promise(ok => srvO.listen(PORT_O, '127.0.0.1', ok));
+    const conDbO = fn => { const d = new Database(DB_O, { readonly: true }); try { return fn(d); } finally { d.close(); } };
+    const leer = () => ({ loans: conDbO(d => d.prepare('SELECT * FROM loans').all()), pays: conDbO(d => d.prepare('SELECT * FROM payments').all()) });
+    const reg = p => p.id.indexOf('-ab-') === -1 && p.id.indexOf('-ct-') === -1;
+    const casos = [
+      { nombre: 'C+I en pesos, la cuota entera con "Pago completo"', loan: '1776205975507jkph', n: 4, modo: 'pagado', caja: 393610, usd: 0 },
+      { nombre: 'C+I en pesos, un parcial que no cubre el interes', loan: '17795544041379obc', n: 3, modo: 'parcial', caja: 150000, usd: 0 },
+      { nombre: 'C+I en pesos, un segundo parcial sobre la misma cuota (interes y capital)', loan: '17795544041379obc', n: 3, modo: 'parcial', caja: 200000, usd: 0 },
+      { nombre: 'C+I en dolares, cuota vencida con menos pesos (la TRM bajo)', loan: '1782151590658w66y', n: 2, modo: 'pagado', caja: 1272258, usd: 400 },
+      { nombre: 'Pago unico en dolares, un parcial', loan: '1784667444678qsmr', n: 1, modo: 'parcial', caja: 370935, usd: 120 },
+    ];
+    const malos = [];
+    let saldadas = 0, enParte = 0;
+    for (const c of casos) {
+      await pedir('GET', '/api/payments', null, PORT_O);   // auto-mora, como al abrir la app
+      const a = leer();
+      const loanA = a.loans.find(l => l.id === c.loan), lpA = a.pays.filter(p => p.prestamoId === c.loan);
+      const antes = lpA.find(p => p.cuotaN === c.n && reg(p));
+      const pre = previoCobro(loanA, lpA);
+      const r = c.modo === 'pagado'
+        ? await pedir('PUT', '/api/payments/' + antes.id, { estadoPago: 'Pagado', fechaRecaudo: hoy, observaciones: '', montoCOPRecibido: c.caja, montoUSDRecibido: c.usd }, PORT_O)
+        : await pedir('POST', '/api/payments/' + antes.id + '/partial', { monto: c.caja, fecha: hoy, observaciones: '', montoUSD: c.usd }, PORT_O);
+      if (r.status >= 400) { malos.push(c.nombre + ': el servidor respondio ' + r.status + ' ' + JSON.stringify(r.json)); continue; }
+      await pedir('GET', '/api/payments', null, PORT_O);
+      const b = leer();
+      const loanB = b.loans.find(l => l.id === c.loan), lpB = b.pays.filter(p => p.prestamoId === c.loan);
+      const desp = lpB.find(p => p.id === antes.id);
+      const paso = pasoDePago(antes, desp, c.caja, c.usd);
+      const oblServ = desp.estadoPago === 'Pagado' ? pendCuota(antes) : desp.partialPaid - (antes.partialPaid || 0);
+      const intServ = imputarCobros(desp).totales.interes - imputarCobros(antes).totales.interes;
+      if (paso.obligacionCOP !== oblServ) malos.push(c.nombre + ': deuda extinguida ' + paso.obligacionCOP + ' != ' + oblServ);
+      if (paso.interes !== intServ) malos.push(c.nombre + ': interes ' + paso.interes + ' != lo que la imputacion reconoce ' + intServ);
+      if (paso.interes + paso.capital !== paso.obligacionCOP) malos.push(c.nombre + ': interes + capital no es la deuda extinguida');
+      if (paso.salda !== (desp.estadoPago === 'Pagado')) malos.push(c.nombre + ': "salda" no coincide con el estado guardado');
+      if (paso.restanteCuota !== (paso.salda ? 0 : pendCuota(desp))) malos.push(c.nombre + ': lo que falta no es lo que falta de la cuota');
+      if (paso.salda) saldadas++; else enParte++;
+      // El recibo que la app emite con ese paso.
+      pdfs.length = 0;
+      generateReciboCobro(loanB, b.pays, { fecha: hoy, pasos: [paso], pre: pre, observaciones: '' });
+      const doc = pdfs[0] || { html: '', fname: '' };
+      const esUSD = loanB.moneda === 'USD', unico = loanB.modalidad === 'Pago Unico' || loanB.modalidad === 'Prestamo';
+      const hero = (/<div class="r-monto[^"]*">([\s\S]*?)<\/div>/.exec(doc.html) || [, ''])[1].replace(/<[^>]*>/g, '');
+      const heroEsp = esUSD ? 'USD $' + c.usd.toFixed(2) : '$\u00a0' + c.caja.toLocaleString('es-CO');
+      if (hero.replace(/\s/g, ' ').indexOf(heroEsp.replace(/\s/g, ' ')) === -1) malos.push(c.nombre + ': el titular dice "' + hero + '", no ' + heroEsp);
+      const rotulo = (unico ? 'Pago único' : 'Cuota ' + c.n) + ' · ' + (paso.salda ? 'saldada' : 'en parte');
+      if (doc.html.indexOf(rotulo) === -1) malos.push(c.nombre + ': falta el renglon "' + rotulo + '"');
+      if (unico === / - cuota \d+ - /.test(doc.fname)) malos.push(c.nombre + ': el nombre de archivo "' + doc.fname + '" ' + (unico ? 'no debe' : 'debe') + ' nombrar la cuota');
+    }
+    srvO.close();
+    R.check('O0 ANTI-VACIO: hay pagos que saldan la cuota y pagos que la dejan a medias', saldadas >= 2 && enParte >= 2, { saldadas, enParte });
+    R.check('O1 el paso del recibo declara la deuda y el interes que el servidor registro, y el papel lo dice', malos.length === 0, malos.join('\n      '));
   }
 
   srv.close();

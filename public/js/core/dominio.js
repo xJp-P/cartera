@@ -305,6 +305,32 @@ export function pendienteDeCuota(pay){
   return {interes:Math.max(0,intTot-imp.interes), capital:Math.max(0,capTot-imp.capital)};
 }
 
+// ── EL RECIBO DE PAGO, DESDE LOS DOS BOTONES (2026-12-11, decision del PO) ────────────────────────
+// "Pagó" y "Cobrar" emiten el MISMO recibo (`generateReciboCobro`). Estas dos piezas son lo que el
+// recibo necesita de un pago:
+//   - `previoCobro`: como estaba el credito ANTES del pago (los "antes $X" del papel). Lo toma quien
+//     registra el pago, antes de escribir: despues, el estado previo ya no existe.
+//   - `pasoDePago`: el pago a UNA cuota como un paso del cobro, con lo que quedo persistido. La deuda
+//     que el pago extinguio es lo que faltaba de la cuota antes menos lo que falta despues (en
+//     dolares, a la TRM pactada); se reparte primero al interes que la cuota aun debia y luego al
+//     capital, la misma regla (art. 1653) con la que la app lo imputa despues.
+export function previoCobro(loan, lp){
+  var pend=lp.filter(function(p){return !esAbono(p)&&p.estadoPago==='Pendiente';}).sort(function(a,b){return a.cuotaN-b.cuotaN;});
+  var pendPorPagar=lp.filter(function(p){return !esAbono(p)&&(p.estadoPago==='Pendiente'||p.estadoPago==='En Mora');})
+                    .map(function(p){return pendCuota(p);});
+  return {saldoCaja:saldoConCaja(loan,lp),cuota:pend.length?pend[0].cuotaTotal:0,
+          pendPorPagar:pendPorPagar,totalPorPagar:pendPorPagar.reduce(function(s,x){return s+x;},0)};
+}
+export function pasoDePago(antes, despues, cajaCOP, usd){
+  var salda=despues.estadoPago==='Pagado';
+  var falta=salda?0:pendCuota(despues);
+  var obl=Math.max(0,pendCuota(antes)-falta);
+  var interes=Math.min(obl,pendienteDeCuota(antes).interes);
+  return {tipo:'partial',payId:antes.id,cuotaN:antes.cuotaN,fechaPago:antes.fechaPago,
+          obligacionCOP:obl,obligacionUSD:+usd||0,cajaCOP:Math.round(+cajaCOP||0),
+          interes:interes,capital:obl-interes,salda:salda,restanteCuota:falta};
+}
+
 // ── FLUJO DE CAJA REAL de un prestamo (v2.2.0) ────────────────────────────────
 // Reconstruye lo que REALMENTE entro, cuando entro, a partir de la unica fuente fiable:
 // los eventos de caja de cobrosDe(p) — el ledger `recibos` con fallback a fechaRecaudo.

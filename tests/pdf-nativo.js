@@ -157,7 +157,12 @@ const LARGO = '1773657323435hkkb';   // C+I USD de 24 cuotas
 // (ya no queda ninguno) exigiria que la Inter no se cuele.
 const CASOS = [
   { doc: 'cronograma-oscuro', tema: 'dark',  paginasMin: 2, v4: true,  gen: () => S.generateCronogramaPDF(L(LARGO), pays, true) },
-  { doc: 'recibo-claro',      tema: 'light', paginasMin: 1, v4: true,  gen: () => S.generateRecibo(cuota(ID, 4), L(ID), 393610, 0, pays, { fechaRecaudo: '2026-08-14' }) },
+  // El recibo del boton "Pagó" (2026-12-11): el del cobro con UN paso, sobre la cuota ya pagada.
+  { doc: 'recibo-claro',      tema: 'light', paginasMin: 1, v4: true,  gen: () => {
+      const antes = cuota(ID, 4), desp = Object.assign({}, antes, { estadoPago: 'Pagado', partialPaid: antes.cuotaTotal, fechaRecaudo: '2026-08-14' });
+      return S.generateReciboCobro(L(ID), pays.map(p => p.id === antes.id ? desp : p), { fecha: '2026-08-14', observaciones: '',
+        pasos: [S.pasoDePago(antes, desp, 393610, 0)], pre: S.previoCobro(L(ID), pays.filter(p => p.prestamoId === ID)) });
+    } },
   { doc: 'reporte-claro',     tema: 'light', paginasMin: 2, v4: true,  letrasExtra: ['SegoeUISymbol'], gen: () => S.generateReportePrestamosPDF(loans, pays, false) },
   // Con la app en tema oscuro: el documento v4 sale en el oscuro de la app.
   { doc: 'general-app-oscura', tema: 'dark', paginasMin: 2, v4: true,  gen: () => S.generateReciboGeneral(loans.filter(l => l.nombre === 'Bruno Salgado'), pays, '', { hasta: '2026-11-02' }) },

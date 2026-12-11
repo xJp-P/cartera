@@ -11,10 +11,9 @@ import { showError } from '../core/api.js';
 import {
   copToUsd, fmt, fmtD, fmtN, fmtNumInput, fmtUSD, parseDecimalInput, parseNum,
 } from '../core/format.js';
-import { cierraEnDolares, faltaUSD } from '../core/dominio.js';
+import { cierraEnDolares, faltaUSD, previoCobro } from '../core/dominio.js';
 import { h, useState } from '../core/react.js';
 import { _submitGuard, nowStr } from '../core/ui.js';
-import { generateRecibo } from '../pdf/recibo-pago.js';
 import { esAbono } from '../core/ids.js';
 import { usdLinea } from '../componentes/CifraUSD.js';
 
@@ -59,6 +58,13 @@ export function PayModal(props){
   // RESUELVE (API.put/post atrapan el error y devuelven null), nunca rechaza, por eso el
   // release va en el .then y no en un .catch.
   function _run(fn){ _submitGuard(sending,setSending,fn); }
+  // 2026-12-11 (decision del PO): el recibo es el MISMO del boton "Cobrar" y lo emite App DESPUES de
+  // recargar, con el credito como quedo. Aqui solo se toma lo que despues ya no existe: la cuota y el
+  // credito ANTES del pago. Sin la casilla marcada no viaja nada y no hay recibo.
+  function _recibo(caja,usd){
+    if(!genRecibo||!loan) return null;
+    return {antes:pay,pre:previoCobro(loan,allPays.filter(function(p){return p.prestamoId===loan.id;})),caja:caja,usd:usd};
+  }
   function submitParcial(){
     if(sending) return;
     var m=+montoParcial||0;
@@ -75,14 +81,9 @@ export function PayModal(props){
     if(esUSD){
       if((+parcialUSD||0)>faltaUSD(pay,trmP)+0.005){showError('Los USD ingresados superan lo que falta de la cuota ('+fmtUSD(faltaUSD(pay,trmP))+')');return;}
     } else if(m>restante){showError('El monto supera el saldo pendiente ('+fmt(restante)+')');return;}
-    // v2.3.0: el recibo se emite DESPUES de confirmar la escritura. Antes se imprimia primero, asi
-    // que un fallo de red dejaba en manos del deudor el comprobante de un pago NUNCA registrado.
-    // `allPays` se captura aqui a proposito: es el estado PREVIO, que es el que generateRecibo
-    // necesita para calcular el saldo resultante.
-    _run(function(){return onPartial(pay.id,m,fecha,obs,+parcialUSD||0).then(function(r){
-      if(r&&genRecibo&&loan) generateRecibo(pay,loan,m,+parcialUSD||0,allPays,{yaAbonadoPrev:yaPagado,fechaRecaudo:fecha});
-      return r;
-    });});
+    // v2.3.0: el recibo se emite DESPUES de confirmar la escritura (antes, un fallo de red dejaba en
+    // manos del deudor el comprobante de un pago NUNCA registrado). Desde 2026-12-11 lo emite App.
+    _run(function(){return onPartial(pay.id,m,fecha,obs,+parcialUSD||0,_recibo(m,+parcialUSD||0));});
   }
   function submitCompleto(){
     if(sending) return;
@@ -98,15 +99,9 @@ export function PayModal(props){
       // La CAJA son los pesos que entraron de verdad: en dolares, los que el usuario escribio. Hasta
       // 4.1.3 se mandaba el restante (la obligacion a la TRM pactada) y el campo se ignoraba.
       var caja=esUSD?(+copRec||0):restante;
-      _run(function(){return onPartial(pay.id,caja,fecha,obs,+usdRec||0).then(function(r){
-        if(r&&genRecibo) generateRecibo(pay,loan,caja,+usdRec||0,allPays,{yaAbonadoPrev:yaPagado,fechaRecaudo:fecha});
-        return r;
-      });});
+      _run(function(){return onPartial(pay.id,caja,fecha,obs,+usdRec||0,_recibo(caja,+usdRec||0));});
     } else {
-      _run(function(){return onMark(pay.id,'Pagado',fecha,obs,+copRec||pay.cuotaTotal,+usdRec||0).then(function(r){
-        if(r&&genRecibo) generateRecibo(pay,loan,+copRec||pay.cuotaTotal,+usdRec||0,allPays,{fechaRecaudo:fecha});
-        return r;
-      });});
+      _run(function(){return onMark(pay.id,'Pagado',fecha,obs,+copRec||pay.cuotaTotal,+usdRec||0,_recibo(+copRec||pay.cuotaTotal,+usdRec||0));});
     }
   }
 

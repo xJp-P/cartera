@@ -24,7 +24,7 @@ import { nombrePdf } from './nombres.js';
 
 // ── Reporte de Prestamos Activos (PDF) ────────────────────────────────────
 // Reusa el pipeline printToPDF (electronAPI.printPDF) con fallback a window.print,
-// igual que generateCronogramaPDF/generateRecibo -> cero dependencias nuevas.
+// igual que los demas documentos -> cero dependencias nuevas.
 // Un bloque por prestamo activo; las cuotas En Mora se anidan debajo del prestamo.
 // 3.7.0 (decision del PO): la fila de un prestamo en DOLARES lleva solo dolares (valor de la cuota,
 // saldo, cuotas en mora y transitoria), como todo documento de un credito en dolares. Y los TOTALES

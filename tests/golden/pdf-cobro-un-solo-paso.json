@@ -21,7 +21,7 @@
     ]
   },
   "valores": {
-    "bytes": 9398,
+    "bytes": 9392,
     "nFilas": 2,
     "nCeldas": 6,
     "celdasPorTr": [
@@ -31,7 +31,7 @@
     "nMontos": 6,
     "hashMontos": "1f0cdfda0c71982c55cc80f9eaf4fefc24b28171",
     "hashFname": "c104723f78a80328a7ea77a2097514e428856580",
-    "hashTexto": "3e7d043d7a1435b25ecea2e259cd257fc928b47b",
+    "hashTexto": "802d84bb3f69506b035563db293b19b89b8ede9a",
     "clases": [
       "muted",
       "n",

@@ -1,0 +1,63 @@
+{
+  "version": 2,
+  "caso": "pago-boton-completo-cop",
+  "generador": "generateReciboCobro",
+  "tema": "light",
+  "entradaHash": "677905acfacc6a33933bdb323d308cd45e491b48",
+  "estructura": {
+    "docTitle": "Recibo de pago",
+    "h1": [],
+    "cabeceras": [
+      "Concepto",
+      "",
+      "Intereses",
+      "Capital"
+    ],
+    "etiquetas": [
+      "Cómo se aplicó tu pago",
+      "Así quedó tu crédito",
+      "Capital",
+      "Tu próxima cuota",
+      "Te falta por pagar"
+    ]
+  },
+  "valores": {
+    "bytes": 9724,
+    "nFilas": 2,
+    "nCeldas": 8,
+    "celdasPorTr": [
+      4,
+      4
+    ],
+    "nMontos": 9,
+    "hashMontos": "ffb23207d4542335cab7056013f7ce4410024e44",
+    "hashFname": "70f90f5e1aded4f36c0d25080e7f542d94d10190",
+    "hashTexto": "9741af9695b01ae49a85d230c85346e35058adeb",
+    "clases": [
+      "muted",
+      "n",
+      "r-cab",
+      "r-doc",
+      "r-hero",
+      "r-hero-l",
+      "r-i",
+      "r-k",
+      "r-logo",
+      "r-marca",
+      "r-monto",
+      "r-pie",
+      "r-pie-d",
+      "r-quien",
+      "r-sec",
+      "r-sec-t",
+      "r-sello",
+      "r-t",
+      "r-tar",
+      "r-tar-l",
+      "r-tar-s",
+      "r-tar-v",
+      "r-tip verde",
+      "r-tres"
+    ]
+  }
+}

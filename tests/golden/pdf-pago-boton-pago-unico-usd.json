@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "caso": "pago-boton-pago-unico-usd",
+  "generador": "generateReciboCobro",
+  "tema": "light",
+  "entradaHash": "cd1cb59577b9eb9f523a0fe871eaf0adb36f6444",
+  "estructura": {
+    "docTitle": "Recibo de pago",
+    "h1": [],
+    "cabeceras": [
+      "Concepto",
+      "",
+      "Intereses",
+      "Capital",
+      "Venció",
+      "Atraso",
+      "Te falta"
+    ],
+    "etiquetas": [
+      "Cómo se aplicó tu pago",
+      "Así quedó tu crédito",
+      "Te falta por pagar",
+      "Lo que está vencido"
+    ]
+  },
+  "valores": {
+    "bytes": 9838,
+    "nFilas": 4,
+    "nCeldas": 14,
+    "celdasPorTr": [
+      4,
+      4,
+      3,
+      3
+    ],
+    "nMontos": 11,
+    "hashMontos": "fcd3c1dfb91993b4700a61a52ae6641343aa3eb0",
+    "hashFname": "1bee00ae5b10dde01f66b4f20fef76298c60726a",
+    "hashTexto": "c3275c8fa04d876bf20f2e5d4288899107968c8e",
+    "clases": [
+      "muted",
+      "n",
+      "r-cab",
+      "r-doc",
+      "r-hero",
+      "r-hero-l",
+      "r-i",
+      "r-k",
+      "r-logo",
+      "r-marca",
+      "r-monto",
+      "r-pie",
+      "r-pie-d",
+      "r-quien",
+      "r-sec",
+      "r-sec r-venc",
+      "r-sec-t",
+      "r-sello",
+      "r-t",
+      "r-tar",
+      "r-tar-l",
+      "r-tar-s",
+      "r-tar-v",
+      "r-tip ambar",
+      "r-uno",
+      "rc-sub",
+      "sub"
+    ]
+  }
+}

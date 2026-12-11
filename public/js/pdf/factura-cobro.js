@@ -23,7 +23,7 @@ import { nombrePdf } from './nombres.js';
 
 // ── Recibo de Cobro / Factura (v1.16.0) ──────────────────────────────────────
 // Documento PROSPECTIVO (antes de pagar) para gestion de cartera. Distinto de
-// generateRecibo (que confirma un pago ya hecho). Reusa el pipeline printPDF.
+// generateReciboCobro (que confirma un pago ya hecho). Reusa el pipeline printPDF.
 export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
   opts = opts || {};
   if (!loan) return;

@@ -116,8 +116,10 @@ catch (e) { abortar('cargarFrontend() fallo:\n' + (e && e.stack ? e.stack : e));
 const S   = FE.simbolos;
 const CAP = FE.captura;
 
+// `generateRecibo` (el recibo v1.x del boton "Pagó") se borro el 2026-12-11: ese boton emite ahora el
+// recibo del cobro (`generateReciboCobro`), y sus casos son los `pago-boton-*`.
 const GENERADORES = ['generateCronogramaPDF', 'generateReportePrestamosPDF',
-                     'generateRecibo', 'generateFacturaCobro', 'generateReciboAbono',
+                     'generateFacturaCobro', 'generateReciboAbono',
                      'generateEstadoLiquidacion', 'generateReciboCobro',
                      'generatePropuestaAbono', 'generateReciboGeneral',
                      // Los tres del credito abierto (golden desde el rediseño v4, 2026-11-13).
@@ -141,7 +143,7 @@ class DateCongelado extends RelojReal {
 }
 FE.sandbox.Date = DateCongelado;
 
-// generateRecibo / generateFacturaCobro / generateReciboAbono NO reciben el tema por
+// generateReciboCobro / generateFacturaCobro / generateReciboAbono NO reciben el tema por
 // parametro: lo leen de `document.documentElement`. Los otros dos si lo reciben.
 function ponerTema(t) { FE.sandbox.document.documentElement.setAttribute('data-theme', t); }
 
@@ -197,6 +199,37 @@ moraParcialUSD.partialPaid      = 700000;                       // cuota 1.472.4
 moraParcialUSD.montoCOPRecibido = 700000;
 moraParcialUSD.montoUSDRecibido = 190;                          // -> saldoMoraUSD = 400 - 190
 moraParcialUSD.recibos          = '[{"fecha":"2026-07-27","cop":700000}]';
+
+// ── El boton "Pagó" (2026-12-11, decision del PO) ──────────────────────────────────────────
+// Emite el MISMO recibo del cobro en cascada, con UN paso (`pasoDePago`) sobre la cuota como quedo, y
+// el estado de antes de `previoCobro`. Aqui se simula en memoria, sobre una copia, lo que /partial y
+// PUT -> Pagado dejan persistido: la deuda extinguida (en dolares, a la TRM pactada; la cuota se salda
+// con `cierraEnDolares`, la regla del backend), la caja aparte, el registro de pagos y la auto-mora de
+// las cuotas que ya vencieron ese dia.
+function pagoBoton(base, loanId, n, fecha, caja, usd) {
+  const lp = JSON.parse(JSON.stringify(base));
+  const loan = JSON.parse(JSON.stringify(L(loanId))), trm = +loan.trmAcordada || 1;
+  const q = lp.find(p => p.prestamoId === loanId && p.cuotaN === n && p.id.indexOf('-ab-') === -1);
+  const antes = JSON.parse(JSON.stringify(q));
+  const falta = S.pendCuota(q);
+  const salda = usd > 0 ? S.cierraEnDolares(q, usd, trm) : caja >= falta;
+  const obl = salda ? falta : Math.min(falta, usd > 0 ? Math.round(usd * trm) : caja);
+  q.partialPaid = salda ? q.cuotaTotal : (q.partialPaid || 0) + obl;
+  q.montoCOPRecibido = (q.montoCOPRecibido || 0) + caja;
+  q.montoUSDRecibido = (q.montoUSDRecibido || 0) + usd;
+  const rec = JSON.parse(q.recibos || '[]');
+  rec.push(usd > 0 ? { fecha, cop: caja, usd, obl } : { fecha, cop: caja });
+  q.recibos = JSON.stringify(rec);
+  if (salda) { q.estadoPago = 'Pagado'; q.fechaRecaudo = fecha; }
+  lp.forEach(p => { if (p.prestamoId === loanId && p.estadoPago === 'Pendiente' && p.id.indexOf('-ab-') === -1 && p.fechaPago < fecha) p.estadoPago = 'En Mora'; });
+  if (lp.filter(p => p.prestamoId === loanId && p.id.indexOf('-ab-') === -1).every(p => p.estadoPago === 'Pagado')) loan.estado = 'Finalizado';
+  return { loan, pays: lp, cobro: { fecha, pasos: [S.pasoDePago(antes, q, caja, usd)], observaciones: '',
+                                    pre: S.previoCobro(L(loanId), base.filter(p => p.prestamoId === loanId)) } };
+}
+function reciboBoton(base, loanId, n, fecha, caja, usd) {
+  const b = pagoBoton(base, loanId, n, fecha, caja, usd);
+  return S.generateReciboCobro(b.loan, b.pays, b.cobro);
+}
 
 // Replica de `_snapshotAbono` (funcion interna de App, no accesible desde aca). Devuelve el
 // estado PREVIO al abono, que es lo que el recibo imprime como "Saldo anterior".
@@ -509,32 +542,38 @@ const CASOS = [
     contiene: ['Capital total en la calle', '--r-bg:#000000', 'abonado ', ' + USD $', 'pesos y dólares por separado'],
     noContiene: ['Incluye', '#0d1117'] },
 
-  // ── generateRecibo — pago completo, parcial y USD ─────────────────────────────────────
-  // Se cobra una cuota PENDIENTE, no una ya Pagada: el recibo se emite ANTES de persistir
-  // (por eso `allPays` es el estado previo y la imputacion parte de lo que la cuota debia).
-  // Sobre una cuota ya saldada, `pendienteDeCuota` da 0 y las filas de interes y capital
-  // se suprimen — util como caso limite, pero no representa el flujo real.
-  { nombre: 'recibo-pago-completo-cop', gen: 'generateRecibo', tema: 'light', celdas: null,
-    entrada: () => ({ loanId: '1776205975507jkph', cuotaN: 4, cop: 393610, usd: 0, tema: 'light' }),
-    ejecutar: () => S.generateRecibo(cuota('1776205975507jkph', 4), L('1776205975507jkph'),
-                                     393610, 0, pays, { fechaRecaudo: '2026-08-14' }),
-    contiene: ['Recibo de Pago', 'Abono a capital', 'Intereses', 'pago puntual'] },
+  // ── El recibo del boton "Pagó" (2026-12-11): el del cobro, con UN paso (ver `pagoBoton`) ─────
+  // Una cuota pagada el dia que vence: "vence el", no "venció", y la puntualidad.
+  { nombre: 'pago-boton-completo-cop', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+    entrada: () => ({ loanId: '1776205975507jkph', cuotaN: 4, cop: 393610, usd: 0, fecha: '2026-08-14', boton: true, tema: 'light' }),
+    ejecutar: () => reciboBoton(pays, '1776205975507jkph', 4, '2026-08-14', 393610, 0),
+    contiene: ['Recibo de pago', 'Cuota 4 · saldada', 'vence el 14 de agosto', 'Pagaste a tiempo', 'Intereses', 'Capital'],
+    noContiene: ['venció el 14', 'Quedaste al día'] },
 
-  { nombre: 'recibo-parcial-cop', gen: 'generateRecibo', tema: 'light', celdas: null,
-    entrada: () => ({ loanId: LOAN_PARCIAL, cuotaN: 3, cop: 100000, previo: 300000, parcial: true, tema: 'light' }),
-    ejecutar: () => S.generateRecibo(cuota(LOAN_PARCIAL, 3, paysParcial), L(LOAN_PARCIAL),
-                                     100000, 0, paysParcial,
-                                     { fechaRecaudo: '2026-07-31', yaAbonadoPrev: 300000 }),
-    contiene: ['Recibo de Abono Parcial', 'Restante por pagar', 'Abonado previamente'] },
+  // Un pago parcial sobre una cuota que ya traia otro: lo que falta y que todo fue a capital.
+  { nombre: 'pago-boton-parcial-cop', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+    entrada: () => ({ loanId: LOAN_PARCIAL, cuotaN: 3, cop: 100000, previo: 300000, parcial: true, boton: true, tema: 'light' }),
+    ejecutar: () => reciboBoton(paysParcial, LOAN_PARCIAL, 3, '2026-07-31', 100000, 0),
+    contiene: ['Cuota 3 · en parte', 'te faltan', 'Así quedó tu crédito'],
+    noContiene: ['Pagaste a tiempo', 'Cuota 3 · saldada'] },
 
-  // Cuota USD En Mora cobrada con MENOS pesos de los proyectados (TRM del dia por debajo de
-  // la pactada): los dolares cubren la cuota, asi que NO es un pago parcial (doctrina del
-  // Bug #23). Es el escenario bimonetario que mas facil se rompe.
-  { nombre: 'recibo-usd-oscuro', gen: 'generateRecibo', tema: 'dark', celdas: null,
-    entrada: () => ({ loanId: '1782151590658w66y', cuotaN: 2, cop: 1272258, usd: 400, tema: 'dark' }),
-    ejecutar: () => S.generateRecibo(cuota('1782151590658w66y', 2), L('1782151590658w66y'),
-                                     1272258, 400, pays, { fechaRecaudo: '2026-07-31' }),
-    contiene: ['USD $400.00', 'Pago completo', 'Intereses', 'Abono a capital', '--r-bg:#000000'] },
+  // Cuota USD En Mora cobrada con MENOS pesos de los proyectados (TRM del dia por debajo de la
+  // pactada): los dolares la cubren, asi que se salda (Bug #23), y el papel dice el retraso.
+  { nombre: 'pago-boton-usd-oscuro', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4],
+    entrada: () => ({ loanId: '1782151590658w66y', cuotaN: 2, cop: 1272258, usd: 400, boton: true, tema: 'dark' }),
+    ejecutar: () => reciboBoton(pays, '1782151590658w66y', 2, '2026-07-31', 1272258, 400),
+    datos: () => pagoBoton(pays, '1782151590658w66y', 2, '2026-07-31', 1272258, 400).pays,
+    contiene: ['USD $400.00', 'Cuota 2 · saldada', 'venció el 19 de julio', '12 días de retraso', 'Quedaste al día', '--r-bg:#000000'],
+    noContiene: ['Pagaste a tiempo'] },
+
+  // Un PAGO UNICO no tiene cuotas: "Pago único", sin la columna Cuota, y lo que falta es lo que falta
+  // para terminar el prestamo (pedido del PO sobre el pago parcial real que destapo el caso).
+  { nombre: 'pago-boton-pago-unico-usd', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+    entrada: () => ({ loanId: '1784667444678qsmr', cuotaN: 1, cop: 370935, usd: 120, fecha: '2026-08-07', boton: true, tema: 'light' }),
+    ejecutar: () => reciboBoton(pays, '1784667444678qsmr', 1, '2026-08-07', 370935, 120),
+    datos: () => pagoBoton(pays, '1784667444678qsmr', 1, '2026-08-07', 370935, 120).pays,
+    contiene: ['Pago único · en parte', 'te faltan USD $130.00', 'terminar de pagar tu préstamo', 'Atraso', '6 días'],
+    noContiene: ['Cuota 1', '<th>Cuota</th>', 'Total vencido', 'Para ponerte al día'] },
 
   // ── generateFacturaCobro — mora / hoy / proximo, USD, transitoria y parcial ───────────
   { nombre: 'factura-mora-cop', gen: 'generateFacturaCobro', tema: 'light', celdas: null,
@@ -608,7 +647,7 @@ const CASOS = [
     // Rediseño v4: con la app en tema oscuro, el oscuro de la app (el #0d1117 viejo ya no aparece).
     contiene: ['Recibo de pago', 'Recibimos tu pago', 'Cómo se aplicó tu pago', 'primero lo vencido, luego el capital',
                '· saldada', 'Abono a capital', 'class="r-a"', 'USD $', 'RC-', '--r-bg:#000000', 'Así quedó tu crédito',
-               'Te falta por pagar', 'Tu próxima cuota', 'Para ponerte al día', 'Lo que está vencido', 'Total vencido', 'r-tar'],
+               'Te falta por pagar', 'Tu próxima cuota', 'Para ponerte al día', 'Lo que está vencido', 'Atraso', 'r-tar'],
     // post-4.1.6: la tabla de lo vencido lleva SOLO lo vencido; sin frases ni la barra del credito.
     noContiene: ['Total aplicado', 'TOTAL RECIBIDO', 'Intereses vencidos', 'Equivalen a', 'TRM', '#0d1117',
                  'Tus cuotas', 'Por vencer', 'Total por pagar', 'Así va tu crédito', 'De eso, capital', 'Saldamos', 'Cómo se imputa'] },
@@ -679,7 +718,7 @@ const CASOS = [
     entrada: () => ({ loanId: '1782151590658w66y', cascada: 'interesMes', tema: 'dark', dark: true }),
     ejecutar: () => S.generateReciboCobro(L('1782151590658w66y'), pays,
       cobroConInteresMes(L('1782151590658w66y'), pays)),
-    contiene: ['Interés de la cuota', 'por adelantado', 'class="r-m"', 'Lo que está vencido', 'Total vencido'],
+    contiene: ['Interés de la cuota', 'por adelantado', 'class="r-m"', 'Lo que está vencido', 'Atraso'],
     noContiene: ['queda debiendo', 'Total aplicado', 'Por vencer', 'Total por pagar', 'aún no vence'] },
 
   // Modalidad `Intereses`: varias cuotas vencidas saldadas van en UNA frase, y NO hay "Te falta
@@ -1329,7 +1368,7 @@ for (const caso of CASOS) {
 // el PO revirtio el "siempre en claro" el mismo dia) y no deja colores del tema oscuro viejo. Que el
 // texto, las cifras y las filas no se movieron lo prueba el golden (regla D al rediseñar).
 const GENERADORES_V4 = ['generateReciboCobro', 'generateReciboGeneral',
-                        'generateRecibo', 'generateFacturaCobro', 'generateReciboAbono', 'generatePropuestaAbono',
+                        'generateFacturaCobro', 'generateReciboAbono', 'generatePropuestaAbono',
                         'generateEstadoLiquidacion', 'generateEstadoCuentaDiario', 'generateReciboCorte',
                         'generateFacturaCobroDiario', 'generateCronogramaPDF', 'generateReportePrestamosPDF',
                         'generatePropuestaUnificacion', 'generateConstanciaUnificacion', 'generateConstanciaCondonacion'];
@@ -1412,7 +1451,7 @@ function loansDelCaso(caso) {
     R.check('N1 ' + caso.nombre + ' · solo dolares', malas.length === 0, malas.slice(0, 6).join('\n      '));
     R.check('N2 ' + caso.nombre + ' · imprime dolares', /\d,?\d*\.\d{2}\b/.test(visible) && /US\$|USD/.test(visible), 'no se encontro ningun importe en dolares');
   }
-  const GENS_USD = ['generateCronogramaPDF', 'generateRecibo', 'generateFacturaCobro', 'generateReciboAbono', 'generateReciboCobro',
+  const GENS_USD = ['generateCronogramaPDF', 'generateFacturaCobro', 'generateReciboAbono', 'generateReciboCobro',
                     'generatePropuestaAbono', 'generateReciboGeneral', 'generateEstadoLiquidacion'];
   R.check('N2 los casos golden en dolares cubren ' + GENS_USD.length + ' generadores', GENS_USD.every(g => gensUSD.has(g)),
           'faltan: ' + GENS_USD.filter(g => !gensUSD.has(g)).join(', '));
@@ -1799,7 +1838,13 @@ function loansDelCaso(caso) {
   // El recibo de pago: ninguna fila «Vencidas» agrupada en sus casos.
   const cobros = CASOS.filter(c => c.gen === 'generateReciboCobro').map(c => generar(c).html);
   R.check('S9 el recibo de pago tampoco agrupa lo vencido, y su total va una vez',
-    cobros.every(h => h.indexOf('chip venc">Vencidas<') === -1 && (h.indexOf('r-sec r-venc') === -1 || (h.match(/<tr class="r-tot">/g) || []).length === 1)), cobros.length);
+    cobros.every(h => {
+      if (h.indexOf('chip venc">Vencidas<') !== -1) return false;
+      const t = (/<div class="r-sec r-venc">[\s\S]*?<\/table>/.exec(h) || [''])[0];
+      if (!t) return true;
+      const n = (t.match(/<tr>/g) || []).length - 1;   // menos la fila de los titulos
+      return (t.match(/<tr class="r-tot">/g) || []).length === (n > 1 ? 1 : 0);
+    }), cobros.length);
 }
 
 {
@@ -1895,8 +1940,9 @@ function loansDelCaso(caso) {
   const c2 = cobrar(400000);
   const h2 = emitir(() => S.generateReciboCobro(L2, c2.post, { fecha: hasta, pasos: c2.plan.pasos, pre: {} }));
   const tb2 = tablaDe(h2), f2 = filasDe(tb2);
-  R.check('U3 "Lo que está vencido": una fila por cuota vencida, sin la proxima ni las por venir, y su total',
-    f2.length === 1 && vis(tb2).indexOf('Lo que está vencido') !== -1 && vis(tb2).indexOf('Total vencido ' + pesos(300000)) !== -1 &&
+  R.check('U3 "Lo que está vencido": una fila por cuota vencida con su atraso, sin la proxima ni las por venir; con una sola, sin total',
+    f2.length === 1 && vis(tb2).indexOf('Lo que está vencido') !== -1 && vis(tb2).indexOf('Total vencido') === -1 &&
+    vis(f2[0]).indexOf(pesos(300000)) !== -1 && / \d+ días? /.test(' ' + vis(f2[0]) + ' ') &&
     tb2.indexOf('chip prox') === -1 && tb2.indexOf('Por vencer') === -1 && vis(h2).indexOf('Tus cuotas') === -1, vis(tb2));
   R.check('U3 las fechas del mismo año que el recibo, sin el año', vis(tb2).indexOf(' de 2026') === -1, vis(tb2));
 
@@ -1978,7 +2024,7 @@ function loansDelCaso(caso) {
       // post-4.1.6 la tabla es solo lo vencido: su pie suma sus filas, y "Te falta por pagar" suma
       // lo que queda de CADA cuota viva ya convertida (las filas persistidas que el recibo leyo).
       const L0 = loansDelCaso(caso)[0];
-      const datos = caso.nombre === 'cobro-hero-un-solo-pago' ? paysHero : pays;
+      const datos = caso.nombre === 'cobro-hero-un-solo-pago' ? paysHero : caso.datos ? caso.datos() : pays;
       const quedan = datos.filter(p => L0 && p.prestamoId === L0.id && S.esCuotaRegular(p) && p.estadoPago !== 'Pagado' && S.pendCuota(p) > 0);
       const sumaU = quedan.reduce((s2, p) => s2 + Math.round(S.pendCuota(p) / L0.trmAcordada * 100), 0);
       const t = (/<div class="r-sec r-venc">[\s\S]*?<\/table>/.exec(html) || [''])[0];
@@ -1989,7 +2035,8 @@ function loansDelCaso(caso) {
         const filas = ((/<tbody>([\s\S]*?)<\/tbody>/.exec(t) || [, ''])[1].match(/<tr>[\s\S]*?<\/tr>/g) || []);
         const suma = filas.reduce((s, f) => { const m = montosB(f); return s + (m.length ? m[m.length - 1] : 0); }, 0);
         const pie = centavos(sinTags((/<tr class="r-tot">([\s\S]*?)<\/tr>/.exec(t) || [, ''])[1]).replace(/^[^\d]*/, ''));
-        if (pie !== suma) malasQ.push(caso.nombre + ': el pie ' + pie / 100 + ' no es la suma de las filas ' + suma / 100);
+        // Con una sola fila no hay pie (repetiria su cifra, 2026-12-11).
+        if (filas.length > 1 ? pie !== suma : pie !== 0) malasQ.push(caso.nombre + ': el pie ' + pie / 100 + ' no es la suma de las filas ' + suma / 100);
       }
       if (falta && falta !== sumaU) malasQ.push(caso.nombre + ': "Te falta por pagar" ' + falta / 100 + ' != la suma de lo que queda ' + sumaU / 100);
       // Lo que la regla VIEJA imprimia: la conversion de la suma en pesos (anti-vacio).
@@ -2015,7 +2062,8 @@ function loansDelCaso(caso) {
   // El recibo del boton Pago, en el SEGUNDO pago de una cuota en dolares: si los dolares cubren lo que
   // falta, la cuota se salda (misma regla del backend, `cierraEnDolares`) y el papel lo dice. Antes solo
   // miraba si ESE pago cubria la cuota entera y lo titulaba "Recibo de Abono Parcial". Se arma en memoria
-  // una cuota cuyo valor en dolares cae pasado el medio centavo, donde la regla vieja fallaba.
+  // una cuota cuyo valor en dolares cae pasado el medio centavo, donde la regla vieja fallaba. Desde
+  // 2026-12-11 el recibo es el del cobro (`pagoBoton`): la cuota tiene que salir "saldada".
   {
     const lU = L('1782151590658w66y'), trm = +lU.trmAcordada, js = x => Math.floor(x + 0.5);
     // Se busca una cuota (en pesos, cerca de USD 400) y un primer pago con los que la regla vieja dejaba
@@ -2030,12 +2078,13 @@ function loansDelCaso(caso) {
     const base = Object.assign({}, cuota('1782151590658w66y', 2), { cuotaTotal: C, estadoPago: 'Pendiente' });
     const conAbono = Object.assign({}, base, { partialPaid: js(u1 * trm), montoUSDRecibido: u1, montoCOPRecibido: js(u1 * trm) });
     const falta = S.faltaUSD(conAbono, trm);
+    const baseQ3 = pays.map(p => p.id === conAbono.id ? conAbono : p);
     CAP.pdfs.length = 0;
-    S.generateRecibo(conAbono, lU, js(falta * trm), falta, pays, { yaAbonadoPrev: conAbono.partialPaid, fechaRecaudo: '2026-07-31' });
+    reciboBoton(baseQ3, '1782151590658w66y', 2, '2026-07-31', js(falta * trm), falta);
     const h = CAP.pdfs.length ? CAP.pdfs[0].html : '';
     R.check('Q3 ANTI-VACIO: hay un primer pago con el que la regla vieja dejaba la cuota abierta', u1 > 0, u1);
-    R.check('Q3 el recibo del segundo pago, por lo que falta en dolares, es "Recibo Final de Cuota"',
-      h.indexOf('Recibo Final de Cuota') !== -1 && h.indexOf('Recibo de Abono Parcial') === -1, (/<h1>([^<]*)<\/h1>/.exec(h) || [])[1]);
+    R.check('Q3 el recibo del segundo pago, por lo que falta en dolares, dice que la cuota quedo saldada',
+      h.indexOf('Cuota 2 · saldada') !== -1 && h.indexOf('Cuota 2 · en parte') === -1, sinTags(h).slice(0, 300));
   }
 }
 
@@ -2058,15 +2107,18 @@ function loansDelCaso(caso) {
   });
   R.check('P1 los ' + nombresPorCaso.length + ' casos: nombre válido en Windows y Mac, empieza por el documento, nombra al cliente y termina en la fecha',
           nombresPorCaso.length === CASOS.length && malosP.length === 0, malosP.slice(0, 8).join('\n      '));
-  // P2 — los dos "Recibo de pago" no chocan: el del boton Pagó nombra la CUOTA y el del cobro el MONTO.
-  // (Un "Paz y salvo" del mismo prestamo y el mismo dia SI es el mismo documento, salga del generador que
-  // salga: un prestamo se salda una sola vez.)
+  // P2 — el "Recibo de pago" (2026-12-11: el mismo de los dos botones) nombra las CUOTAS que el pago toco
+  // (pedido del PO) y el MONTO. Un pago unico no tiene cuotas, y un cobro que solo abona a capital no toca
+  // ninguna. (Un "Paz y salvo" del mismo prestamo y el mismo dia SI es el mismo documento: un prestamo se
+  // salda una sola vez.)
   const rp = nombresPorCaso.filter(n => n.fname.indexOf('Recibo de pago - ') === 0);
-  const rpMal = rp.filter(n => n.gen === 'generateRecibo'
-    ? !/^Recibo de pago - .+ - cuota \d+ - \d{4}-\d{2}-\d{2}$/.test(n.fname)
-    : !/^Recibo de pago - .+ - (USD )?\$[\d.,]+ - \d{4}-\d{2}-\d{2}$/.test(n.fname));
-  R.check('P2 los dos "Recibo de pago" se distinguen: cuota (Pagó) o monto (Cobrar)',
-          rp.some(n => n.gen === 'generateRecibo') && rp.some(n => n.gen === 'generateReciboCobro') && rpMal.length === 0,
+  // Lleva cuotas si su tabla "Cómo se aplicó tu pago" tiene una fila de cuota (vencida, a medias o el
+  // interes del mes por adelantado); un pago unico dice "Pago único" en su lugar.
+  const conCuotas = n => /<td>(Cuota \d+ · |Interés de la cuota \d+)/.test(n.html);
+  const rpMal = rp.filter(n => !/^Recibo de pago - .+ - (cuotas? [\d, ya]+ - )?(USD )?\$[\d.,]+ - \d{4}-\d{2}-\d{2}$/.test(n.fname) ||
+    (conCuotas(n) !== / - cuotas? \d/.test(n.fname)));
+  R.check('P2 el "Recibo de pago" nombra las cuotas que el pago tocó (y un pago único o un abono, ninguna) y el monto',
+          rp.some(n => n.caso.nombre.indexOf('pago-boton-') === 0) && rp.some(n => n.caso.nombre.indexOf('cobro-') === 0) && rpMal.length === 0,
           rpMal.map(n => n.fname).join(' | '));
   // P3 — uno por generador, LITERAL: lo que vería el usuario en la ventana de guardar.
   const esperados = {
@@ -2074,6 +2126,8 @@ function loansDelCaso(caso) {
     'crono-capint-usd-mora': 'Cronograma - Gabriela Rios - préstamo USD $1,600.00 - 2026-07-31',
     'reporte-activos-claro': 'Reporte de préstamos activos - 2026-07-31',
     'factura-mora-cop': 'Factura de cobro - Elena Vargas - cuota 4 - vence 2026-03-07',
+    'pago-boton-completo-cop': 'Recibo de pago - ' + L('1776205975507jkph').nombre + ' - cuota 4 - $393.610 - 2026-08-14',
+    'pago-boton-pago-unico-usd': 'Recibo de pago - ' + L('1784667444678qsmr').nombre + ' - USD $120.00 - 2026-08-07',
     'cobro-paz-y-salvo': 'Paz y salvo - Bruno Salgado - préstamo $400.000 - 2026-07-20',
     'general-varios-usd-oscuro': 'Recibo de cobro general - Gabriela Rios - 2026-11-02',
   };
@@ -2082,9 +2136,9 @@ function loansDelCaso(caso) {
   const faltan = Object.keys(esperados).filter(k => !(k in vistos));
   R.check('P3 ANTI-VACIO: los casos de referencia existen', faltan.length === 0, faltan.join(', '));
   R.eq('P3 los nombres de referencia, literales', Object.keys(esperados).map(k => vistos[k]), Object.keys(esperados).map(k => esperados[k]));
-  // Cada generador por su rotulo (los 15), sobre los casos.
+  // Cada generador por su rotulo (los 14), sobre los casos.
   const rotuloDe = { generateCronogramaPDF: ['Cronograma'], generateReportePrestamosPDF: ['Reporte de préstamos activos'],
-    generateRecibo: ['Recibo de pago'], generateFacturaCobro: ['Factura de cobro'], generateFacturaCobroDiario: ['Factura de cobro'],
+    generateFacturaCobro: ['Factura de cobro'], generateFacturaCobroDiario: ['Factura de cobro'],
     generateReciboAbono: ['Recibo de abono', 'Paz y salvo'], generateReciboCobro: ['Recibo de pago', 'Paz y salvo'],
     generateReciboCorte: ['Recibo de corte', 'Paz y salvo'], generateReciboGeneral: ['Recibo de cobro general'],
     generateEstadoLiquidacion: ['Estado de liquidación'], generateEstadoCuentaDiario: ['Estado de cuenta'],
@@ -2092,7 +2146,7 @@ function loansDelCaso(caso) {
     generateConstanciaUnificacion: ['Constancia de unificación'], generateConstanciaCondonacion: ['Constancia de condonación'] };
   const gens = new Set(nombresPorCaso.map(n => n.gen));
   const malRot = nombresPorCaso.filter(n => !(rotuloDe[n.gen] || []).some(r => n.fname.indexOf(r + ' - ') === 0)).map(n => n.caso.nombre + ': ' + n.fname);
-  R.check('P4 cada generador nombra su documento (' + gens.size + ' generadores en los casos)', gens.size === 15 && malRot.length === 0,
+  R.check('P4 cada generador nombra su documento (' + gens.size + ' generadores en los casos)', gens.size === 14 && malRot.length === 0,
           'generadores: ' + gens.size + ' · ' + malRot.slice(0, 4).join(' | '));
   // P5 — el recibo de corte lleva su propio codigo (CT-), ya no el RC- del recibo del cobro.
   const cortes = nombresPorCaso.filter(n => n.gen === 'generateReciboCorte');

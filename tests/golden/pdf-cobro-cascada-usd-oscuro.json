@@ -14,6 +14,7 @@
       "Capital",
       "Cuota",
       "Venció",
+      "Atraso",
       "Te falta"
     ],
     "etiquetas": [
@@ -26,21 +27,20 @@
     ]
   },
   "valores": {
-    "bytes": 10500,
-    "nFilas": 6,
-    "nCeldas": 21,
+    "bytes": 10435,
+    "nFilas": 5,
+    "nCeldas": 20,
     "celdasPorTr": [
       4,
       4,
       4,
-      3,
-      3,
-      3
+      4,
+      4
     ],
-    "nMontos": 12,
-    "hashMontos": "bd33a77b4cb6e5d9e2cdfc319bdae6d4e1be8de5",
-    "hashFname": "254afd6f652112e1bf6a571172341959b7675264",
-    "hashTexto": "7638f755f699983364ab5d2f8178b9a8a29d408c",
+    "nMontos": 11,
+    "hashMontos": "cb7239e25006f93f4ede98041210c54225ac8693",
+    "hashFname": "9db5fdf38f532feae43da9e37c6119cc82f4b3d5",
+    "hashTexto": "4e43f717c675172d570b7746f12da7cbbca9f4fb",
     "clases": [
       "muted",
       "n",
@@ -68,7 +68,6 @@
       "r-tar-s",
       "r-tar-v",
       "r-tip ambar",
-      "r-tot",
       "r-tres",
       "rc-sub"
     ]

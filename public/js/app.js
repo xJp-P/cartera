@@ -30,7 +30,7 @@ import { h, useState, useEffect, useMemo, useCallback, createRoot } from './core
 import { API, setErrorHandler } from './core/api.js';
 import { fmt } from './core/format.js';
 import { properCase, nowStr, addDays } from './core/ui.js';
-import { cobrosDe, imputarCobros, saldoConCaja, pendCuota, computeLiquidacion, gananciaDe, ratioCapitalizado, preguntaInteresMes, periodoEnCursoDe } from './core/dominio.js';
+import { cobrosDe, imputarCobros, pendCuota, computeLiquidacion, gananciaDe, ratioCapitalizado, preguntaInteresMes, periodoEnCursoDe, previoCobro, pasoDePago } from './core/dominio.js';
 import { Ico } from './componentes/iconos.js';
 import { generateCronogramaPDF } from './pdf/cronograma.js';
 import { generateReciboCorte } from './pdf/recibo-corte.js';
@@ -485,10 +485,23 @@ function App(){
 
   // v1.18.1 — se devuelve la promesa para que PayModal pueda liberar su guarda anti
   // doble-submit. Sin el `return`, el modal recibe undefined y la guarda quedaria colgada.
-  var markPay=useCallback(function(id,status,fecha,obs,copRecibido,usdRecibido){
+  // 2026-12-11 (decision del PO): el recibo del boton "Pagó" es el MISMO del cobro en cascada. Se
+  // emite aqui y no en PayModal, porque necesita el credito como quedo: DESPUES del reload, con las
+  // filas ya persistidas (la misma regla que `_doCobroCascada`). `recibo` lo arma PayModal ANTES de
+  // escribir: {antes (la cuota), pre (`previoCobro`), caja, usd}. Sin el, no hay recibo.
+  function _emitirReciboPago(recibo,fresh,fecha,obs){
+    if(!recibo) return;
+    try{
+      var fl=((fresh&&fresh[0])||[]).find(function(x){return x.id===recibo.antes.prestamoId;});
+      var fp=(fresh&&fresh[1])||[];
+      var desp=fp.find(function(p){return p.id===recibo.antes.id;});
+      if(fl&&desp) generateReciboCobro(fl,fp,{fecha:fecha||nowStr(),pasos:[pasoDePago(recibo.antes,desp,recibo.caja,recibo.usd)],pre:recibo.pre,observaciones:obs||''});
+    }catch(e){}
+  }
+  var markPay=useCallback(function(id,status,fecha,obs,copRecibido,usdRecibido,recibo){
     fecha=fecha||null; obs=obs||''; copRecibido=copRecibido||0; usdRecibido=usdRecibido||0;
     return API.put('/api/payments/'+id,{estadoPago:status,fechaRecaudo:status==='Pagado'?(fecha||nowStr()):null,observaciones:obs,montoCOPRecibido:copRecibido,montoUSDRecibido:usdRecibido})
-      .then(function(r){if(!r)return null;return reload().then(function(){return r;});})
+      .then(function(r){if(!r)return null;return reload().then(function(fresh){if(status==='Pagado')_emitirReciboPago(recibo,fresh,fecha,obs);return r;});})
       // v1.18.1: faltaba el guard `if(!r)`. Ante un fallo de API (API.put atrapa el error y
       // resuelve null) este .then corria igual: cerraba el modal y anunciaba "Pago registrado"
       // pese a que la escritura NO se habia hecho. markPartial ya lo tenia bien.
@@ -497,9 +510,9 @@ function App(){
       .then(function(r){if(!r)return null;setPayModal(null);showToast(status==='Pagado'?'Pago registrado':status==='En Mora'?'Marcado en mora':'Estado actualizado');return r;});
   },[reload]);
 
-  var markPartial=useCallback(function(id,monto,fecha,obs,usdRecibido){
+  var markPartial=useCallback(function(id,monto,fecha,obs,usdRecibido,recibo){
     return API.post('/api/payments/'+id+'/partial',{monto:monto,fecha:fecha||nowStr(),observaciones:obs||'',montoUSD:usdRecibido||0})
-      .then(function(r){if(!r)return;return reload().then(function(){return r;});})
+      .then(function(r){if(!r)return;return reload().then(function(fresh){_emitirReciboPago(recibo,fresh,fecha||nowStr(),obs);return r;});})
       // v2.3.0: resuelve con `r` (o null) — ver markPay.
       .then(function(r){if(!r)return null;setPayModal(null);showToast(r.completa?'Pago completado':'Pago parcial registrado ($'+(r.restante||0).toLocaleString('es-CO')+' restante)');return r;});
   },[reload]);
@@ -532,17 +545,16 @@ function App(){
     // (lleva ademas los intereses de esas cuotas). Es el `totalAntes` de `proyeccionCobro`.
     // `pendPorPagar` es la misma cifra cuota por cuota: el recibo suma sus filas ya convertidas a la
     // moneda visible (4.1.4), y en dolares convertir el total daba un centavo distinto.
-    var pendPorPagar=lp.filter(function(p){return !esAbono(p)&&(p.estadoPago==='Pendiente'||p.estadoPago==='En Mora');})
-                      .map(function(p){return pendCuota(p);});
-    var porPagarPre=pendPorPagar.reduce(function(s,x){return s+x;},0);
     // `liq` es el MISMO objeto que `LiquidarModal` acaba de mostrar en pantalla: se pide al
     // helper centralizado sobre el estado PREVIO, que es el que el modal tenia a la vista.
     // Sin esto el Paz y Salvo solo recibia `monto` (= capital pendiente) y titulaba con el,
     // callando los intereses de mora que el deudor SI pago (ver la ficha del Recibo de Abono).
     // Se computa siempre, no solo al liquidar: es barato y el generador decide si lo usa.
-    return {saldo:Math.max(0,orig-capPag),saldoCaja:saldoConCaja(l,lp),cuota:pend.length?pend[0].cuotaTotal:0,cuotas:pend.length,
+    // `saldoCaja`, `cuota`, `pendPorPagar` y `totalPorPagar` salen de `previoCobro`: la misma pieza
+    // con la que el boton "Pagó" toma el estado previo de su recibo.
+    return Object.assign(previoCobro(l,lp),{saldo:Math.max(0,orig-capPag),cuotas:pend.length,
             intereses:pend.reduce(function(s,p){return s+p.interesPeriodo;},0),plazo:l.plazoMeses,
-            totalPorPagar:porPagarPre,pendPorPagar:pendPorPagar,liq:computeLiquidacion(l,lp,{})};
+            liq:computeLiquidacion(l,lp,{})});
   }
   function _doAbono(loanId,monto,fecha,obs,montoUSD,liquidar,recalcMode,recalcValor,genRecibo,intExtra,copRecibido,liqExtra){
     var pre=_snapshotAbono(loanId);

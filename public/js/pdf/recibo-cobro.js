@@ -1,4 +1,12 @@
-// public/js/pdf/recibo-cobro.js — el RECIBO DE PAGO de un cobro en cascada.
+// public/js/pdf/recibo-cobro.js — el RECIBO DE PAGO: el de un cobro en cascada y el del boton "Pagó".
+//
+// ── LOS DOS BOTONES, UN SOLO RECIBO (2026-12-11, decision del PO sobre una maqueta con sus pagos) ──
+// El boton "Pagó" emitia el recibo de v1.x (`generateRecibo`, ya borrado), que el PO encontro seco.
+// Ahora emite este, con UN paso (`pasoDePago`, core/dominio.js), y por eso este recibo sabe ademas:
+// decir "vence el" de una cuota pagada antes de vencer, la puntualidad de un pago que salda una
+// cuota, "sus intereses ya estaban pagados" cuando todo fue a capital, los dias de atraso de lo
+// vencido, y nombrar "Pago único" un prestamo de una sola cuota. El nombre del archivo lleva las
+// cuotas que el pago toco.
 //
 // Un cobro en cascada son N movimientos contra endpoints distintos (`/partial` por cada cuota
 // vencida, `/abono` por el remanente), pero para el cliente fue UNA sola entrega de dinero. Este
@@ -63,6 +71,9 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
   var mon = rbMoneda(loan), uni = mon.uni, fmtUni = mon.fmtUni, money = mon.money, esUSD = mon.esUSD;
   var pre = cobro.pre || {};
   var esIndef = loan.modalidad === 'Intereses';
+  // Un prestamo de UNA sola cuota (Pago unico, Prestamo sin interes) no tiene "cuotas": se nombra por
+  // lo que se pacto, un pago unico (decision del PO, 2026-12-11).
+  var unaCuota = loan.modalidad === 'Prestamo' || loan.modalidad === 'Pago Unico';
   var fechaCobro = cobro.fecha || nowStr();
   var emision = nowStr();
   var anio = String(fechaCobro).slice(0, 4);
@@ -93,6 +104,10 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
   var cong = congeladoAbierto(loan);
   // Una fecha de otro anio lo lleva escrito.
   function fechaV(f){ return f ? (String(f).slice(0, 4) !== anio ? rbLarga(f) : rbMedia(f)) : ''; }
+  // La fecha de una cuota contra el dia del pago: el boton "Pagó" tambien salda cuotas que aun no
+  // vencen, y decir "venció" de una cuota pagada a tiempo seria acusar un atraso que no existe.
+  function cuandoDe(f){ return !f ? '' : (String(f).slice(0, 10) < String(fechaCobro) ? 'venció el ' : 'vence el ') + fechaV(f); }
+  function diasDe(f){ return Math.round((new Date(String(fechaCobro) + 'T12:00:00') - new Date(String(f).slice(0, 10) + 'T12:00:00')) / 86400000); }
 
   // ── 2. COMO SE APLICO TU PAGO: una fila por movimiento ─────────────────────
   // Los importes van en la MONEDA VISIBLE y con su clase (`r-i` interes vencido, `r-m` interes del
@@ -117,8 +132,11 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     // Una cuota que se salda y que antes se condono en parte vale menos que su cuota: sin decirlo,
     // parece un error (post-4.1.6, primera condonacion con monto en produccion).
     var cond = fila ? condonadoDe(fila) : 0;
-    var sub = [(!p.salda && falta > 0) ? 'te faltan ' + money(falta) : '', cond > 0 ? money(cond) + ' de intereses se condonaron' : ''].filter(Boolean).join(' · ');
-    return { c: 'Cuota ' + n + (p.salda ? ' · saldada' : ' · en parte'), sub: sub, cuando: fecha ? 'venció el ' + fechaV(fecha) : '',
+    // Una cuota cuyo interes ya habia cubierto un pago anterior: todo este pago fue a capital, y sin
+    // decirlo la fila parece haberle perdonado los intereses.
+    var yaInt = (x === 0 && cond === 0 && fila && fila.interesPeriodo > 0) ? 'sus intereses ya estaban pagados' : '';
+    var sub = [(!p.salda && falta > 0) ? 'te faltan ' + money(falta) : '', cond > 0 ? money(cond) + ' de intereses se condonaron' : '', yaInt].filter(Boolean).join(' · ');
+    return { c: unaCuota ? 'Pago único' + (p.salda ? ' · saldado' : ' · en parte') : 'Cuota ' + n + (p.salda ? ' · saldada' : ' · en parte'), sub: sub, cuando: cuandoDe(fecha),
       i: x, k: Math.max(0, t - x), ci: 'r-i', ck: 'r-k' };
   });
   // Una columna que ninguna fila usa no se imprime (en solo intereses no hay capital).
@@ -170,7 +188,8 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     // fuera de ellas: la suma anunciaria MENOS deuda de la que hay) ni congelado (solo queda la de
     // cierre).
     var cardTotal = (!esIndef && !cong && totalFaltaU > 0)
-      ? { l: 'Te falta por pagar', v: fmtUni(totalFaltaU), s: antesU > totalFaltaU ? 'antes ' + fmtUni(antesU) : 'todas las cuotas que quedan' } : null;
+      ? { l: 'Te falta por pagar', v: fmtUni(totalFaltaU), s: [loan.plazoMeses > 1 ? 'quedan ' + porPagar.length + ' de ' + loan.plazoMeses + ' cuotas' : '',
+          antesU > totalFaltaU ? '<span style="white-space:nowrap">antes ' + fmtUni(antesU) + '</span>' : (loan.plazoMeses > 1 ? '' : unaCuota ? 'para terminar tu préstamo' : 'todas las cuotas que quedan')].filter(Boolean).join(' · ') } : null;
     if (cardProx && cardTotal && cardProx.v === cardTotal.v && vencidas.length === 0) {
       // Una sola cuota y nada vencido: el total y el proximo pago son el MISMO numero, una tarjeta.
       tar.push({ l: 'Te falta un solo pago', v: cardProx.v, s: cardProx.s });
@@ -184,11 +203,24 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
 
     var notas = '';
     // El pago saldo todo lo vencido: dicho en verde. "Habia mora" = el cobro aplico dinero a cuotas vencidas.
-    var habiaMora = pasos.some(function(p){ return p.tipo === 'partial' && !p.esInteresMes; });
+    // "Quedaste al dia" solo si el pago tenia algo VENCIDO que saldar (una cuota pagada a tiempo no).
+    var habiaMora = pasos.some(function(p){ var f = p.fechaPago || (p.payId && porId[p.payId] ? porId[p.payId].fechaPago : '');
+      return p.tipo === 'partial' && !p.esInteresMes && f && String(f).slice(0, 10) < String(fechaCobro); });
     if (habiaMora && vencidas.length === 0) notas += '<div class="r-tip verde">' + RB_ICONO_OK + '<span><b>Quedaste al día:</b> este pago saldó todo lo vencido.</span></div>';
-    if (vencidas.length) notas += '<div class="r-tip ambar">' + RB_ICONO_TIP + '<span>Para ponerte al día te faltan <b>' + fmtUni(moraU) + '</b> (' +
+    // La puntualidad, cuando el pago salda UNA cuota (lo que decia el recibo viejo del boton "Pagó").
+    var p0 = pasos.length === 1 && pasos[0].tipo === 'partial' && pasos[0].salda && !pasos[0].esInteresMes ? pasos[0] : null;
+    var f0 = p0 ? (p0.fechaPago || (porId[p0.payId] ? porId[p0.payId].fechaPago : '')) : '';
+    if (f0) {
+      var d0 = diasDe(f0);
+      if (d0 < 0) notas += '<div class="r-tip verde">' + RB_ICONO_OK + '<span><b>Pagaste ' + rbPlural(-d0, 'día', 'días') + ' antes</b> del vencimiento. ¡Gracias por tu cumplimiento!</span></div>';
+      else if (d0 === 0) notas += '<div class="r-tip verde">' + RB_ICONO_OK + '<span><b>Pagaste a tiempo.</b> ¡Gracias por tu cumplimiento!</span></div>';
+      else notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Este pago llegó con <b>' + rbPlural(d0, 'día', 'días') + ' de retraso</b>. Procura pagar a tiempo para evitar inconvenientes.</span></div>';
+    }
+    if (vencidas.length && unaCuota) notas += '<div class="r-tip ambar">' + RB_ICONO_TIP + '<span>Te faltan <b>' + fmtUni(moraU) + '</b> para <b>terminar de pagar tu préstamo</b>.</span></div>';
+    else if (vencidas.length) notas += '<div class="r-tip ambar">' + RB_ICONO_TIP + '<span>Para ponerte al día te faltan <b>' + fmtUni(moraU) + '</b> (' +
       rbPlural(vencidas.length, 'cuota vencida', 'cuotas vencidas') + ')' +
-      (prox ? '. Si pagas <b>' + fmtUni(moraU + proxU) + '</b> a más tardar el ' + rbMedia(prox.fechaPago) + ', quedas completamente al día.' : '.') + '</span></div>';
+      (prox ? '. Si pagas <b>' + fmtUni(moraU + proxU) + '</b> a más tardar el ' + rbMedia(prox.fechaPago) + ', quedas completamente al día.'
+            : (!esIndef && !cong ? '. Con ese pago <b>terminas de pagar tu préstamo</b>.' : '.')) + '</span></div>';
     if (cong) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Tu crédito está <b>congelado</b> desde el ' + rbLarga(cong.desde) +
       ': no corren intereses ni se generan cuotas hasta que se descongele.' + (vencidas.length ? ' Lo vencido se sigue debiendo.' : '') + '</span></div>';
     quedoHTML = '<div class="r-sec"><div class="r-sec-t">Así quedó tu crédito</div>' +
@@ -199,14 +231,16 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     if (vencidas.length) {
       // UN formato de fecha en toda la tabla: si alguna fila es de otro anio, todas lo llevan.
       var conAnio = vencidas.some(function(p){ return String(p.fechaPago).slice(0, 4) !== anio; });
-      vencidoHTML = '<div class="r-sec r-venc"><div class="r-sec-t">Lo que está vencido</div><table class="r-t"><thead><tr><th>Cuota</th><th>Venció</th><th class="n">Te falta</th></tr></thead><tbody>' +
+      vencidoHTML = '<div class="r-sec r-venc"><div class="r-sec-t">Lo que está vencido</div><table class="r-t"><thead><tr>' + (unaCuota ? '' : '<th>Cuota</th>') + '<th>Venció</th><th>Atraso</th><th class="n">Te falta</th></tr></thead><tbody>' +
         vencidas.map(function(p){
           var ab = Math.round(p.partialPaid || 0);
-          return '<tr><td>' + p.cuotaN + '</td><td>' + (conAnio ? rbLarga(p.fechaPago) : rbMedia(p.fechaPago)) + '</td><td class="n">' +
+          return '<tr>' + (unaCuota ? '' : '<td>' + p.cuotaN + '</td>') + '<td>' + (conAnio ? rbLarga(p.fechaPago) : rbMedia(p.fechaPago)) + '</td><td>' +
+            rbPlural(Math.max(0, diasDe(p.fechaPago)), 'día', 'días') + '</td><td class="n">' +
             (condonadoDe(p) > 0 ? '<span class="sub">se condonó ' + money(condonadoDe(p)) + '</span>' : '') +
             (ab > 0 ? '<span class="sub">ya abonaste ' + money(ab) + ' de ' + money(p.cuotaTotal) + '</span>' : '') + '<b>' + money(pendCuota(p)) + '</b></td></tr>';
         }).join('') +
-        '<tr class="r-tot"><td colspan="2">Total vencido</td><td class="n">' + fmtUni(moraU) + '</td></tr></tbody></table></div>';
+        // Con una sola cuota vencida el total repetiria su cifra.
+        (vencidas.length > 1 ? '<tr class="r-tot"><td colspan="' + (unaCuota ? 2 : 3) + '">Total vencido</td><td class="n">' + fmtUni(moraU) + '</td></tr>' : '') + '</tbody></table></div>';
     }
   }
 
@@ -249,6 +283,22 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
   ]).join('\n');
 
   // Punto 5 (post-4.0.0): `nombrePdf` arma el nombre (monto y fecha del cobro; el Paz y salvo, el prestamo).
+  // 2026-12-11 (pedido del PO): antes del monto, las cuotas que el pago toco ("cuota 6", "cuotas 2 y 3",
+  // "cuotas 4 a 6"). Un pago unico no tiene cuotas, y un abono a capital no toca ninguna.
+  function cuotasArchivo(){
+    if (unaCuota) return '';
+    var ns = [];
+    pasos.forEach(function(p){
+      if (p.tipo !== 'partial') return;
+      var n = p.payId && porId[p.payId] ? porId[p.payId].cuotaN : p.cuotaN;
+      if (n != null && ns.indexOf(+n) === -1) ns.push(+n);
+    });
+    ns.sort(function(a, b){ return a - b; });
+    if (!ns.length) return '';
+    if (ns.length === 1) return 'cuota ' + ns[0];
+    if (ns.length > 2 && ns[ns.length - 1] - ns[0] === ns.length - 1) return 'cuotas ' + ns[0] + ' a ' + ns[ns.length - 1];
+    return 'cuotas ' + ns.slice(0, -1).join(', ') + ' y ' + ns[ns.length - 1];
+  }
   rbEmitir(html, esPazYSalvo ? nombrePdf('pazYSalvo', loan.nombre, [prestamoArchivo(loan), fechaCobro])
-                             : nombrePdf('reciboCobro', loan.nombre, [montoArchivo(esUSD ? oblUSD : cajaCOP, esUSD), fechaCobro]));
+                             : nombrePdf('reciboCobro', loan.nombre, [cuotasArchivo(), montoArchivo(esUSD ? oblUSD : cajaCOP, esUSD), fechaCobro]));
 }

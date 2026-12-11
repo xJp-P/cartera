@@ -1,0 +1,64 @@
+{
+  "version": 2,
+  "caso": "pago-boton-usd-oscuro",
+  "generador": "generateReciboCobro",
+  "tema": "dark",
+  "entradaHash": "8ce478ce0e44fd536edc07f8bb714d6285b2c517",
+  "estructura": {
+    "docTitle": "Recibo de pago",
+    "h1": [],
+    "cabeceras": [
+      "Concepto",
+      "",
+      "Intereses",
+      "Capital"
+    ],
+    "etiquetas": [
+      "Cómo se aplicó tu pago",
+      "Así quedó tu crédito",
+      "Capital",
+      "Tu próxima cuota",
+      "Te falta por pagar"
+    ]
+  },
+  "valores": {
+    "bytes": 10085,
+    "nFilas": 2,
+    "nCeldas": 8,
+    "celdasPorTr": [
+      4,
+      4
+    ],
+    "nMontos": 9,
+    "hashMontos": "c7beee3fe01077968d5ef3f2cfc119007ddbb8c8",
+    "hashFname": "da66f892bd8541f0f359bc516ac46ccddc9be7a9",
+    "hashTexto": "fcde173d3a18713f452217031f481d9c5ad47092",
+    "clases": [
+      "muted",
+      "n",
+      "r-cab",
+      "r-doc",
+      "r-hero",
+      "r-hero-l",
+      "r-i",
+      "r-k",
+      "r-logo",
+      "r-marca",
+      "r-monto",
+      "r-pie",
+      "r-pie-d",
+      "r-quien",
+      "r-sec",
+      "r-sec-t",
+      "r-sello",
+      "r-t",
+      "r-tar",
+      "r-tar-l",
+      "r-tar-s",
+      "r-tar-v",
+      "r-tip",
+      "r-tip verde",
+      "r-tres"
+    ]
+  }
+}
