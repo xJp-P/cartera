@@ -848,5 +848,11 @@ export const CHANGELOGS = {
     'Estado de liquidación y Paz y salvo con lo condonado: el Estado de liquidación muestra la línea «Intereses condonados por acuerdo» y cuánto se perdona de cada cuota, y el Paz y salvo dice lo condonado aparte del total recibido.',
     'Liquidar un crédito de interés diario: ya se puede (antes daba error). Se cobran todo el interés acumulado y todo el capital en un solo corte, sin interés por adelantado, y sale el Paz y salvo. También puedes condonar parte del interés acumulado.',
     'Liquidar con abonos en una cuota: lo que el cliente ya había abonado a una cuota se conserva, y lo que paga ese día entra completo en Cobros del mes, el Flujo de caja y la Ganancia. El Historial de cada liquidación dice cuánto entró y cuánto fue capital e intereses.'
+  ],
+  '4.3.1': [
+    'Recibo de pago nuevo también en «Pagó»: al registrar el pago de una cuota, completo o en parte, sale el mismo recibo del cobro: cómo se aplicó el pago, si pagaste antes, a tiempo o con días de retraso, cómo quedó el crédito y lo que sigue vencido. En un préstamo de un solo pago dice «Pago único», y el nombre del archivo dice qué cuotas tocó el pago.',
+    'Paz y salvo y recibo de corte con el diseño nuevo: el Paz y salvo de Liquidar deuda y el recibo de un corte de interés diario tienen la misma línea que los demás recibos. El recibo de corte muestra los días por el interés de cada día, cómo quedan el capital y el interés por cobrar, y cuánto costaría cancelarlo hoy. Las cifras no cambian.',
+    'Factura de un pago único: en un préstamo sin interés o de pago único, la factura de cobro dice «Pago único» en vez de «Cuota #1», también en el nombre del archivo. El código FC no cambia, así que las facturas ya entregadas se siguen encontrando.',
+    'Reporte de préstamos activos con total en pesos: bajo «Capital total en la calle», que sigue con pesos y dólares por separado, aparece el total consolidado en pesos, con los dólares a la TRM pactada de cada préstamo y el detalle de cada préstamo en dólares.'
   ]
 };
