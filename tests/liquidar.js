@@ -295,7 +295,7 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     const pdf = FE.captura.pdfs[0];
     const txt = pdf ? pdf.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ') : '';
     R.check(etq + ' el Paz y salvo se emite', !!pdf && /PAZ Y SALVO/.test(txt));
-    R.check(etq + ' titula con lo que entro', txt.indexOf('Total recibido ' + X.fmt(x.L.total).replace(/\u00a0/g, ' ')) !== -1, txt.slice(0, 400));
+    R.check(etq + ' titula con lo que entro', txt.indexOf('Recibimos tu pago ' + X.fmt(x.L.total).replace(/\u00a0/g, ' ')) !== -1, txt.slice(0, 400));
     R.check(etq + ' y su desglose nombra el interes acumulado cubierto',
       txt.indexOf('Interés acumulado cubierto') !== -1 && txt.indexOf(X.fmt(x.L.interesDevengado).replace(/\u00a0/g, ' ')) !== -1);
     await deshacer(etq, S, DIARIO, x);
@@ -402,7 +402,7 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: 1000000, sub } }));
     X.generateReciboAbono(x.despues.loan, x.despues.pays, optsPaz);
     const [paz, pazSin] = FE.captura.pdfs.map(p => plano(p.html));
-    R.check(etq + ' Paz y salvo: titula con lo que entro', !!paz && /PAZ Y SALVO/.test(paz) && paz.indexOf('Total recibido ' + fmtP(x.L.total)) !== -1, paz && paz.slice(0, 500));
+    R.check(etq + ' Paz y salvo: titula con lo que entro', !!paz && /PAZ Y SALVO/.test(paz) && paz.indexOf('Recibimos tu pago ' + fmtP(x.L.total)) !== -1, paz && paz.slice(0, 500));
     R.check(etq + ' Paz y salvo: nombra lo condonado fuera del total recibido',
       paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(1000000)) !== -1 && paz.indexOf('no están en el total recibido') !== -1 &&
       paz.indexOf('lo que quedó tras la condonación') !== -1);

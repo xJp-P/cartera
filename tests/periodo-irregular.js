@@ -1625,6 +1625,13 @@ async function seccionJ() {
     const m = /class="v"[^>]*>([^<]*)</.exec(html.slice(i));
     return m ? m[1].trim() : '(sin valor)';
   };
+  // El Paz y salvo (2026-12-11) es una tabla: el valor de la fila es su celda numerica.
+  const valorFila = (html, rotulo) => {
+    const i = html.indexOf('<td>' + rotulo + '<');
+    if (i === -1) return '(sin fila ' + rotulo + ')';
+    const m = /<td class="n"><span class="[^"]*">([^<]*)</.exec(html.slice(i));
+    return m ? m[1].trim() : '(sin valor)';
+  };
   const HOY = '2026-07-31';
 
   const rutaJ = bdVacia('periodo-irregular-j');
@@ -1766,23 +1773,20 @@ async function seccionJ() {
     // titular, asi que si la mora no tuviera fila propia el capital se la comeria en silencio
     // (imprimiria 3.150.000). Por eso se lee el valor de CADA fila, no la cifra suelta.
     R.check('J4 el Paz y Salvo titula 3.150.000 y su desglose CUADRA: 3.000.000 de capital + 150.000 de mora',
-      CAP.pdfs.length === 1 && paz.indexOf('Total recibido') !== -1 && paz.indexOf(X.fmt(3150000)) !== -1 &&
-      valorDe(paz, 'Aplicado a capital') === X.fmt(3000000) &&
-      valorDe(paz, 'Intereses atrasados consolidados') === X.fmt(150000),
-      { cap: valorDe(paz, 'Aplicado a capital'), mora: valorDe(paz, 'Intereses atrasados consolidados') });
-    // (Eran tres: el formulario de abono a capital tambien lo mostraba, y se borro en 4.1.4.)
-    R.seccion('J6 — las otras dos superficies que muestran el total');
-    // Las tres imprimen la cifra con un subtitulo que la explica. Si la mora entra en el
-    // total y el subtitulo no la nombra, queda un total que su propio desglose no explica:
-    // el Bug #49, otra vez.
+      CAP.pdfs.length === 1 && paz.indexOf('Recibimos tu pago') !== -1 && paz.indexOf(X.fmt(3150000)) !== -1 &&
+      valorFila(paz, 'Aplicado a capital') === X.fmt(3000000) &&
+      valorFila(paz, 'Intereses atrasados consolidados') === X.fmt(150000),
+      { cap: valorFila(paz, 'Aplicado a capital'), mora: valorFila(paz, 'Intereses atrasados consolidados') });
+    // (Eran tres: el formulario de abono a capital tambien lo mostraba, y se borro en 4.1.4; y el
+    // bloque "liquidar hoy" del recibo de un abono que no salda salio el 2026-12-11 con ese recibo.)
+    R.seccion('J6 — la otra superficie que muestra el total');
+    // Imprime la cifra con un subtitulo que la explica. Si la mora entra en el total y el
+    // subtitulo no la nombra, queda un total que su propio desglose no explica: el Bug #49, otra vez.
     CAP.pdfs.length = 0;
     X.generateReciboAbono(l, p, { monto: 500000, fecha: HOY, liquidar: false,
       pre: { saldo: 3000000, saldoCaja: 3000000, cuota: fila.cuotaTotal, cuotas: 1, intereses: 0, plazo: 0,
              liq: X.computeLiquidacion(l, p, {}) } });
-    const rec = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
-    R.check('J6 el Recibo de Abono: su bloque "liquidar hoy" la nombra y su cifra la incluye',
-      CAP.pdfs.length === 1 && rec.indexOf('Quieres liquidar la deuda hoy') !== -1 &&
-      rec.indexOf('+ mora consolidada ' + X.fmt(150000)) !== -1 && rec.indexOf(X.fmt(3150000)) !== -1, rec.length);
+    R.eq('J6 un abono que NO salda ya no emite el recibo viejo (solo queda el Paz y salvo)', CAP.pdfs.length, 0);
     // 3.5.0: el perfil del deudor es ahora un panel lateral (DeudorPanel), y su cifra
     // "Liquidar hoy" se lee del componente REAL, no de su codigo fuente.
     const dp = montar(X.DeudorPanel, { deudor: { nombre: l.nombre, cedula: l.cedula, telefono: l.telefono },

@@ -251,6 +251,19 @@ export function rbRejilla(tarjetas){
   return '<div class="' + (tarjetas.length >= 3 ? 'r-tres' : tarjetas.length === 2 ? 'r-dos' : 'r-uno') + '">' + tarjetas.join('') + '</div>';
 }
 
+// ── La franja PAZ Y SALVO (2026-12-11) ──────────────────────────────────────
+// La comparten el Paz y salvo de un cobro (`recibo-cobro.js`) y el de una liquidacion
+// (`recibo-abono.js`): certifican lo mismo, y los dos nombran el prestamo que se cancelo (monto,
+// modalidad y fecha) para que el papel diga CUAL, si el cliente tiene mas de uno. El salto de linea
+// entre las dos reglas es el separador que tenian como dos elementos del HTML: sin el, los documentos
+// que no cambiaron moverian un byte.
+export var RB_PAZ_CSS = '.r-paz{margin-top:12px;padding:12px 18px;border-radius:14px;border:1px solid var(--r-green-bd);background:var(--r-green-bg);font-size:13.5px}\n' +
+  '.r-paz-t{font-size:15px;font-weight:700;letter-spacing:.08em;color:var(--r-green);margin-bottom:3px}';
+export function rbPazYSalvo(loan, montoTxt, modalidadTxt){
+  return '<div class="r-paz"><div class="r-paz-t">PAZ Y SALVO</div><div>Con este pago queda <b>cancelada la totalidad</b> de tu préstamo de ' + montoTxt +
+    ' (' + rbEsc(modalidadTxt) + (loan.fechaInicio ? ', del ' + rbLarga(loan.fechaInicio) : '') + '). No queda saldo pendiente.</div></div>';
+}
+
 // ── La barra de cuotas del credito ──────────────────────────────────────────
 // Un segmento por cuota del cronograma, en orden: pagada (verde), vencida (rojo), la proxima
 // (azul, solo si se pide) y por venir (gris). Lo ya abonado a una cuota sin saldar se pinta

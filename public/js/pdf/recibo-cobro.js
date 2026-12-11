@@ -46,9 +46,10 @@ import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
 import { saldoConCaja, esDiario, pendCuota, condonadoDe, congeladoAbierto, cierreDeCuota } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
+import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbCorta, rbEsc, rbCampoValido, rbPlural, rbPrimerNombre, rbIniciales,
-         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
+         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
 
 // `cobro` = { fecha, pasos, pre, observaciones }
 //   - pasos: los del orquestador ya aplicados. Cada uno trae `obligacionCOP` (deuda
@@ -151,10 +152,8 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
         (conI ? celda(f.i, f.ci) : '') + (conK ? celda(f.k, f.ck) : '') + '</tr>';
     }).join('') + '</tbody></table></div>';
 
-  // ── PAZ Y SALVO ────────────────────────────────────────────────────────────
-  var pazHTML = esPazYSalvo
-    ? '<div class="r-paz"><div class="r-paz-t">PAZ Y SALVO</div><div>Con este pago queda <b>cancelada la totalidad</b> de tu crédito. No queda saldo pendiente.</div></div>'
-    : '';
+  // ── PAZ Y SALVO: la misma franja del de una liquidacion, con el prestamo que se cancelo ──────
+  var pazHTML = esPazYSalvo ? rbPazYSalvo(loan, esUSD ? fmtUSD(loan.montoOrigen) : fmt(loan.montoOrigen), opModalidad(loan.modalidad)) : '';
 
   // ── 3-4. ASI QUEDO TU CREDITO y LO QUE ESTA VENCIDO ────────────────────────
   var quedoHTML = '', vencidoHTML = '';
@@ -264,8 +263,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     '.r-tip.ambar{background:var(--r-amber-bg);color:var(--r-amber)}',
     '.r-tip.ambar svg{color:var(--r-amber)}',
     '.r-tip.verde b,.r-tip.ambar b{color:inherit}',
-    '.r-paz{margin-top:12px;padding:12px 18px;border-radius:14px;border:1px solid var(--r-green-bd);background:var(--r-green-bg);font-size:13.5px}',
-    '.r-paz-t{font-size:15px;font-weight:700;letter-spacing:.08em;color:var(--r-green);margin-bottom:3px}',
+    RB_PAZ_CSS,
     '.r-obs{margin-top:8px;font-size:12px;color:var(--r-muted)}',
     '</style></head><body>' + RB_MARCO_ABRE,
     rbCabecera(esPazYSalvo ? 'Paz y salvo' : 'Recibo de pago', codigo, emision),

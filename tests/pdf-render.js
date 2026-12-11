@@ -606,28 +606,6 @@ const CASOS = [
                                            paysParcial, config.datos_pago, {}),
     contiene: ['Desglose de lo que falta', 'Ya abonaste', 'Total pendiente'] },
 
-  // ── generateReciboAbono — variantes completa / corta / paz y salvo ────────────────────
-  { nombre: 'abono-capint-cop-mantener', gen: 'generateReciboAbono', tema: 'light', celdas: 6,
-    entrada: () => ({ loanId: '1776205975507jkph', monto: 560000, mode: 'mantener', tema: 'light' }),
-    ejecutar: () => S.generateReciboAbono(L('1776205975507jkph'), pays, {
-      monto: 560000, fecha: '2026-07-18', recalcMode: 'mantener',
-      pre: snapshotPrevio(L('1776205975507jkph'), pays, 560000) }),
-    contiene: ['Impacto del abono', 'Cronograma actualizado', 'Recálculo aplicado', 'AB-'] },
-
-  { nombre: 'abono-capint-usd-modificarplazo', gen: 'generateReciboAbono', tema: 'dark', celdas: 6,
-    entrada: () => ({ loanId: '1782151590658w66y', monto: 1000000, usd: 271.66, mode: 'modificarPlazo', tema: 'dark' }),
-    ejecutar: () => S.generateReciboAbono(L('1782151590658w66y'), pays, {
-      monto: 1000000, montoUSD: 271.66, fecha: '2026-07-20', recalcMode: 'modificarPlazo',
-      pre: snapshotPrevio(L('1782151590658w66y'), pays, 1000000) }),
-    contiene: ['Plazo restante', 'USD $', '--r-bg:#000000'] },
-
-  { nombre: 'abono-corta-intereses-cop', gen: 'generateReciboAbono', tema: 'light', celdas: null,
-    entrada: () => ({ loanId: '1773656070840', monto: 100000, mode: 'mantener', tema: 'light' }),
-    ejecutar: () => S.generateReciboAbono(L('1773656070840'), pays, {
-      monto: 100000, fecha: '2026-07-20', recalcMode: 'mantener',
-      pre: snapshotPrevio(L('1773656070840'), pays, 100000) }),
-    contiene: ['Resumen', 'Nuevo saldo pendiente'] },
-
   // ── generateReciboCobro — el RECIBO DE PAGO de un cobro en cascada ─────────────────────
   // post-4.1.6 (opcion A del PO sobre un prototipo con su cobro real): la gemela de la Propuesta.
   // Una cifra protagonista (lo que entro), "Como se aplico tu pago" en una TABLA (una fila por
@@ -861,19 +839,17 @@ const CASOS = [
     contiene: ['r-monto mixto', ' + USD $', 'Crédito 2', 'de interés diario no está en este documento', 'r-deuda'],
     noContiene: ['Crédito 3', 'Tus opciones de pago'] },
 
-  { nombre: 'abono-paz-y-salvo', gen: 'generateReciboAbono', tema: 'light', celdas: null,
+  // ── generateReciboAbono — el PAZ Y SALVO (2026-12-11: con la linea de los recibos) ──────────
+  // Las variantes de un abono que no salda (impacto, cronograma actualizado, "Resumen") salieron: solo
+  // las emitia `AbonoModal`, borrado en 4.1.4. Un abono que salda sin liquidar titula con el abono.
+  { nombre: 'abono-paz-y-salvo', gen: 'generateReciboAbono', tema: 'light', celdas: [2],
     entrada: () => ({ loanId: '1773652420812', monto: 200000, mode: 'mantener', tema: 'light' }),
     ejecutar: () => S.generateReciboAbono(L('1773652420812'), pays, {
       monto: 200000, fecha: '2026-07-20', recalcMode: 'mantener',
       pre: snapshotPrevio(L('1773652420812'), pays, 200000) }),
-    contiene: ['PAZ Y SALVO', 'Paz y Salvo'] },
-
-  { nombre: 'abono-capint-parcial-fijarcuota', gen: 'generateReciboAbono', tema: 'light', celdas: 6,
-    entrada: () => ({ loanId: LOAN_PARCIAL, monto: 400000, mode: 'fijarCuota', parcial: true, tema: 'light' }),
-    ejecutar: () => S.generateReciboAbono(L(LOAN_PARCIAL), paysParcial, {
-      monto: 400000, fecha: '2026-07-30', recalcMode: 'fijarCuota',
-      pre: snapshotPrevio(L(LOAN_PARCIAL), paysParcial, 400000) }),
-    contiene: ['Nueva cuota fija', 'ya abonado', 'TOTAL A PAGAR'] },
+    contiene: ['PAZ Y SALVO', 'Paz y salvo', 'Recibimos tu pago', 'Aplicado a capital', 'cancelada la totalidad', 'r-sello'],
+    // Lo del recibo viejo que no vuelve: el titular del abono y su "Resumen".
+    noContiene: ['Abono recibido a capital', 'Saldo anterior', 'Impacto del abono', 'Cronograma actualizado', 'class="ab-'] },
 
   // -- El Paz y Salvo de una LIQUIDACION declara la CAJA, no el capital --------------------
   // El defecto salio de produccion: un cierre por $1.473.036 se imprimio como "ABONO RECIBIDO
@@ -881,14 +857,14 @@ const CASOS = [
   // que envia `LiquidarModal` no es la caja NI ninguna fila persistida — el backend lo parte
   // entre la fila `-ab-` y las cuotas vencidas para no contarlo dos veces (Bug #35)—, asi que
   // titular con el era describir un movimiento que no existe.
-  { nombre: 'abono-liquidacion-con-mora', gen: 'generateReciboAbono', tema: 'light', celdas: null,
+  { nombre: 'abono-liquidacion-con-mora', gen: 'generateReciboAbono', tema: 'light', celdas: [2],
     entrada: () => ({ loanId: '1773656070840', liquidar: true, intExtra: 40000, tema: 'light' }),
     ejecutar: () => S.generateReciboAbono(finalizado(L('1773656070840')), pays,
       optsLiquidacion(L('1773656070840'), pays, 40000)),
     // Capital 400.000 + mora 40.000 + mes en curso 40.000 = 480.000 de caja. La cifra va
     // literal: es el aserto que se pone rojo si el hero vuelve a declarar solo el capital.
-    contiene: ['Total recibido', '480.000', 'Liquidación pagada por', 'Cómo se aplicó tu pago',
-               'ab-dsg', 'Aplicado a capital', 'Intereses atrasados cubiertos',
+    contiene: ['Recibimos tu pago', '480.000', 'Cómo se aplicó tu pago',
+               'Aplicado a capital', 'Intereses atrasados cubiertos',
                'Interés del mes en curso', 'PAZ Y SALVO'],
     // Lo que el titular dejo de decir. 'Saldo anterior' y 'Abono aplicado' son las dos filas
     // del Resumen viejo, que imprimian por tercera vez la misma cifra de capital y volvian a
@@ -906,26 +882,26 @@ const CASOS = [
   // del capital): con el valor exacto las cifras cuadran por casualidad y el caso no probaria
   // nada. Es el mismo recurso de `cobro-hero-un-solo-pago`, que arma en memoria un estado que
   // el fixture no tiene.
-  { nombre: 'abono-liquidacion-usd-oscuro', gen: 'generateReciboAbono', tema: 'dark', celdas: null,
+  { nombre: 'abono-liquidacion-usd-oscuro', gen: 'generateReciboAbono', tema: 'dark', celdas: [2],
     entrada: () => ({ loanId: '1782151590658w66y', liquidar: true, intExtra: 387370, tema: 'dark' }),
     ejecutar: () => S.generateReciboAbono(finalizado(L('1782151590658w66y')), pays,
       optsLiquidacion(L('1782151590658w66y'), pays, 387370)),
-    contiene: ['Total recibido', 'USD $1,537.37', 'USD $1,326.90', 'USD $105.24', 'USD $105.23',
+    contiene: ['Recibimos tu pago', 'USD $1,537.37', 'USD $1,326.90', 'USD $105.24', 'USD $105.23',
                'Cómo se aplicó tu pago', 'Intereses atrasados cubiertos',
                'Interés del mes en curso', '--r-bg:#000000'],
     // 1.326,89 es lo que imprimiria el capital sin reconciliar: es el aserto que se pone rojo
     // si alguien vuelve a formatear cada rubro por separado.
     noContiene: ['Abono recibido a capital', 'USD $1,326.89'] },
 
-  // ANTI-TRIVIAL de los dos anteriores: sin intereses el total ES el capital, asi que el
-  // desglose NO se dibuja y el titular vuelve a ser el de un abono. Es lo que impide
-  // "arreglar" los de arriba imprimiendo el bloque siempre: quitar el gate pone rojo este.
-  { nombre: 'abono-liquidacion-sin-intereses', gen: 'generateReciboAbono', tema: 'light', celdas: null,
+  // ANTI-TRIVIAL de los dos anteriores: sin intereses el total ES el capital, asi que la tabla
+  // tiene UNA fila, la del capital. Es lo que impide "arreglar" los de arriba imprimiendo las
+  // filas de interes siempre: dibujarlas sin valor pone rojo este.
+  { nombre: 'abono-liquidacion-sin-intereses', gen: 'generateReciboAbono', tema: 'light', celdas: [2],
     entrada: () => ({ loanId: '1782872189716p6cz', liquidar: true, intExtra: 0, tema: 'light' }),
     ejecutar: () => S.generateReciboAbono(finalizado(L('1782872189716p6cz')), pays,
       optsLiquidacion(L('1782872189716p6cz'), pays, 0)),
-    contiene: ['PAZ Y SALVO', 'Abono recibido a capital', 'Saldo anterior'],
-    noContiene: ['Total recibido', 'Cómo se aplicó tu pago', 'ab-dsg'] },
+    contiene: ['PAZ Y SALVO', 'Recibimos tu pago', 'Aplicado a capital'],
+    noContiene: ['Intereses atrasados cubiertos', 'Interés del mes en curso', 'Abonos parciales ya recibidos', 'Abono recibido a capital'] },
 
   // ── generateEstadoLiquidacion — desglose + respaldo, con y sin el mes opcional ────────
   // `hasta` se pasa SIEMPRE fijo: el valor de liquidacion depende del dia, asi que sin
