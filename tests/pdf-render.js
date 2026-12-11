@@ -580,7 +580,7 @@ const CASOS = [
     entrada: () => ({ loanId: '1773655076017', cuotaN: 4, tema: 'light' }),
     ejecutar: () => S.generateFacturaCobro(cuota('1773655076017', 4), L('1773655076017'),
                                            pays, config.datos_pago, {}),
-    contiene: ['Aviso de mora', 'Cómo pagar', 'FC-'] },
+    contiene: ['Aviso de mora', 'Cómo pagar', 'FC-', 'Cuota #4', 'Desglose de la cuota', 'Valor de la cuota'] },
 
   { nombre: 'factura-usd-mora', gen: 'generateFacturaCobro', tema: 'dark', celdas: null,
     entrada: () => ({ loanId: '1782151590658w66y', cuotaN: 2, tema: 'dark' }),
@@ -592,7 +592,9 @@ const CASOS = [
     entrada: () => ({ loanId: '1783874778375ziu4', cuotaN: 1, tema: 'light' }),
     ejecutar: () => S.generateFacturaCobro(cuota('1783874778375ziu4', 1), L('1783874778375ziu4'),
                                            pays, config.datos_pago, {}),
-    contiene: ['Recordatorio', 'HOY'] },
+    // 2026-12-11 (decision del PO): un prestamo de una sola cuota se cobra como «Pago único».
+    contiene: ['Recordatorio', 'HOY', 'Pago único', 'Desglose del pago', 'Valor del pago', 'el día de tu pago', 'este pago vence'],
+    noContiene: ['Cuota #', 'esta cuota', 'tu cuota'] },
 
   { nombre: 'factura-transitoria-proxima', gen: 'generateFacturaCobro', tema: 'light', celdas: null,
     entrada: () => ({ loanId: '1782872189716p6cz', cuotaN: 1, tema: 'light' }),
@@ -2104,6 +2106,7 @@ function loansDelCaso(caso) {
     'crono-capint-usd-mora': 'Cronograma - Gabriela Rios - préstamo USD $1,600.00 - 2026-07-31',
     'reporte-activos-claro': 'Reporte de préstamos activos - 2026-07-31',
     'factura-mora-cop': 'Factura de cobro - Elena Vargas - cuota 4 - vence 2026-03-07',
+    'factura-hoy-pagounico': 'Factura de cobro - ' + L('1783874778375ziu4').nombre + ' - vence ' + cuota('1783874778375ziu4', 1).fechaPago,
     'pago-boton-completo-cop': 'Recibo de pago - ' + L('1776205975507jkph').nombre + ' - cuota 4 - $393.610 - 2026-08-14',
     'pago-boton-pago-unico-usd': 'Recibo de pago - ' + L('1784667444678qsmr').nombre + ' - USD $120.00 - 2026-08-07',
     'cobro-paz-y-salvo': 'Paz y salvo - Bruno Salgado - préstamo $400.000 - 2026-07-20',
@@ -2114,6 +2117,12 @@ function loansDelCaso(caso) {
   const faltan = Object.keys(esperados).filter(k => !(k in vistos));
   R.check('P3 ANTI-VACIO: los casos de referencia existen', faltan.length === 0, faltan.join(', '));
   R.eq('P3 los nombres de referencia, literales', Object.keys(esperados).map(k => vistos[k]), Object.keys(esperados).map(k => esperados[k]));
+  // P3b — la factura de un pago único cambió el texto, NO el código FC: se recalcula al imprimir y al
+  // buscar, así que cambiarlo dejaría sin encontrar las facturas ya entregadas (doctrina de 3.7.0).
+  const fPU = nombresPorCaso.filter(n => n.caso.nombre === 'factura-hoy-pagounico')[0];
+  const codPU = S.facturaCode(cuota('1783874778375ziu4', 1));
+  R.check('P3b la factura de un pago único conserva su código FC de cuota 01 (' + codPU + ')',
+          !!fPU && /^FC-.+-01$/.test(codPU) && fPU.html.indexOf(codPU) !== -1, codPU);
   // Cada generador por su rotulo (los 14), sobre los casos.
   const rotuloDe = { generateCronogramaPDF: ['Cronograma'], generateReportePrestamosPDF: ['Reporte de préstamos activos'],
     generateFacturaCobro: ['Factura de cobro'], generateFacturaCobroDiario: ['Factura de cobro'],

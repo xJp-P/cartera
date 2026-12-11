@@ -60,6 +60,11 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
   function moneyYaPag(){ return (esUSD && usdRec > 0) ? fmtUSD(usdRec) : money(yaPag); }
   // Cuota transitoria (v1.14.0): interes prorrateado por cambio de dia de pago
   var esTransitoria = !!(pay.extraConsolidado && pay.extraConsolidado !== 0);
+  // 2026-12-11 (decision del PO): un prestamo de UNA sola cuota (Prestamo, Pago Unico) no se cobra
+  // como «Cuota #1» sino como «Pago único», igual que en el recibo de pago. El codigo FC- NO cambia:
+  // se recalcula al imprimir y al buscar, y cambiarlo dejaria sin encontrar las facturas ya entregadas.
+  var unaCuota = loan.modalidad === 'Prestamo' || loan.modalidad === 'Pago Unico';
+  var estePago = unaCuota ? 'este pago' : 'esta cuota';
 
   // Rediseño v4: la paleta del papel de recibo-estilo.js, en el tema de la app. El color del
   // aviso sigue al estado de la cuota: rojo vencida, ambar hoy, azul proxima.
@@ -71,23 +76,23 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
   if (dr > 0) {
     heroLabel = 'Aviso de mora';
     heroBig = '<div class="rc-hero-days">' + dr + '<span>' + (dr === 1 ? 'día' : 'días') + '</span></div>';
-    heroMsg = 'Estás atrasado <b>' + dr + ' ' + (dr === 1 ? 'día' : 'días') + '</b> con el pago de esta cuota.';
+    heroMsg = 'Estás atrasado <b>' + dr + ' ' + (dr === 1 ? 'día' : 'días') + '</b> con ' + (unaCuota ? 'este pago' : 'el pago de esta cuota') + '.';
   } else if (dr === 0) {
     heroLabel = 'Recordatorio';
     heroBig = '<div class="rc-hero-days" style="font-size:28px;letter-spacing:0">HOY</div>';
-    heroMsg = '<b>Hoy</b> es el día de pago de tu cuota.';
+    heroMsg = '<b>Hoy</b> es el día de ' + (unaCuota ? 'tu pago' : 'pago de tu cuota') + '.';
   } else {
     var faltan = -dr;
     heroLabel = 'Aviso de próximo vencimiento';
     heroBig = '<div class="rc-hero-days">' + faltan + '<span>' + (faltan === 1 ? 'día' : 'días') + '</span></div>';
-    heroMsg = 'Tu cuota vence en <b>' + faltan + ' ' + (faltan === 1 ? 'día' : 'días') + '</b>.';
+    heroMsg = (unaCuota ? 'Tu pago' : 'Tu cuota') + ' vence en <b>' + faltan + ' ' + (faltan === 1 ? 'día' : 'días') + '</b>.';
   }
   // Proxima accion: exige el pago para la FECHA DE VENCIMIENTO REAL (sin dias de gracia)
   var proxAccion = dr > 0
-    ? '<b>Acción requerida:</b> el plazo de pago venció el <b>' + fmtD(pay.fechaPago) + '</b>. Regulariza esta cuota de inmediato para evitar mayores intereses de mora.'
+    ? '<b>Acción requerida:</b> el plazo de pago venció el <b>' + fmtD(pay.fechaPago) + '</b>. Regulariza ' + estePago + ' de inmediato para evitar mayores intereses de mora.'
     : dr === 0
-    ? '<b>Acción requerida:</b> el pago de esta cuota vence <b>hoy, ' + fmtD(pay.fechaPago) + '</b>. Realiza el pago durante el día.'
-    : '<b>Próxima acción:</b> ten lista esta cuota para su pago a más tardar el <b>' + fmtD(pay.fechaPago) + '</b>.';
+    ? '<b>Acción requerida:</b> ' + (unaCuota ? 'este pago' : 'el pago de esta cuota') + ' vence <b>hoy, ' + fmtD(pay.fechaPago) + '</b>. Realiza el pago durante el día.'
+    : '<b>Próxima acción:</b> ' + (unaCuota ? 'ten listo este pago' : 'ten lista esta cuota para su pago') + ' a más tardar el <b>' + fmtD(pay.fechaPago) + '</b>.';
 
   // En prestamos USD el cliente paga en dolares -> el USD es la moneda protagonista y UNICA del
   // recibo (sin la doble fila COP+USD que duplicaba el alto de la columna). En COP se muestra COP.
@@ -177,7 +182,7 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
     '<div><div class="rc-deudor-name">' + esc(pay.nombreCliente) + '</div>' + (deudorMeta ? '<div class="rc-deudor-meta">' + deudorMeta + '</div>' : '') + '</div>',
     '<div class="rc-total"><div class="rc-total-label">Total a pagar</div>',
     '<div class="rc-total-amt">' + moneyPend() + '</div>',
-    '<div style="margin-top:8px"><span class="rc-total-chip">Cuota #' + pay.cuotaN + '</span>' + (esTransitoria ? ' <span style="font-size:11px;color:' + C.amber + ';font-weight:600">(Cuota Transitoria / Interés Prorrateado)</span>' : '') + '</div>',
+    '<div style="margin-top:8px"><span class="rc-total-chip">' + (unaCuota ? 'Pago único' : 'Cuota #' + pay.cuotaN) + '</span>' + (esTransitoria ? ' <span style="font-size:11px;color:' + C.amber + ';font-weight:600">(Cuota Transitoria / Interés Prorrateado)</span>' : '') + '</div>',
     (yaPag > 0 ? '<div class="rc-total-sub">Ya abonaste ' + moneyYaPag() + ' de ' + money(pay.cuotaTotal) + '</div>' : ''),
     '<div class="rc-total-dates">',
     '<div class="rc-tdate"><div class="rc-tdate-lab">' + (dr > 0 ? 'Venció el' : dr === 0 ? 'Vence hoy' : 'Vence el') + '</div><div class="rc-tdate-val" style="color:' + heroC.ac + '">' + fmtD(pay.fechaPago) + '</div></div>',
@@ -186,10 +191,10 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
     // Fase 3: con un parcial en curso el desglose muestra lo que AUN SE DEBE, no la composicion
     // nominal. Antes imprimia $227.574 de interes + $222.426 de capital bajo un "Total a pagar" de
     // $50.000: cobraba un interes que el parcial ya habia cubierto y las filas no sumaban el total.
-    '<div class="rc-stitle">' + (yaPag > 0 ? 'Desglose de lo que falta' : 'Desglose de la cuota') + '</div><div>',
+    '<div class="rc-stitle">' + (yaPag > 0 ? 'Desglose de lo que falta' : unaCuota ? 'Desglose del pago' : 'Desglose de la cuota') + '</div><div>',
     (pend.interes > 0 ? rowHTML(esTransitoria ? 'Interés prorrateado' : 'Interés del periodo', pend.interes) : ''),
     (pend.capital > 0 ? '<div class="rc-row"><span class="rc-lab">Abono a capital</span><span class="rc-val">' + moneyCapital() + '</span></div>' : ''),
-    '<div class="rc-row rc-row-tot"><span class="rc-lab">' + (yaPag > 0 ? 'Total pendiente' : 'Valor de la cuota') + '</span><span class="rc-val">' + moneyPend() + '</span></div></div>',
+    '<div class="rc-row rc-row-tot"><span class="rc-lab">' + (yaPag > 0 ? 'Total pendiente' : unaCuota ? 'Valor del pago' : 'Valor de la cuota') + '</span><span class="rc-val">' + moneyPend() + '</span></div></div>',
     '<div class="rc-stitle">Detalle del préstamo</div><div class="rc-panel">',
     '<div class="rc-row"><span class="rc-lab">Modalidad</span><span class="rc-val">' + esc(opModalidad(loan.modalidad)) + '</span></div>',
     '<div class="rc-row"><span class="rc-lab">Monto original</span><span class="rc-val">' + (esUSD ? fmtUSD(loan.montoOrigen) : fmt(loan.montoOrigen)) + '</span></div>',
@@ -204,8 +209,9 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
   ].join('\n');
 
   if (window.electronAPI && window.electronAPI.printPDF) {
-    // Punto 5 (post-4.0.0): la cuota y su vencimiento (el codigo FC- sigue dentro del documento).
-    window.electronAPI.printPDF(html, nombrePdf('factura', (loan && loan.nombre) || pay.nombreCliente, ['cuota ' + pay.cuotaN, 'vence ' + pay.fechaPago]));
+    // Punto 5 (post-4.0.0): la cuota y su vencimiento (el codigo FC- sigue dentro del documento). Un
+    // pago unico no nombra cuota (como el recibo de pago): solo el vencimiento.
+    window.electronAPI.printPDF(html, nombrePdf('factura', (loan && loan.nombre) || pay.nombreCliente, (unaCuota ? [] : ['cuota ' + pay.cuotaN]).concat(['vence ' + pay.fechaPago])));
   } else {
     var w = window.open('', '_blank', 'width=560,height=760');
     w.document.write(html); w.document.close();
