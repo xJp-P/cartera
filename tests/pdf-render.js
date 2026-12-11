@@ -531,7 +531,7 @@ const CASOS = [
   { nombre: 'reporte-activos-claro', gen: 'generateReportePrestamosPDF', tema: 'light', celdas: 8,
     entrada: () => ({ todos: true, tema: 'light', dark: false }),
     ejecutar: () => S.generateReportePrestamosPDF(loans, pays, temaOscuro()),
-    contiene: ['Capital total en la calle', 'Referencia de estados', 'mora-sub'] },
+    contiene: ['Capital total en la calle', 'Referencia de estados', 'mora-sub', 'Total consolidado en pesos'] },
 
   // Este caso es el unico que ejercita `saldoMora`/`saldoMoraUSD`: los parciales inyectados
   // sobre cuotas EN MORA hacen que las sub-filas rojas anoten "abonado X de Y" y que tanto el
@@ -539,7 +539,7 @@ const CASOS = [
   { nombre: 'reporte-activos-oscuro-parcial', gen: 'generateReportePrestamosPDF', tema: 'dark', celdas: 8,
     entrada: () => ({ todos: true, parcial: true, tema: 'dark', dark: true }),
     ejecutar: () => S.generateReportePrestamosPDF(loans, paysParcial, temaOscuro()),
-    contiene: ['Capital total en la calle', '--r-bg:#000000', 'abonado ', ' + USD $', 'pesos y dólares por separado'],
+    contiene: ['Capital total en la calle', '--r-bg:#000000', 'abonado ', ' + USD $', 'pesos y dólares por separado', 'Total consolidado en pesos'],
     noContiene: ['Incluye', '#0d1117'] },
 
   // ── El recibo del boton "Pagó" (2026-12-11): el del cobro, con UN paso (ver `pagoBoton`) ─────
@@ -1489,14 +1489,68 @@ function loansDelCaso(caso) {
          { cop: pesoDe(totS), usd: centDe(totS), texto: / \+ USD \$/.test(totS) }, { cop: sS.cop, usd: sS.usd, texto: true });
     R.eq('N6 reporte mixto (' + etq + ') · total vencido = suma de las ' + moras.length + ' cuotas en mora, cada moneda por su lado',
          { cop: pesoDe(totV), usd: centDe(totV) }, { cop: sV.cop, usd: sV.usd });
-    R.check('N6 reporte mixto (' + etq + ') · avisa que las dos monedas no se suman, y ya no dice "Incluye"',
-            /pesos y dólares por separado: no se suman entre sí/.test(rep.texto) && !/Incluye/.test(rep.texto), totS);
+    R.check('N6 reporte mixto (' + etq + ') · avisa que van por separado y que abajo va todo en pesos, y ya no dice "Incluye"',
+            /pesos y dólares por separado; abajo, todo en pesos/.test(rep.texto) && !/Incluye/.test(rep.texto), totS);
   }
   // Una cartera solo en pesos queda como siempre: un solo total, sin el aviso de las dos monedas.
   const repCOP = emitir(() => S.generateReportePrestamosPDF(loans.filter(l => l.moneda !== 'USD'), pays, false));
   R.check('N6 una cartera solo en pesos: totales en pesos, sin "+ USD" ni el aviso',
-          /Total vencido: \$\s[\d.]+ /.test(repCOP.texto) && !/USD/.test(repCOP.texto) && !/no se suman/.test(repCOP.texto),
+          /Total vencido: \$\s[\d.]+ /.test(repCOP.texto) && !/USD/.test(repCOP.texto) && !/por separado/.test(repCOP.texto),
           (/Total vencido:[^·]{0,30}/.exec(repCOP.texto) || [''])[0]);
+
+  // N7 — el total consolidado en pesos (2026-12-11, decision del PO sobre una maqueta). Los dolares van a la
+  // TRM PACTADA de cada prestamo: es el saldo en pesos de su fila, asi que el consolidado es el "En la calle"
+  // del Resumen mas el interes devengado de los creditos abiertos (que su fila suma, regla de 2.5.0). Se lee
+  // del documento impreso y se compara con los totales separados de arriba.
+  const numTxt = t => +String(t).replace(/[^\d]/g, '');
+  for (const [etq, arr] of [['datos del fixture', pays], ['con un parcial sobre mora', paysParcial]]) {
+    const rep = emitir(() => S.generateReportePrestamosPDF(loans, arr, false));
+    const totS = sinTags((/font-size:24px;[^"]*">([^<]*)<\/div>/.exec(rep.html) || [, ''])[1]);
+    const cons = numTxt((/class="ra-cons-v"[^>]*>([^<]*)</.exec(rep.html) || [, ''])[1]);
+    const lCOP = /Préstamos en pesos \((\d+)\)<\/span><span[^>]*>([^<]*)</.exec(rep.html) || [];
+    const lUSD = /Préstamos en dólares \((\d+)\) &middot; (USD \$[\d,]+\.\d{2})<\/span><span[^>]*>([^<]*)</.exec(rep.html) || [];
+    const det = [...rep.html.matchAll(/class="ra-cons-usd"[^>]*><span>([^<]*) &middot; (USD \$[\d,]+\.\d{2}) a TRM \$ ([\d.,]+)<\/span><span[^>]*>([^<]*)</g)]
+      .map(m => ({ nombre: m[1], usd: centDe(m[2]), trm: +m[3].replace(/\./g, '').replace(',', '.'), cop: numTxt(m[4]) }));
+    const usdAct = loans.filter(l => l.estado === 'Activo' && l.moneda === 'USD');
+    R.check('N7 consolidado (' + etq + ') · ANTI-VACIO: el bloque trae su total, las dos lineas y un renglon por prestamo en dolares',
+            cons > 0 && lCOP.length === 3 && lUSD.length === 4 && det.length === usdAct.length && usdAct.length >= 2,
+            JSON.stringify({ cons, lCOP: lCOP.length, lUSD: lUSD.length, det: det.length, usd: usdAct.length }));
+    R.eq('N7 consolidado (' + etq + ') · total = pesos + dolares en pesos, y cada linea repite su total de arriba',
+         { total: cons, pesos: numTxt(lCOP[2]), usd: centDe(lUSD[2] || ''), nCOP: +lCOP[1], nUSD: +lUSD[1] },
+         { total: numTxt(lCOP[2]) + numTxt(lUSD[3]), pesos: pesoDe(totS), usd: centDe(totS),
+           nCOP: loans.filter(l => l.estado === 'Activo' && l.moneda !== 'USD').length, nUSD: usdAct.length });
+    R.eq('N7 consolidado (' + etq + ') · los renglones de cada prestamo en dolares suman la linea de dolares, en pesos y en dolares',
+         { cop: det.reduce((a, d) => a + d.cop, 0), usd: det.reduce((a, d) => a + d.usd, 0) }, { cop: numTxt(lUSD[3]), usd: centDe(totS) });
+    // Cada renglon: su TRM es la pactada del prestamo y sus pesos son el saldo de la app (`saldoConCaja`);
+    // los dolares impresos por esa TRM dan esos pesos con a lo mas medio centavo de diferencia.
+    const malos = det.filter(d => {
+      const l = usdAct.find(x => x.nombre === d.nombre && x.trmAcordada === d.trm && Math.round(S.saldoConCaja(x, arr.filter(p => p.prestamoId === x.id))) === d.cop);
+      return !l || Math.abs(d.usd * d.trm / 100 - d.cop) > d.trm / 200;
+    });
+    R.check('N7 consolidado (' + etq + ') · cada prestamo en dolares va a SU TRM pactada, con el saldo en pesos de la app',
+            malos.length === 0, JSON.stringify(malos));
+    const M7 = S.modeloResumen(loans, arr, '2026-07-31');
+    R.eq('N7 consolidado (' + etq + ') · es el "En la calle" del Resumen mas lo devengado en creditos abiertos', cons, M7.vivo + M7.devengo);
+    R.check('N7 consolidado (' + etq + ') · la caja verde y el consolidado van juntos (no se separan entre hojas)',
+            /<div class="ra-totales" style="break-inside:avoid"><div style="margin-top:18px;[^"]*">[\s\S]*?<div class="ra-cons"/.test(rep.html), '');
+  }
+  // Al 31-jul el credito abierto del fixture no trae devengo, asi que la igualdad de arriba no distingue si el
+  // consolidado lo suma: se repite en una fecha posterior, con el reloj del sandbox movido solo para esto.
+  const conReloj = (iso, fn) => {
+    const fijo = new RelojReal(iso + 'T12:00:00');
+    class D extends RelojReal { constructor(...a) { if (a.length === 0) super(fijo.getTime()); else super(...a); } static now() { return fijo.getTime(); } }
+    FE.sandbox.Date = D;
+    try { return fn(); } finally { FE.sandbox.Date = DateCongelado; }
+  };
+  const M8 = S.modeloResumen(loans, pays, '2026-08-20');
+  R.check('N7 ANTI-VACIO: al 20-ago el credito abierto trae interes devengado', M8.devengo > 0, M8.devengo);
+  const rep8 = conReloj('2026-08-20', () => emitir(() => S.generateReportePrestamosPDF(loans, pays, false)));
+  R.eq('N7 consolidado al 20-ago · el "En la calle" del Resumen mas lo devengado en creditos abiertos',
+       numTxt((/class="ra-cons-v"[^>]*>([^<]*)</.exec(rep8.html) || [, ''])[1]), M8.vivo + M8.devengo);
+  // Con una sola moneda no hay consolidado: en pesos repetiria el total, y en dolares se sigue imprimiendo solo en dolares.
+  const repUSDsolo = emitir(() => S.generateReportePrestamosPDF(loans.filter(l => l.estado === 'Activo' && l.moneda === 'USD'), pays, false));
+  R.check('N7 una cartera de una sola moneda (pesos, o solo dolares) no lleva el consolidado',
+          !/consolidado|ra-cons|ra-totales/.test(repCOP.html + repUSDsolo.html), '');
 
   // N4 — Recibo general de cada deudor con creditos SOLO en dolares, con mora y al dia.
   const porDeudor = {};

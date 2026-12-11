@@ -19,7 +19,7 @@ import { saldoConCaja, esDiario, estadoDiario, estaCongelado } from '../core/dom
 import { nowStr } from '../core/ui.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
-import { rbPaleta, rbTokens, rbImpresionPapel, rbMixto, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
+import { rbPaleta, rbTokens, rbImpresionPapel, rbMixto, rbEsc, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
 import { nombrePdf } from './nombres.js';
 
 // ── Reporte de Prestamos Activos (PDF) ────────────────────────────────────
@@ -155,6 +155,40 @@ export function generateReportePrestamosPDF(loans, pays, darkMode) {
   var dosMonedas = totalSaldo.cop > 0 && totalSaldo.usd > 0;
   var countMora = rows.filter(function(r) { return r.moras.length > 0; }).length;
 
+  // TOTAL CONSOLIDADO EN PESOS (2026-12-11, decision del PO sobre una maqueta): bajo los totales separados,
+  // todo en pesos, con los dolares a la TRM PACTADA de cada prestamo (la del momento del prestamo; con compras
+  // fraccionadas, su promedio). Cada prestamo en dolares aporta el saldo en pesos que ya tiene su fila
+  // (`saldoConCaja`), el de toda deuda en dolares de la app; un credito abierto, ademas, su interes devengado
+  // (la regla de su fila). Asi el consolidado es EXACTAMENTE el "En la calle" del Resumen mas lo "devengado en
+  // creditos abiertos" que esa tarjeta muestra aparte. Los totales de arriba siguen separados y sin convertir.
+  // Solo con las dos monedas: con una sola repetiria el total de arriba, y una cartera solo en dolares se sigue
+  // imprimiendo solo en dolares.
+  var conConsolidado = dosMonedas;
+  var filasCOP = rows.filter(function(r) { return !r.esUSD; }), filasUSD = rows.filter(function(r) { return r.esUSD; });
+  var consUSD = filasUSD.reduce(function(s, r) { return s + Math.round(r.saldo); }, 0);
+  var consTotal = totalSaldo.cop + consUSD;
+  function trmTxt(t) { return '$ ' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }).format(t); }
+  var consHTML = !conConsolidado ? '' : function() {
+    function linea(a, b) {
+      return '<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid ' + C.bd + '">' +
+        '<span style="color:' + C.text2 + '">' + a + '</span><span style="font-weight:500;color:' + C.text + ';white-space:nowrap">' + b + '</span></div>';
+    }
+    var detalle = filasUSD.map(function(r) {
+      return '<div class="ra-cons-usd" style="display:flex;justify-content:space-between;gap:12px;padding:1px 0 1px 12px;font-size:9.5px;color:' + C.muted + '">' +
+        '<span>' + rbEsc(r.l.nombre) + ' &middot; ' + fmtUSD(Math.round(r.saldo / r.trm * 100) / 100) + ' a TRM ' + trmTxt(r.trm) + '</span>' +
+        '<span style="white-space:nowrap">' + fmt(Math.round(r.saldo)) + '</span></div>';
+    }).join('');
+    return '<div class="ra-cons" style="margin-top:10px;padding:12px 18px 10px;border:1px solid ' + C.bd + ';border-radius:16px;background:' + C.card + '">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:6px">' +
+        '<div><div style="font-size:11px;font-weight:600;color:' + C.text + '">Total consolidado en pesos</div>' +
+        '<div style="font-size:10px;color:' + C.muted + ';margin-top:2px">los dólares convertidos a la TRM pactada de cada préstamo</div></div>' +
+        '<div class="ra-cons-v" style="font-size:24px;font-weight:600;letter-spacing:-.02em;color:' + C.text + ';white-space:nowrap">' + fmt(consTotal) + '</div></div>' +
+      '<div style="font-size:10.5px">' +
+        linea('Préstamos en pesos (' + filasCOP.length + ')', fmt(totalSaldo.cop)) +
+        linea('Préstamos en dólares (' + filasUSD.length + ') &middot; ' + fmtUSD(totalSaldo.usd / 100), fmt(consUSD)) + detalle +
+      '</div></div>';
+  }();
+
   var filasHTML = rows.map(function(r) {
     var l = r.l, esMora = r.moras.length > 0;
     // Estado del renglon: la fila principal representa la proxima cuota Pendiente (futura). Si el
@@ -245,10 +279,13 @@ export function generateReportePrestamosPDF(loans, pays, darkMode) {
     rows.length === 0 ?
       '<div style="text-align:center;padding:36px 0;font-size:12px;color:' + C.muted + '">No hay préstamos activos.</div>' :
       '<table><thead><tr><th>Vencimiento</th><th>Deudor</th><th>Modalidad</th><th>Tasa</th><th style="text-align:center">Cuota</th><th style="text-align:right">Valor cuota</th><th style="text-align:right">Saldo Pendiente</th><th style="text-align:center">Estado</th></tr></thead><tbody>' + filasHTML + '</tbody></table>',
+    // La caja verde y el consolidado van JUNTOS: si no caben al final de una hoja, pasan los dos a la siguiente.
+    (conConsolidado ? '<div class="ra-totales" style="break-inside:avoid">' : '') +
     '<div style="margin-top:18px;padding:14px 18px;background:' + C.greenBg + ';border:1px solid ' + C.greenBd + ';border-radius:16px;display:flex;justify-content:space-between;align-items:center">' +
       '<div><div style="font-size:11px;font-weight:600;color:' + C.green + '">Capital total en la calle</div>' +
       '<div style="font-size:10px;color:' + C.green + ';margin-top:2px">' + rows.length + ' préstamo' + (rows.length === 1 ? '' : 's') + ' activo' + (rows.length === 1 ? '' : 's') + (countMora > 0 ? ' &middot; ' + countMora + ' en mora' : '') + '</div></div>' +
-      '<div style="text-align:right"><div style="font-size:24px;font-weight:600;letter-spacing:-.02em;color:' + C.green + '">' + totalTxt(totalSaldo) + '</div>' + (dosMonedas ? '<div style="font-size:11px;color:' + C.green + ';margin-top:2px">pesos y dólares por separado: no se suman entre sí</div>' : '') + '</div></div>',
+      '<div style="text-align:right"><div style="font-size:24px;font-weight:600;letter-spacing:-.02em;color:' + C.green + '">' + totalTxt(totalSaldo) + '</div>' + (dosMonedas ? '<div style="font-size:11px;color:' + C.green + ';margin-top:2px">pesos y dólares por separado; abajo, todo en pesos</div>' : '') + '</div></div>' +
+      consHTML + (conConsolidado ? '</div>' : ''),
     rows.length > 0 ? function() {
       var borde = C.bd, txt = C.muted, rojo = C.red, ambar = C.amber;
       function item(chip, desc) {

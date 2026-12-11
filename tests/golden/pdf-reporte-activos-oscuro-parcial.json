@@ -22,7 +22,7 @@
     "etiquetas": []
   },
   "valores": {
-    "bytes": 13627,
+    "bytes": 15623,
     "nFilas": 23,
     "nCeldas": 184,
     "celdasPorTr": [
@@ -50,10 +50,10 @@
       8,
       8
     ],
-    "nMontos": 43,
-    "hashMontos": "70ac638990a20bd441c01ba0a1234c5872c5ed0c",
+    "nMontos": 56,
+    "hashMontos": "6be3b0b2e03124659563f8b6be7dbad79b827701",
     "hashFname": "56a4793f1089af82b1f0cabe77b2299937129b5a",
-    "hashTexto": "0e47bf44a41df5c1e0d1063089603691828319a7",
+    "hashTexto": "a00daea2b53e09a802877925da7b6814c09b6d1b",
     "clases": [
       "badge badge-mora",
       "badge badge-pagado",
@@ -65,7 +65,11 @@
       "loan-row mora",
       "mora-detalle",
       "mora-sub",
+      "ra-cons",
+      "ra-cons-usd",
+      "ra-cons-v",
       "ra-logo",
+      "ra-totales",
       "summary",
       "tran-detalle",
       "tran-sub"
