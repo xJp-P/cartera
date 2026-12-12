@@ -31,8 +31,8 @@
 // "Te falta por pagar" no decia que sumaba los intereses de las cuotas que aun no vencen, y al lado
 // del capital se leia como una contradiccion. El punto 3 paso a ser tres bloques:
 //   - "Avance de tu prestamo": cuantas cuotas van y cuanto capital se ha devuelto (con la barra de
-//     cuotas), cuanto bajo el capital con este pago (la suma de la columna Capital de la tabla) y los
-//     intereses pagados hasta hoy (`imputarCobros`).
+//     cuotas), cuanto bajo el capital con este pago (la suma de la columna Capital de la tabla) y el
+//     capital pendiente. Los intereses pagados hasta hoy NO van (decision del PO, post-4.3.2).
 //   - "Lo que te falta por pagar": tu proxima cuota; "Si sigues con tus cuotas" (lo que falta de cada
 //     cuota, con su capital y sus intereses, sumados fila por fila en la moneda visible); y "Para
 //     cancelar todo hoy" (`computeLiquidacion` SIN el interes del periodo en curso, que lo decide el
@@ -59,7 +59,7 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, pendCuota, condonadoDe, congeladoAbierto, cierreDeCuota, imputarCobros, pendienteDeCuota, computeLiquidacion,
+import { saldoConCaja, esDiario, pendCuota, condonadoDe, congeladoAbierto, cierreDeCuota, pendienteDeCuota, computeLiquidacion,
          proximoVencimiento } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
@@ -258,11 +258,10 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     var porVenir = pend.filter(function(p){ return !prox || p.cuotaN !== prox.cuotaN; }).length;
     var prestU = esUSD ? Math.round((+loan.montoOrigen || 0) * 100) : Math.round(+loan.montoOrigen || 0);
     var devU = Math.max(0, prestU - capU), pct = prestU > 0 ? Math.round(devU / prestU * 100) : 0;
-    var intPagU = uni(lp.reduce(function(a, p){ return a + imputarCobros(p).totales.interes; }, 0));
     var devueltoTxt = 'has devuelto <b>' + fmtUni(devU) + '</b> de los <b>' + fmtUni(prestU) + '</b> que te prestamos (' + pct + ' %).';
+    // Sin el acumulado de intereses pagados (decision del PO, post-4.3.2): solo el capital.
     var cifras = [bajoU > 0 ? '<div><span>Este pago bajó tu capital en</span><b>' + fmtUni(bajoU) + '</b></div>' : '',
-                  cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>',
-                  intPagU > 0 ? '<div><span>Intereses pagados hasta hoy</span><b>' + fmtUni(intPagU) + '</b></div>' : ''].filter(Boolean);
+                  cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>'].filter(Boolean);
     var avanceHTML = '<div class="r-sec"><div class="r-sec-t">Avance de tu préstamo</div><div class="r-tar rc-avance">' +
       '<div class="rc-av-fr">' + (esIndef
         // Solo intereses: el capital se devuelve al final, asi que "0 % devuelto" no informaria nada. Congelado

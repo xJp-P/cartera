@@ -2073,6 +2073,19 @@ function loansDelCaso(caso) {
   R.check('CI el pie va en el cierre con la ultima seccion (lo vencido, si hay), en todos los recibos de pago',
     malCI.length === 0 && recibosCI.some(x => cierreDe(x.h).indexOf('r-sec r-venc') !== -1), malCI);
   R.check('CI el cierre no se parte entre hojas', recibosCI.length > 0 && recibosCI[0].h.indexOf('.rc-final{break-inside:avoid}') !== -1);
+  // post-4.3.2 (decision del PO): el avance NO lleva el acumulado de intereses pagados, en ninguna modalidad
+  // ni moneda. Conserva la frase, la barra, cuanto bajo el capital y el capital pendiente.
+  const conAvance = recibosCI.filter(x => vis(x.h).indexOf('Avance de tu préstamo') !== -1);
+  const conIntPag = recibosCI.filter(x => /intereses pagados/i.test(vis(x.h))).map(x => x.c.nombre);
+  R.check('AV1 ningun recibo de pago dice «Intereses pagados hasta hoy»', conIntPag.length === 0, conIntPag);
+  R.check('AV1 ANTI-TRIVIAL: el avance sigue en los recibos, en pesos y en dolares',
+    conAvance.length >= 8 && conAvance.some(x => /USD/.test(vis(x.h))) && conAvance.some(x => !/USD/.test(vis(x.h))),
+    conAvance.map(x => x.c.nombre));
+  R.check('AV2 el bloque de cifras del avance nunca queda vacio',
+    recibosCI.every(x => x.h.indexOf('<div class="rc-av-cif"></div>') === -1));
+  R.check('AV2 ANTI-TRIVIAL: el avance conserva el capital pendiente y cuanto bajo con el pago',
+    conAvance.some(x => vis(x.h).indexOf('Capital pendiente') !== -1) &&
+    conAvance.some(x => vis(x.h).indexOf('Este pago bajó tu capital en') !== -1));
 }
 
 {
