@@ -854,5 +854,11 @@ export const CHANGELOGS = {
     'Paz y salvo y recibo de corte con el diseño nuevo: el Paz y salvo de Liquidar deuda y el recibo de un corte de interés diario tienen la misma línea que los demás recibos. El recibo de corte muestra los días por el interés de cada día, cómo quedan el capital y el interés por cobrar, y cuánto costaría cancelarlo hoy. Las cifras no cambian.',
     'Factura de un pago único: en un préstamo sin interés o de pago único, la factura de cobro dice «Pago único» en vez de «Cuota #1», también en el nombre del archivo. El código FC no cambia, así que las facturas ya entregadas se siguen encontrando.',
     'Reporte de préstamos activos con total en pesos: bajo «Capital total en la calle», que sigue con pesos y dólares por separado, aparece el total consolidado en pesos, con los dólares a la TRM pactada de cada préstamo y el detalle de cada préstamo en dólares.'
+  ],
+  '4.3.2': [
+    'Recibo de pago más completo: debajo de la cifra dice qué fue el pago (por ejemplo, «Pago de tu cuota 4 de 14») y trae el avance del préstamo: cuántas cuotas lleva pagadas, cuánto capital ha devuelto, cuánto bajó el capital con este pago y los intereses pagados hasta hoy. Si no hay nada vencido, muestra también las próximas cuotas.',
+    'Lo que falta por pagar, en tres caminos: la próxima cuota; «Si sigues con tus cuotas», con cuánto es capital y cuánto intereses; y «Para cancelar todo hoy», con lo que el cliente se ahorraría en intereses y hasta cuándo vale. La Propuesta de abono usa el mismo rótulo, «Si sigues con tus cuotas», porque es la misma cifra.',
+    'El pie del recibo nunca queda solo: si el recibo no cabe en una hoja (por ejemplo, con muchas cuotas vencidas), lo vencido y el pie pasan juntos a la hoja siguiente.',
+    'Valor anterior de la próxima cuota: el recibo ya no muestra un «antes» que era de otra cuota. Solo lo muestra cuando un abono cambió el valor de esa misma cuota.'
   ]
 };
