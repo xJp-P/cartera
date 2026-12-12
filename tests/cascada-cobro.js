@@ -564,7 +564,13 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     };
     // post-4.1.6 (opcion A): el capital va en su tarjeta; si coincide con lo que falta (una sola cuota),
     // la tarjeta que queda es «Te falta un solo pago», con la misma cifra.
-    const saldoCapDe = html => { const m = /<div class="r-tar-l">(?:Capital|Te falta un solo pago)<\/div><div class="r-tar-v">([^<]*)<\/div>/.exec(html); return m ? m[1] : null; };
+    // Desde 2026-12-11 (version B del PO) el capital va en "Avance de tu prestamo" ("Capital pendiente"); si
+    // "Para cancelar todo hoy" es esa misma cifra, solo va en esa tarjeta (ninguna cifra se repite).
+    const saldoCapDe = html => {
+      const m = /<span>Capital pendiente<\/span><b>([^<]*)<\/b>/.exec(html) ||
+                /<div class="r-tar-l">Para cancelar todo hoy<\/div><div class="r-tar-v">([^<]*)<\/div>/.exec(html);
+      return m ? m[1] : null;
+    };
 
     const inicial = cargarG();
     const conMoraG = l => inicial.pays.some(p => p.prestamoId === l.id && p.estadoPago === 'En Mora' && !esAbono(p));
@@ -1534,7 +1540,8 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
           if (!m) return NaN;
           return m[1] ? parseFloat(m[2].replace(/,/g, '')) : parseInt(m[2].replace(/[^0-9]/g, ''), 10);
         };
-        // La propuesta lo declara en su tarjeta "Te faltaría por pagar"; el recibo, en "Te falta por pagar".
+        // La propuesta lo declara en su tarjeta "Te faltaría por pagar"; el recibo, en "Si sigues con tus cuotas"
+        // (2026-12-11; antes "Te falta por pagar").
         // Es la MISMA cifra vista antes y despues. Desde post-4.1.6 la tabla del recibo es solo lo
         // vencido, asi que la cifra de referencia sale de las filas PERSISTIDAS: lo que queda de cada
         // cuota viva, ya convertida a la moneda visible (la regla de 4.1.4).
@@ -1559,9 +1566,10 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
         // con el valor de antes del pago debajo ("antes $X").
         const totalReciboCard = (() => {
           // La linea pequena puede traer "quedan N de M cuotas · <span>antes $X</span>" (2026-12-11).
-          const m = /<div class="r-tar-l">Te falta (?:por pagar|un solo pago)<\/div><div class="r-tar-v">([^<]*)<\/div>(?:<div class="r-tar-s">(.*?)<\/div>)?/.exec(htmlRec);
-          const a = m && m[2] ? /antes ([^·]*)/.exec(m[2].replace(/<[^>]*>/g, '')) : null;
-          return m ? { antes: a ? numJ(a[1]) : null, valor: numJ(m[1]) } : null;
+          const m = /<div class="r-tar-l">(?:Si sigues con tus cuotas|Te falta (?:por pagar|un solo pago))<\/div><div class="r-tar-v">([^<]*)<\/div>(?:<div class="r-tar-s">(.*?)<\/div>)?/.exec(htmlRec);
+          // La linea pequena parte la cifra: "capital $X + intereses $Y · N cuotas, la ultima el …".
+          const p = m && m[2] ? /capital ([^+]*)\+ intereses ([^·]*)/.exec(m[2].replace(/<[^>]*>/g, '')) : null;
+          return m ? { capital: p ? numJ(p[1]) : null, intereses: p ? numJ(p[2]) : null, valor: numJ(m[1]) } : null;
         })();
         R.check('J ANTI-VACIO: los dos documentos declaran su total por pagar',
           !isNaN(totalPropuesta) && !isNaN(totalRecibo) && !!totalReciboCard,
@@ -1590,20 +1598,20 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
           return m ? { antes: m[2] ? numJ(m[2]) : null, valor: numJ(m[1]) } : null;
         })();
         const capRec = (() => {
-          const m = /<div class="r-tar-l">Capital<\/div><div class="r-tar-v">([^<]*)<\/div>/.exec(htmlRec);
+          const m = /<span>Capital pendiente<\/span><b>([^<]*)<\/b>/.exec(htmlRec);
           return m ? numJ(m[1]) : NaN;
         })();
         R.check('J la propuesta dice el capital de antes y promete el MISMO capital que el recibo declara',
           !!capProp && capProp.antes !== null && capProp.antes > capProp.valor && capProp.valor === capRec,
           JSON.stringify({ capProp, capRec }));
-        // El antes/despues de la tarjeta. El escenario acorta el plazo, asi que el total
-        // por pagar TIENE que bajar: si el tachado no aparece es que `pre.totalPorPagar`
-        // dejo de enhebrarse desde `_snapshotAbono` — el extractor lo trata como grupo
-        // opcional y se quedaria callado.
-        R.check('J la tarjeta tacha el total anterior, que era mayor',
-          !!totalReciboCard && totalReciboCard.antes !== null &&
-          totalReciboCard.antes > totalReciboCard.valor,
-          JSON.stringify(totalReciboCard));
+        // Desde 2026-12-11 la tarjeta del total no dice su "antes" (lo dice el avance: "Este pago bajo tu
+        // capital en"); dice de que esta hecha: capital + intereses, y el capital es el "Capital pendiente"
+        // del mismo papel. Si el extractor no encuentra la linea, falla (no se queda callado).
+        R.check('J la tarjeta parte el total en capital + intereses, y su capital es el del avance',
+          !!totalReciboCard && totalReciboCard.capital !== null && totalReciboCard.intereses !== null &&
+          Math.round((totalReciboCard.capital + totalReciboCard.intereses) * 100) === Math.round(totalReciboCard.valor * 100) &&
+          totalReciboCard.capital === capRec && totalReciboCard.intereses > 0,
+          JSON.stringify({ totalReciboCard, capRec }));
         // ANTI-TRIVIAL: el escenario tiene un parcial que sobrevive al recalculo, que es
         // lo que hacia divergir las cifras. Sin el, la igualdad seria trivial.
         R.check('J ANTI-TRIVIAL: una cuota proyectada arrastra abono previo',

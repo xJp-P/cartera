@@ -544,36 +544,43 @@ const CASOS = [
 
   // ── El recibo del boton "Pagó" (2026-12-11): el del cobro, con UN paso (ver `pagoBoton`) ─────
   // Una cuota pagada el dia que vence: "vence el", no "venció", y la puntualidad.
-  { nombre: 'pago-boton-completo-cop', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'pago-boton-completo-cop', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1776205975507jkph', cuotaN: 4, cop: 393610, usd: 0, fecha: '2026-08-14', boton: true, tema: 'light' }),
     ejecutar: () => reciboBoton(pays, '1776205975507jkph', 4, '2026-08-14', 393610, 0),
-    contiene: ['Recibo de pago', 'Cuota 4 · saldada', 'vence el 14 de agosto', 'Pagaste a tiempo', 'Intereses', 'Capital'],
-    noContiene: ['venció el 14', 'Quedaste al día'] },
+    contiene: ['Recibo de pago', 'Cuota 4 · saldada', 'vence el 14 de agosto', 'Pagaste a tiempo', 'Intereses', 'Capital',
+               // 2026-12-11 (version B del PO): que fue el pago, el avance, los tres caminos y las proximas cuotas.
+               'Pago de tu cuota 4 de 14', 'Avance de tu préstamo', 'Llevas <b>4 de 14 cuotas</b> pagadas', 'Lo que te falta por pagar',
+               'Si sigues con tus cuotas', 'Para cancelar todo hoy', 'te ahorrarías', 'Tus próximas cuotas', 'cada mes pagas menos intereses'],
+    noContiene: ['venció el 14', 'Quedaste al día', 'Te falta por pagar', 'Así quedó tu crédito'] },
 
   // Un pago parcial sobre una cuota que ya traia otro: lo que falta y que todo fue a capital.
-  { nombre: 'pago-boton-parcial-cop', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'pago-boton-parcial-cop', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: LOAN_PARCIAL, cuotaN: 3, cop: 100000, previo: 300000, parcial: true, boton: true, tema: 'light' }),
     ejecutar: () => reciboBoton(paysParcial, LOAN_PARCIAL, 3, '2026-07-31', 100000, 0),
-    contiene: ['Cuota 3 · en parte', 'te faltan', 'Así quedó tu crédito'],
-    noContiene: ['Pagaste a tiempo', 'Cuota 3 · saldada'] },
+    contiene: ['Cuota 3 · en parte', 'te faltan', 'Abono a tu cuota 3 de 10', 'Lo que te falta por pagar', 'ya abonaste', 'Tus próximas cuotas'],
+    noContiene: ['Pagaste a tiempo', 'Cuota 3 · saldada', 'Así quedó tu crédito'] },
 
   // Cuota USD En Mora cobrada con MENOS pesos de los proyectados (TRM del dia por debajo de la
   // pactada): los dolares la cubren, asi que se salda (Bug #23), y el papel dice el retraso.
-  { nombre: 'pago-boton-usd-oscuro', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4],
+  { nombre: 'pago-boton-usd-oscuro', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1782151590658w66y', cuotaN: 2, cop: 1272258, usd: 400, boton: true, tema: 'dark' }),
     ejecutar: () => reciboBoton(pays, '1782151590658w66y', 2, '2026-07-31', 1272258, 400),
     datos: () => pagoBoton(pays, '1782151590658w66y', 2, '2026-07-31', 1272258, 400).pays,
-    contiene: ['USD $400.00', 'Cuota 2 · saldada', 'venció el 19 de julio', '12 días de retraso', 'Quedaste al día', '--r-bg:#000000'],
+    contiene: ['USD $400.00', 'Cuota 2 · saldada', 'venció el 19 de julio', '12 días de retraso', 'Quedaste al día', '--r-bg:#000000',
+               'Pago de tu cuota 2 de 5', 'Si sigues con tus cuotas', 'Para cancelar todo hoy'],
     noContiene: ['Pagaste a tiempo'] },
 
   // Un PAGO UNICO no tiene cuotas: "Pago único", sin la columna Cuota, y lo que falta es lo que falta
   // para terminar el prestamo (pedido del PO sobre el pago parcial real que destapo el caso).
-  { nombre: 'pago-boton-pago-unico-usd', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'pago-boton-pago-unico-usd', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1784667444678qsmr', cuotaN: 1, cop: 370935, usd: 120, fecha: '2026-08-07', boton: true, tema: 'light' }),
     ejecutar: () => reciboBoton(pays, '1784667444678qsmr', 1, '2026-08-07', 370935, 120),
     datos: () => pagoBoton(pays, '1784667444678qsmr', 1, '2026-08-07', 370935, 120).pays,
-    contiene: ['Pago único · en parte', 'te faltan USD $130.00', 'terminar de pagar tu préstamo', 'Atraso', '6 días'],
-    noContiene: ['Cuota 1', '<th>Cuota</th>', 'Total vencido', 'Para ponerte al día'] },
+    contiene: ['Pago único · en parte', 'te faltan USD $130.00', 'terminar de pagar tu préstamo', 'Atraso', '6 días',
+               'Abono de tu préstamo de pago único', 'Has devuelto'],
+    // Un pago unico no tiene cuotas ni "cancelar hoy" (su ganancia es pactada).
+    noContiene: ['Cuota 1', '<th>Cuota</th>', 'Total vencido', 'Para ponerte al día', 'Si sigues con tus cuotas', 'Para cancelar todo hoy',
+                 'Tus próximas cuotas', 'cuotas pagadas'] },
 
   // ── generateFacturaCobro — mora / hoy / proximo, USD, transitoria y parcial ───────────
   { nombre: 'factura-mora-cop', gen: 'generateFacturaCobro', tema: 'light', celdas: null,
@@ -618,7 +625,7 @@ const CASOS = [
   // mano fijaria una forma que podria dejar de ser la que el orquestador produce.
   // Que lo declarado cuadre al peso con el motor lo fijan las secciones G, H y J de
   // `cascada-cobro`, contra el server real.
-  { nombre: 'cobro-cascada-usd-oscuro', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4],
+  { nombre: 'cobro-cascada-usd-oscuro', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1782151590658w66y', cascada: true, tema: 'dark', dark: true }),
     ejecutar: () => S.generateReciboCobro(L('1782151590658w66y'), pays,
       cobroDe(L('1782151590658w66y'), pays)),
@@ -626,11 +633,14 @@ const CASOS = [
     // y la nota del orden de imputacion. El recibo viejo repetia la cifra en "Total aplicado": ya no existe.
     // Rediseño v4: con la app en tema oscuro, el oscuro de la app (el #0d1117 viejo ya no aparece).
     contiene: ['Recibo de pago', 'Recibimos tu pago', 'Cómo se aplicó tu pago', 'primero lo vencido, luego el capital',
-               '· saldada', 'Abono a capital', 'class="r-a"', 'USD $', 'RC-', '--r-bg:#000000', 'Así quedó tu crédito',
-               'Te falta por pagar', 'Tu próxima cuota', 'Para ponerte al día', 'Lo que está vencido', 'Atraso', 'r-tar'],
+               '· saldada', 'Abono a capital', 'class="r-a"', 'USD $', 'RC-', '--r-bg:#000000', 'Lo que te falta por pagar',
+               'Si sigues con tus cuotas', 'Para cancelar todo hoy', 'Avance de tu préstamo', 'Tu próxima cuota', 'Para ponerte al día',
+               'Lo que está vencido', 'Atraso', 'r-tar'],
     // post-4.1.6: la tabla de lo vencido lleva SOLO lo vencido; sin frases ni la barra del credito.
     noContiene: ['Total aplicado', 'TOTAL RECIBIDO', 'Intereses vencidos', 'Equivalen a', 'TRM', '#0d1117',
-                 'Tus cuotas', 'Por vencer', 'Total por pagar', 'Así va tu crédito', 'De eso, capital', 'Saldamos', 'Cómo se imputa'] },
+                 'Tus cuotas', 'Por vencer', 'Total por pagar', 'Así va tu crédito', 'De eso, capital', 'Saldamos', 'Cómo se imputa',
+                 // Con cuotas vencidas manda su tabla: las proximas cuotas no se listan.
+                 'Tus próximas cuotas', 'Te falta por pagar'] },
 
   // ── generatePropuestaAbono — el papel que se manda ANTES de cobrar ────────────────────
   // Lo que este caso fija: que el documento NO se presente como comprobante. Un papel con
@@ -694,42 +704,45 @@ const CASOS = [
   // interes de tu cuota del..., que aun no vence") y su importe lleva su propia clase. Una
   // prueba real del PO destapo que el recibo viejo llamaba "vencida" a una cuota del 19 en un
   // cobro del 3.
-  { nombre: 'cobro-con-interes-del-mes', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4],
+  { nombre: 'cobro-con-interes-del-mes', gen: 'generateReciboCobro', tema: 'dark', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1782151590658w66y', cascada: 'interesMes', tema: 'dark', dark: true }),
     ejecutar: () => S.generateReciboCobro(L('1782151590658w66y'), pays,
       cobroConInteresMes(L('1782151590658w66y'), pays)),
     contiene: ['Interés de la cuota', 'por adelantado', 'class="r-m"', 'Lo que está vencido', 'Atraso'],
-    noContiene: ['queda debiendo', 'Total aplicado', 'Por vencer', 'Total por pagar', 'aún no vence'] },
+    noContiene: ['queda debiendo', 'Total aplicado', 'Por vencer', 'Total por pagar', 'aún no vence', 'Tus próximas cuotas'] },
 
   // Modalidad `Intereses`: varias cuotas vencidas saldadas van en UNA frase, y NO hay "Te falta
   // por pagar": sus cuotas son de puro interes y el capital vence fuera de ellas, asi que la suma
   // anunciaria MENOS deuda de la que hay (medido sobre este credito: 2.700.000 bajo un capital
   // de 3.000.000). Desde post-4.1.6 la tabla es solo lo vencido: sus cuotas por vencer son las 3 que
   // el sistema genera adelante, y sumarlas daba un "Total de estas cuotas" sin sentido.
-  { nombre: 'cobro-cascada-cop-intereses', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'cobro-cascada-cop-intereses', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1773655076017', cascada: true, tema: 'light', dark: false }),
     ejecutar: () => S.generateReciboCobro(L('1773655076017'), pays,
       cobroDe(L('1773655076017'), pays)),
-    contiene: ['· saldada', 'primero lo vencido, luego el capital', '<div class="r-tar-l">Capital</div>', 'plazo indefinido',
-               'Tu próxima cuota', 'Lo que está vencido', 'Total vencido'],
-    noContiene: ['Te falta por pagar', 'Total por pagar', 'De eso, capital', 'Total de estas cuotas', 'Por vencer'] },
+    contiene: ['· saldada', 'primero lo vencido, luego el capital', 'el capital se devuelve al final', 'Para cancelar todo hoy',
+               'tu capital pendiente y lo vencido', 'Tu próxima cuota', 'Lo que está vencido', 'Total vencido'],
+    // Solo intereses: ni total de cuotas (anunciaria menos deuda), ni "0 %" devuelto, ni proximas cuotas.
+    noContiene: ['Te falta por pagar', 'Si sigues con tus cuotas', 'Total por pagar', 'De eso, capital', 'Total de estas cuotas', 'Por vencer',
+                 '(0 %)', 'Tus próximas cuotas'] },
 
   // Un cobro de UN solo paso: sin mora, la cascada degenera en un abono. Sin numeracion de
   // pasos ni nota de imputacion (no hay nada que repartir), y sin "Para ponerte al dia". Sin nada
   // vencido no hay tabla (post-4.1.6): la proxima esta en "Lo que sigue" y el total en la tarjeta.
-  { nombre: 'cobro-un-solo-paso', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'cobro-un-solo-paso', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '17795544041379obc', cascada: true, unPaso: true, tema: 'light', dark: false }),
     ejecutar: () => S.generateReciboCobro(L('17795544041379obc'), pays,
       cobroDe(L('17795544041379obc'), pays)),
-    contiene: ['Abono a capital', 'Tu próxima cuota', 'Te falta por pagar', 'Así quedó tu crédito'],
-    noContiene: ['primero lo vencido', 'Para ponerte al día', 'Lo que está vencido', 'Por vencer', 'Quedaste al día'] },
+    contiene: ['Abono a capital', 'Tu próxima cuota', 'Si sigues con tus cuotas', 'Lo que te falta por pagar', 'Tus próximas cuotas',
+               'Este pago bajó tu capital en'],
+    noContiene: ['primero lo vencido', 'Para ponerte al día', 'Lo que está vencido', 'Por vencer', 'Quedaste al día', 'Te falta por pagar'] },
 
   // Una sola cuota viva con un parcial que ya cubrio su interes: lo que falta por pagar y el
   // capital son EL MISMO numero (es una identidad: cuota - abonado = capital + interes -
   // abonado), y ninguna cifra se repite: queda un solo saldo. La cuota a medias dice lo
   // abonado en "Tu proxima cuota" (sin nada vencido no hay tabla, post-4.1.6). El fixture no tiene
   // un credito en ese estado; se construye en memoria.
-  { nombre: 'cobro-hero-un-solo-pago', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'cobro-hero-un-solo-pago', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: LOAN_HERO, hero: true, tema: 'light', dark: false }),
     ejecutar: () => S.generateReciboCobro(L(LOAN_HERO), paysHero, cobroDe(L(LOAN_HERO), paysHero)),
     // post-4.1.6: lo que falta, el capital y la proxima cuota son el MISMO numero: UNA tarjeta.
@@ -738,14 +751,15 @@ const CASOS = [
 
   // Variante PAZ Y SALVO. Es la unica que se alimenta de un paso sintetico: pdf-render no
   // escribe en la BD. Sin "Lo que sigue", sin credito ni tabla: no queda deuda que anunciar.
-  { nombre: 'cobro-paz-y-salvo', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4],
+  { nombre: 'cobro-paz-y-salvo', gen: 'generateReciboCobro', tema: 'light', celdas: [3, 4, 5],
     entrada: () => ({ loanId: '1773652420812', cascada: true, sintetico: true, tema: 'light', dark: false }),
     ejecutar: () => S.generateReciboCobro(L('1773652420812'), pays, {
       fecha: '2026-07-20', pre: { saldoCaja: 200000, cuota: 0 },
       pasos: [{ tipo: 'abono', obligacionCOP: 200000, obligacionUSD: 0,
                 interes: 0, capital: 200000, cajaCOP: 200000 }] }),
     contiene: ['PAZ Y SALVO', 'Paz y salvo', 'cancelada la totalidad', '¡Felicidades'],
-    noContiene: ['Te falta por pagar', 'Tus cuotas', 'Lo que está vencido', 'Lo que sigue', 'Así quedó tu crédito'] },
+    noContiene: ['Te falta por pagar', 'Tus cuotas', 'Lo que está vencido', 'Lo que sigue', 'Así quedó tu crédito',
+                 'Avance de tu préstamo', 'Para cancelar todo hoy', 'Tus próximas cuotas'] },
 
   // ── generateReciboGeneral — el aviso de cobro con toda la deuda de un deudor (3.5.0) ──────
   // El prototipo aprobado por el PO usaba el credito ...jkph del fixture: al 31-jul esta al
@@ -1991,8 +2005,8 @@ function loansDelCaso(caso) {
   // Anti-trivial de la nota: un cobro sin condonacion no la lleva.
   const sinCond = CASOS.filter(c => c.gen === 'generateReciboCobro').map(c => generar(c).html);
   R.check('U5 sin cuotas condonadas, la nota no aparece', sinCond.every(h => h.indexOf('se condonaron') === -1), sinCond.length);
-  R.check('U6 ningun recibo de pago lista cuotas por venir ni agrupa filas ("10 a 12")',
-    sinCond.every(h => h.indexOf('Por vencer') === -1 && h.indexOf('chip prox') === -1 && !/<td>\d+ a \d+<\/td>/.test(h)), sinCond.length);
+  R.check('U6 la tabla de lo vencido no lista cuotas por venir y ningun recibo agrupa filas ("10 a 12")',
+    sinCond.every(h => { const tv = tablaDe(h); return tv.indexOf('Por vencer') === -1 && tv.indexOf('chip prox') === -1 && h.indexOf('Por vencer') === -1 && !/<td>\d+ a \d+<\/td>/.test(h); }), sinCond.length);
 }
 
 {
@@ -2005,7 +2019,7 @@ function loansDelCaso(caso) {
   for (const caso of CASOS.filter(c => c.gen === 'generateReciboCobro')) {
     const html = sinMarco(generar(caso).html);
     const hero = (/<div class="r-monto">([^<]+)<\/div>/.exec(html) || [, ''])[1];
-    const tabla = (/Cómo se aplicó tu pago[^<]*<\/div><table class="r-t">([\s\S]*?)<\/table>/.exec(html) || [, ''])[1];
+    const tabla = (/Cómo se aplicó tu pago[^<]*<\/div>(?:<div class="r-sec-d">[^<]*<\/div>)?<table class="r-t">([\s\S]*?)<\/table>/.exec(html) || [, ''])[1];
     if (!hero || !tabla) { malasRC.push(caso.nombre + ': sin titular o sin tabla'); continue; }
     nRC++; if (/USD/.test(hero)) nRCusd++;
     const montos = (tabla.match(/<span class="r-[imka]">[^<]*<\/span>/g) || []).map(x => aU(x.replace(/<[^>]+>/g, '')));
@@ -2038,10 +2052,27 @@ function loansDelCaso(caso) {
   const b2 = pagoBoton(pays, ID, 9, '2026-08-15', 176856, 0); delete b2.cobro.pre.cuotaN;
   const t2 = vis(emitir(() => S.generateReciboCobro(b2.loan, b2.pays, b2.cobro)));
   R.check('AN2 un estado de antes sin cuotaN: sin abono no hay "antes" de la cuota', t2.indexOf('162.000') !== -1 && t2.indexOf('antes $ 176.856') === -1);
-  // Anti-trivial: un abono que REGENERA la misma cuota si lo dice (la cascada de dolares con abono).
-  const conAntes = CASOS.filter(c => c.gen === 'generateReciboCobro').map(c => vis(sinMarco(generar(c).html)))
-    .filter(t => /Tu próxima cuota[^·]*· [^A]*antes /.test(t) || /Tu próxima cuota[\s\S]{0,160}antes /.test(t));
-  R.check('AN3 ANTI-TRIVIAL: un cobro con abono que regenera la proxima cuota sigue diciendo su "antes"', conAntes.length >= 1, conAntes.length);
+  // Anti-trivial: un abono que REGENERA la misma cuota si lo dice. pdf-render no ejecuta el abono, asi que el
+  // estado de antes se arma: la misma cuota (3) valia 514.380 antes del abono y hoy vale 450.000.
+  const IDA = '17795544041379obc', cA = cobroDe(L(IDA), pays);
+  cA.pre = Object.assign({}, cA.pre, { cuota: 514380, cuotaN: 3 });
+  const tA = vis(emitir(() => S.generateReciboCobro(L(IDA), pays, cA)));
+  const iA = tA.indexOf('Tu próxima cuota');
+  R.check('AN3 ANTI-TRIVIAL: un abono que regenera la proxima cuota sigue diciendo su "antes"',
+    iA !== -1 && tA.slice(iA, iA + 120).indexOf('antes $ 514.380') !== -1, tA.slice(iA, iA + 120));
+  cA.pre.cuotaN = 4;
+  const tA2 = vis(emitir(() => S.generateReciboCobro(L(IDA), pays, cA)));
+  R.check('AN3 y si el valor de antes era de OTRA cuota, no', tA2.indexOf('Tu próxima cuota') !== -1 && tA2.indexOf('antes $ 514.380') === -1);
+  // El cierre del recibo (2026-12-11): la ultima seccion, las observaciones y el pie van en UN bloque que no
+  // se parte (`rc-final`), asi el pie nunca queda solo en una hoja. pdf-nativo lo imprime de verdad.
+  const recibosCI = CASOS.filter(c => c.gen === 'generateReciboCobro').map(c => ({ c, h: sinMarco(generar(c).html) }));
+  const cierreDe = h => { const i = h.indexOf('<div class="rc-final">'); return i === -1 ? '' : h.slice(i); };
+  const malCI = recibosCI.filter(x => { const k = cierreDe(x.h); return !k || k.indexOf('class="r-pie"') === -1 ||
+    (x.h.indexOf('r-sec r-venc') !== -1 && k.indexOf('r-sec r-venc') === -1) ||
+    (x.h.indexOf('r-sec r-venc') === -1 && x.h.indexOf('PAZ Y SALVO') === -1 && k.indexOf('class="r-sec"') === -1); }).map(x => x.c.nombre);
+  R.check('CI el pie va en el cierre con la ultima seccion (lo vencido, si hay), en todos los recibos de pago',
+    malCI.length === 0 && recibosCI.some(x => cierreDe(x.h).indexOf('r-sec r-venc') !== -1), malCI);
+  R.check('CI el cierre no se parte entre hojas', recibosCI.length > 0 && recibosCI[0].h.indexOf('.rc-final{break-inside:avoid}') !== -1);
 }
 
 {
@@ -2086,7 +2117,7 @@ function loansDelCaso(caso) {
       const quedan = datos.filter(p => L0 && p.prestamoId === L0.id && S.esCuotaRegular(p) && p.estadoPago !== 'Pagado' && S.pendCuota(p) > 0);
       const sumaU = quedan.reduce((s2, p) => s2 + Math.round(S.pendCuota(p) / L0.trmAcordada * 100), 0);
       const t = (/<div class="r-sec r-venc">[\s\S]*?<\/table>/.exec(html) || [''])[0];
-      const falta = centavos((/(?:Te falta por pagar|Te falta un solo pago)<\/div><div class="r-tar-v">USD \$([\d,.]+)/.exec(html) || [, '0'])[1].replace(/,/g, ''));
+      const falta = centavos((/(?:Si sigues con tus cuotas|Te falta por pagar|Te falta un solo pago)<\/div><div class="r-tar-v">USD \$([\d,.]+)/.exec(html) || [, '0'])[1].replace(/,/g, ''));
       if (!t && !falta) continue;
       nRec++;
       if (t) {
@@ -2096,7 +2127,7 @@ function loansDelCaso(caso) {
         // Con una sola fila no hay pie (repetiria su cifra, 2026-12-11).
         if (filas.length > 1 ? pie !== suma : pie !== 0) malasQ.push(caso.nombre + ': el pie ' + pie / 100 + ' no es la suma de las filas ' + suma / 100);
       }
-      if (falta && falta !== sumaU) malasQ.push(caso.nombre + ': "Te falta por pagar" ' + falta / 100 + ' != la suma de lo que queda ' + sumaU / 100);
+      if (falta && falta !== sumaU) malasQ.push(caso.nombre + ': "Si sigues con tus cuotas" ' + falta / 100 + ' != la suma de lo que queda ' + sumaU / 100);
       // Lo que la regla VIEJA imprimia: la conversion de la suma en pesos (anti-vacio).
       if (falta) {
         const cop = quedan.reduce((s2, p) => s2 + S.pendCuota(p), 0);
@@ -2390,20 +2421,22 @@ function loansDelCaso(caso) {
   const tRP = vis(hRP);
   R.check('V11 días perdonados y todo pagado (el caso de las pruebas del PO): el capital «se sigue debiendo», sin «Lo que sigue» ni intereses mensuales',
     pP.ok && cP.ok && tRP.indexOf('Tu crédito está congelado desde el 20 de julio de 2026:') !== -1 &&
-    /Capital\s*\$\s3\.000\.000\s*se sigue debiendo/.test(tRP) && (tRP.match(/3\.000\.000/g) || []).length === 1 &&
-    tRP.indexOf('Quedaste al día') !== -1 && tRP.indexOf('Tu próxima cuota') === -1 &&
-    tRP.indexOf('cada mes pagas los intereses') === -1 && tRP.indexOf('Lo vencido se sigue debiendo') === -1, tRP.slice(0, 1500));
+    /Para cancelar todo hoy\s*\$\s3\.000\.000\s*solo tu capital pendiente/.test(tRP) && (tRP.match(/3\.000\.000/g) || []).length === 1 &&
+    tRP.indexOf('el capital se devuelve al final') !== -1 && tRP.indexOf('Quedaste al día') !== -1 && tRP.indexOf('Tu próxima cuota') === -1 &&
+    tRP.indexOf('paga los intereses') === -1 && tRP.indexOf('Lo vencido se sigue debiendo') === -1, tRP.slice(0, 1500));
   // Capital + intereses: no suma las cuotas que quedan (solo la de cierre: anunciaría MENOS deuda).
   const lpC = paysV.filter(p => p.prestamoId === IDC);
   const cC = cobroCg(pC.loanN, lpC, 300000);
   const tRC2 = vis(emitir(() => S.generateReciboCobro(pC.loanN, paysV, cC.cobro)));
-  R.check('V12 recibo de pago congelado (capital + intereses): el saldo es el capital, sin «Te falta por pagar»',
-    cC.ok && /Así quedó tu crédito\s*Capital\s*\$/.test(tRC2) && tRC2.indexOf('Te falta por pagar') === -1 &&
+  // 2026-12-11: el capital va en «Para cancelar todo hoy» (o en el avance); sin la suma de las cuotas y sin la barra.
+  R.check('V12 recibo de pago congelado (capital + intereses): el capital y la cuota de cierre, sin «Si sigues con tus cuotas» ni barra',
+    cC.ok && /Para cancelar todo hoy\s*\$\s2\.885\.494/.test(tRC2) && tRC2.indexOf('Tu cuota de cierre') !== -1 &&
+    tRC2.indexOf('Si sigues con tus cuotas') === -1 && tRC2.indexOf('Te falta por pagar') === -1 && tRC2.indexOf('Tus próximas cuotas') === -1 &&
     tRC2.indexOf('Tu crédito está congelado desde el 25 de julio de 2026:') !== -1 && tRC2.indexOf('por venir') === -1, tRC2.slice(0, 1500));
   const cN = cobroCg(L(ID), pays.filter(p => p.prestamoId === ID), 600000);
   const tRN = vis(emitir(() => S.generateReciboCobro(L(ID), pays, cN.cobro)));
-  R.check('V12 ANTI-TRIVIAL: sin congelar, el mismo recibo no dice «congelado» y conserva «plazo indefinido»',
-    cN.ok && tRN.toLowerCase().indexOf('congelad') === -1 && tRN.indexOf('plazo indefinido') !== -1 && tRN.indexOf('Tu próxima cuota') !== -1);
+  R.check('V12 ANTI-TRIVIAL: sin congelar, el mismo recibo no dice «congelado» y si dice que cada cuota paga los intereses',
+    cN.ok && tRN.toLowerCase().indexOf('congelad') === -1 && tRN.indexOf('cada cuota paga los intereses del periodo') !== -1 && tRN.indexOf('Tu próxima cuota') !== -1);
 
   // ── El estado de liquidación (post-4.1.6, pruebas del PO) ──
   // El caso del PO: congelado perdonando los días y condonado con un monto. Las condonadas decían «Pagado»,

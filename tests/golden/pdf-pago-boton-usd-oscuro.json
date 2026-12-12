@@ -11,31 +11,48 @@
       "Concepto",
       "",
       "Intereses",
-      "Capital"
+      "Capital",
+      "Cuota",
+      "Vence",
+      "Intereses",
+      "Capital",
+      "Valor de la cuota"
     ],
     "etiquetas": [
       "Cómo se aplicó tu pago",
-      "Así quedó tu crédito",
-      "Capital",
+      "Avance de tu préstamo",
+      "Lo que te falta por pagar",
       "Tu próxima cuota",
-      "Te falta por pagar"
+      "Si sigues con tus cuotas",
+      "Para cancelar todo hoy",
+      "Tus próximas cuotas · cada mes pagas menos intereses y abonas más a tu capital"
     ]
   },
   "valores": {
-    "bytes": 10085,
-    "nFilas": 2,
-    "nCeldas": 8,
+    "bytes": 12588,
+    "nFilas": 6,
+    "nCeldas": 28,
     "celdasPorTr": [
       4,
-      4
+      4,
+      5,
+      5,
+      5,
+      5
     ],
-    "nMontos": 9,
-    "hashMontos": "c7beee3fe01077968d5ef3f2cfc119007ddbb8c8",
+    "nMontos": 23,
+    "hashMontos": "2b405da1c94f32aa4a2fa9e0adee816e2484a4fd",
     "hashFname": "da66f892bd8541f0f359bc516ac46ccddc9be7a9",
-    "hashTexto": "fcde173d3a18713f452217031f481d9c5ad47092",
+    "hashTexto": "482ec52d9402c425028c36092d4a7501930caf50",
     "clases": [
+      "",
+      "chip prox",
       "muted",
       "n",
+      "pagada",
+      "proxima",
+      "r-av",
+      "r-av-ley",
       "r-cab",
       "r-doc",
       "r-hero",
@@ -49,16 +66,23 @@
       "r-pie-d",
       "r-quien",
       "r-sec",
+      "r-sec-d",
       "r-sec-t",
       "r-sello",
       "r-t",
       "r-tar",
+      "r-tar rc-avance",
       "r-tar-l",
       "r-tar-s",
       "r-tar-v",
       "r-tip",
       "r-tip verde",
-      "r-tres"
+      "r-tres",
+      "rc-av-cif",
+      "rc-av-fr",
+      "rc-final",
+      "rc-que",
+      "rc-sec-dd"
     ]
   }
 }

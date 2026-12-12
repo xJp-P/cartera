@@ -19,15 +19,16 @@
     ],
     "etiquetas": [
       "Cómo se aplicó tu pago · primero lo vencido, luego el capital",
-      "Así quedó tu crédito",
-      "Capital",
+      "Avance de tu préstamo",
+      "Lo que te falta por pagar",
       "Tu próxima cuota",
-      "Te falta por pagar",
+      "Si sigues con tus cuotas",
+      "Para cancelar todo hoy",
       "Lo que está vencido"
     ]
   },
   "valores": {
-    "bytes": 10435,
+    "bytes": 12360,
     "nFilas": 5,
     "nCeldas": 20,
     "celdasPorTr": [
@@ -37,14 +38,19 @@
       4,
       4
     ],
-    "nMontos": 11,
-    "hashMontos": "cb7239e25006f93f4ede98041210c54225ac8693",
+    "nMontos": 19,
+    "hashMontos": "f274f771c4ef72522ff11491a258f79b7315801a",
     "hashFname": "9db5fdf38f532feae43da9e37c6119cc82f4b3d5",
-    "hashTexto": "4e43f717c675172d570b7746f12da7cbbca9f4fb",
+    "hashTexto": "aa7b5f25228fb2019c6c3005812345fdca5e6912",
     "clases": [
+      "",
       "muted",
       "n",
+      "pagada",
+      "proxima",
       "r-a",
+      "r-av",
+      "r-av-ley",
       "r-cab",
       "r-doc",
       "r-hero",
@@ -60,16 +66,23 @@
       "r-quien",
       "r-sec",
       "r-sec r-venc",
+      "r-sec-d",
       "r-sec-t",
       "r-sello",
       "r-t",
       "r-tar",
+      "r-tar rc-avance",
       "r-tar-l",
       "r-tar-s",
       "r-tar-v",
       "r-tip ambar",
       "r-tres",
-      "rc-sub"
+      "rc-av-cif",
+      "rc-av-fr",
+      "rc-final",
+      "rc-que",
+      "rc-sub",
+      "vencida"
     ]
   }
 }

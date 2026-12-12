@@ -212,6 +212,16 @@ CASOS.push({ doc: 'cronograma-congelado-condonado', tema: 'dark', paginasMin: 1,
 // congelado"), que no se contradicen, y ya no cabe en una hoja. Lo que se exige es que el cierre del
 // documento (notas, valor de liquidacion y pie) pase JUNTO a la hoja 2: el pie no queda solo.
 CASOS.push({ doc: 'cronograma-pie-acompanado', tema: 'dark', paginasMin: 2, paginasMax: 2, v4: true, gen: () => cronoCongeladoCondonado(true) });
+// El recibo de pago mas informativo (2026-12-11, version B del PO): uno largo —seis movimientos y cinco
+// cuotas vencidas: los pasos de un cobro sobre el estado de antes, armado en memoria— ya no cabe en una
+// hoja. Se exige que el cierre (lo vencido, las observaciones y el pie) pase JUNTO a la hoja 2. El pie de
+// un recibo tiene 6 textos, asi que "mas que el pie" se mide con la tabla: al menos 15.
+CASOS.push({ doc: 'recibo-pie-acompanado', tema: 'light', paginasMin: 2, paginasMax: 2, v4: true, ultimaMin: 15, gen: () => {
+  const id = '1773655076017', l = L(id), lp = pays.filter(p => p.prestamoId === id);
+  const plan = S.planCascada(l, pays, { obligacionCOP: 2100000, cajaCOP: 2100000, obligacionUSD: 0 });
+  return S.generateReciboCobro(l, pays, { fecha: '2026-07-20', pasos: plan.pasos, observaciones: 'Cobro de prueba',
+    pre: { saldoCaja: S.saldoConCaja(l, lp), cuota: 300000 } });
+} });
 const LETRAS_V4 = ['Inter-Bold', 'Inter-Medium', 'Inter-Regular', 'Inter-SemiBold'];
 const dir = path.join(WORK, `pdf-nativo-${process.pid}-${Date.now()}`);
 fs.mkdirSync(dir, { recursive: true });
@@ -254,7 +264,7 @@ for (const d of res.docs) {
     R.check(`${d.doc}: cada hoja que continua deja al menos 1 cm abajo`, abajo.slice(0, -1).every(v => v !== null && v >= 40), abajo);
     // post-4.1.6 (pruebas del PO): la ultima hoja no puede traer solo el pie del documento (dos lineas).
     const ult = alt[alt.length - 1];
-    R.check(`${d.doc}: la última hoja trae más que el pie`, !!ult && ult.n > 4, ult && ult.n);
+    R.check(`${d.doc}: la última hoja trae más que el pie`, !!ult && ult.n > (c.ultimaMin || 4), ult && ult.n);
   }
   R.eq(`${d.doc}: no deja la ventana oculta viva`, d.ventanasVivas, 0);
   const letras = d.letras || [];

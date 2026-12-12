@@ -18,13 +18,14 @@
     ],
     "etiquetas": [
       "Cómo se aplicó tu pago",
-      "Así quedó tu crédito",
+      "Avance de tu préstamo",
+      "Lo que te falta por pagar",
       "Te falta por pagar",
       "Lo que está vencido"
     ]
   },
   "valores": {
-    "bytes": 9838,
+    "bytes": 11080,
     "nFilas": 4,
     "nCeldas": 14,
     "celdasPorTr": [
@@ -33,10 +34,10 @@
       3,
       3
     ],
-    "nMontos": 11,
-    "hashMontos": "fcd3c1dfb91993b4700a61a52ae6641343aa3eb0",
+    "nMontos": 15,
+    "hashMontos": "aa23a7ffe973711dd9ddd9985cb774a22a4eb72f",
     "hashFname": "1bee00ae5b10dde01f66b4f20fef76298c60726a",
-    "hashTexto": "c3275c8fa04d876bf20f2e5d4288899107968c8e",
+    "hashTexto": "27baceff19490261f63728f19be18ffbe518c679",
     "clases": [
       "muted",
       "n",
@@ -54,15 +55,21 @@
       "r-quien",
       "r-sec",
       "r-sec r-venc",
+      "r-sec-d",
       "r-sec-t",
       "r-sello",
       "r-t",
       "r-tar",
+      "r-tar rc-avance",
       "r-tar-l",
       "r-tar-s",
       "r-tar-v",
       "r-tip ambar",
       "r-uno",
+      "rc-av-cif",
+      "rc-av-fr",
+      "rc-final",
+      "rc-que",
       "rc-sub",
       "sub"
     ]

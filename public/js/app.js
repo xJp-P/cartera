@@ -543,8 +543,8 @@ function App(){
     // el Recibo de Cobro y la Propuesta de Abono lideran su bloque de tarjetas: la suma
     // de lo que falta de cada cuota viva, vencidas incluidas. NO es el saldo de capital
     // (lleva ademas los intereses de esas cuotas). Es el `totalAntes` de `proyeccionCobro`.
-    // `pendPorPagar` es la misma cifra cuota por cuota: el recibo suma sus filas ya convertidas a la
-    // moneda visible (4.1.4), y en dolares convertir el total daba un centavo distinto.
+    // `pendPorPagar` es la misma cifra cuota por cuota (4.1.4). Desde 2026-12-11 el recibo de pago ya no
+    // imprime el total de antes; se conservan porque los lee la prueba que ata la Propuesta y el recibo.
     // `liq` es el MISMO objeto que `LiquidarModal` acaba de mostrar en pantalla: se pide al
     // helper centralizado sobre el estado PREVIO, que es el que el modal tenia a la vista.
     // Sin esto el Paz y Salvo solo recibia `monto` (= capital pendiente) y titulaba con el,

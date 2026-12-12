@@ -27,6 +27,21 @@
 //   4. "Lo que esta vencido": SOLO las cuotas atrasadas, una por fila, con su total.
 //   5. Un cierre que certifica el pago.
 //
+// ── MAS INFORMATIVO (2026-12-11, version B del PO sobre una maqueta con los datos de prueba) ──
+// "Te falta por pagar" no decia que sumaba los intereses de las cuotas que aun no vencen, y al lado
+// del capital se leia como una contradiccion. El punto 3 paso a ser tres bloques:
+//   - "Avance de tu prestamo": cuantas cuotas van y cuanto capital se ha devuelto (con la barra de
+//     cuotas), cuanto bajo el capital con este pago (la suma de la columna Capital de la tabla) y los
+//     intereses pagados hasta hoy (`imputarCobros`).
+//   - "Lo que te falta por pagar": tu proxima cuota; "Si sigues con tus cuotas" (lo que falta de cada
+//     cuota, con su capital y sus intereses, sumados fila por fila en la moneda visible); y "Para
+//     cancelar todo hoy" (`computeLiquidacion` SIN el interes del periodo en curso, que lo decide el
+//     acreedor al liquidar; lo vencido tal como se imprime y el resto convertido una vez, la regla del
+//     recibo general), con cuanto se ahorraria y hasta cuando vale (`proximoVencimiento`).
+//   - "Tus proximas cuotas": las tres siguientes con sus intereses y su capital. Solo sin nada vencido
+//     (con mora manda la tabla de lo vencido, y asi la hoja no crece) y en plazo fijo.
+// Bajo la cifra protagonista va que fue el pago ("Pago de tu cuota 4 de 14").
+//
 // ── POR QUE NO ALCANZABAN LOS RECIBOS QUE YA EXISTIAN ────────────────────────
 // `generateReciboAbono` describe UN abono y `generateRecibo` el pago de UNA cuota. Y nada en
 // el esquema ata los movimientos de un mismo cobro: `payments` no tiene columna de
@@ -44,21 +59,25 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, pendCuota, condonadoDe, congeladoAbierto, cierreDeCuota } from '../core/dominio.js';
+import { saldoConCaja, esDiario, pendCuota, condonadoDe, congeladoAbierto, cierreDeCuota, imputarCobros, pendienteDeCuota, computeLiquidacion,
+         proximoVencimiento } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbCorta, rbEsc, rbCampoValido, rbPlural, rbPrimerNombre, rbIniciales,
-         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
+         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, rbBarraCuotas, rbLeyenda, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
 
 // `cobro` = { fecha, pasos, pre, observaciones }
 //   - pasos: los del orquestador ya aplicados. Cada uno trae `obligacionCOP` (deuda
 //     extinguida), `cajaCOP` (pesos reales que entraron), `interes` y `capital`; los `partial`
 //     ademas `payId`, `cuotaN`, `fechaPago`, `salda` y `restanteCuota`, y en USD el
 //     `obligacionUSD` exacto.
-//   - pre: snapshot ANTERIOR al cobro (`_snapshotAbono`): `saldoCaja`, `cuota` (la proxima de
-//     antes) y `pendPorPagar` (lo que faltaba de cada cuota), para los "antes $X".
+//   - pre: snapshot ANTERIOR al cobro (`_snapshotAbono` / `previoCobro`): `saldoCaja`, y `cuota` +
+//     `cuotaN` (la proxima de antes), para el "antes $X" de la proxima cuota cuando un abono la regenero.
 // 2 variantes: RECIBO (credito con saldo vivo) y PAZ Y SALVO (el cobro lo salda).
+// Hasta cuantas cuotas vencidas la tabla viaja con el pie (ver el cierre, abajo): una tabla mas larga se parte.
+export const RC_VENCIDAS_EN_CIERRE = 8;
+
 export function generateReciboCobro(loan, allPays, cobro, opts) {
   cobro = cobro || {}; opts = opts || {};
   if (!loan) return;
@@ -78,6 +97,9 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
   var fechaCobro = cobro.fecha || nowStr();
   var emision = nowStr();
   var anio = String(fechaCobro).slice(0, 4);
+  // Cuantas cuotas tiene el prestamo: "cuota 5 de 14". Sin plazo fijo (solo intereses) o de una sola cuota, no se dice.
+  var totalCuotas = (esIndef || unaCuota) ? 0 : (+loan.plazoMeses || 0);
+  var deM = totalCuotas > 1 ? ' de ' + totalCuotas : '';
 
   // CAJA: los pesos que entraron de verdad (doctrina CAJA vs OBLIGACION). El orquestador
   // reparte la caja entre los pasos y el ultimo absorbe el residuo: la suma es EXACTAMENTE lo
@@ -146,6 +168,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
   function celda(v, cls){ return '<td class="n">' + (v > 0 ? '<span class="' + cls + '">' + fmtUni(v) + '</span>' : guion) + '</td>'; }
   var aplicacionHTML = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicó tu pago' +
     (pasos.length > 1 && conI && conK ? ' · primero lo vencido, luego el capital' : '') + '</div>' +
+    (conI && conK ? '<div class="r-sec-d">Los intereses pagan el uso del dinero en el periodo; el capital es lo que baja tu deuda.</div>' : '') +
     '<table class="r-t"><thead><tr><th>Concepto</th><th></th>' + (conI ? '<th class="n">Intereses</th>' : '') + (conK ? '<th class="n">Capital</th>' : '') + '</tr></thead><tbody>' +
     filas.map(function(f){
       return '<tr><td>' + f.c + (f.sub ? '<span class="rc-sub">' + f.sub + '</span>' : '') + '</td><td class="muted">' + f.cuando + '</td>' +
@@ -156,7 +179,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
   var pazHTML = esPazYSalvo ? rbPazYSalvo(loan, esUSD ? fmtUSD(loan.montoOrigen) : fmt(loan.montoOrigen), opModalidad(loan.modalidad)) : '';
 
   // ── 3-4. ASI QUEDO TU CREDITO y LO QUE ESTA VENCIDO ────────────────────────
-  var quedoHTML = '', vencidoHTML = '';
+  var secciones = [], vencidoHTML = '';
   if (!esPazYSalvo) {
     var prox = pend[0] || null;
     // Lo vencido es la suma de sus filas de "Lo que esta vencido", cada una ya convertida (mon.sumaU).
@@ -165,14 +188,21 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     // falta de cada cuota ya convertida (4.1.4), igual que la Propuesta (cascada J).
     var porPagar = regs.filter(function(p){ return p.estadoPago !== 'Pagado' && pendCuota(p) > 0; });
     var totalFaltaU = mon.sumaU(porPagar.map(pendCuota));
-    // Lo que se debia ANTES, con la misma regla: `pre.pendPorPagar` es la lista de lo que faltaba de
-    // cada cuota (app.js, `_snapshotAbono`). Sin ella (un llamador viejo) se convierte el total.
-    var antesU = Array.isArray(pre.pendPorPagar) ? mon.sumaU(pre.pendPorPagar) : uni(pre.totalPorPagar || 0);
+
+    var capU = uni(saldoDespues), capTxt = fmtUni(capU);
+    // Lo que falta, partido en capital + intereses. El capital es el MISMO "Capital pendiente" del papel
+    // (`saldoConCaja`) y los intereses, lo demas: asi suman el total y el capital no difiere del de las otras
+    // tarjetas (sumar los intereses de 19 cuotas en dolares, cada una redondeada, lo corria 7 centavos). Si las
+    // cuotas no contienen ese capital (difieren mas que el redondeo de sus filas), se parte fila por fila.
+    var capFilasU = totalFaltaU - Math.min(totalFaltaU, mon.sumaU(porPagar.map(function(p){ return Math.min(pendCuota(p), pendienteDeCuota(p).interes); })));
+    var capFutU = (capU <= totalFaltaU && Math.abs(capFilasU - capU) <= porPagar.length + 1) ? capU : capFilasU;
+    var intFutU = totalFaltaU - capFutU;
+    var ultima = porPagar.length ? porPagar[porPagar.length - 1] : null;
+    // Lo que bajo el capital con este pago = la suma de la columna Capital de la tabla de arriba (el papel
+    // no se contradice ni por un centavo).
+    var bajoU = filas.reduce(function(a, f){ return a + f.k; }, 0);
 
     var tar = [];
-    var capTxt = money(saldoDespues);
-    tar.push({ l: 'Capital', v: capTxt, s: saldoAntes > saldoDespues ? 'antes ' + money(saldoAntes)
-      : (esIndef && !cong ? 'plazo indefinido: se paga al final' : 'se sigue debiendo') });
     var cardProx = null;
     if (prox) {
       var abProx = Math.round(prox.partialPaid || 0);
@@ -184,15 +214,33 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       var mismaCuota = pre.cuotaN != null ? +pre.cuotaN === +prox.cuotaN : pasos.some(function(p){ return p.tipo === 'abono'; });
       var antesCuota = (mismaCuota && abProx === 0 && pre.cuota && uni(pre.cuota) !== uni(prox.cuotaTotal)) ? 'antes ' + money(pre.cuota) : '';
       cardProx = { l: esCierre ? 'Tu cuota de cierre' : 'Tu próxima cuota', v: fmtUni(proxU),
-        s: ['vence el ' + rbCorta(prox.fechaPago, anio), esCierre ? 'los días de interés antes del congelamiento' : '',
+        s: [(unaCuota ? '' : 'cuota ' + prox.cuotaN + deM + ' · ') + 'vence el ' + rbCorta(prox.fechaPago, anio), esCierre ? 'los días de interés antes del congelamiento' : '',
             abProx > 0 ? 'ya abonaste ' + money(abProx) + ' de ' + money(prox.cuotaTotal) : '', antesCuota].filter(Boolean).join(' · ') };
     }
-    // "Te falta por pagar" no va en `Intereses` (sus cuotas son de puro interes y el capital vence
-    // fuera de ellas: la suma anunciaria MENOS deuda de la que hay) ni congelado (solo queda la de
-    // cierre).
+    // "Si sigues con tus cuotas": lo que falta de cada cuota, con sus intereses (2026-12-11: el rotulo dice
+    // que no es el capital). No va en `Intereses` (sus cuotas son de puro interes y el capital vence fuera
+    // de ellas: la suma anunciaria MENOS deuda de la que hay) ni congelado (solo queda la de cierre). Un
+    // prestamo de una sola cuota no tiene "cuotas": lo que falta es para terminar el prestamo.
     var cardTotal = (!esIndef && !cong && totalFaltaU > 0)
-      ? { l: 'Te falta por pagar', v: fmtUni(totalFaltaU), s: [loan.plazoMeses > 1 ? 'quedan ' + porPagar.length + ' de ' + loan.plazoMeses + ' cuotas' : '',
-          antesU > totalFaltaU ? '<span style="white-space:nowrap">antes ' + fmtUni(antesU) + '</span>' : (loan.plazoMeses > 1 ? '' : unaCuota ? 'para terminar tu préstamo' : 'todas las cuotas que quedan')].filter(Boolean).join(' · ') } : null;
+      ? (unaCuota ? { l: 'Te falta por pagar', v: fmtUni(totalFaltaU), s: 'para terminar tu préstamo' }
+                  : { l: 'Si sigues con tus cuotas', v: fmtUni(totalFaltaU),
+                      s: [intFutU > 0 ? 'capital ' + fmtUni(capFutU) + ' + intereses ' + fmtUni(intFutU) : 'solo capital',
+                          porPagar.length > 1 && ultima ? rbPlural(porPagar.length, 'cuota', 'cuotas') + ', la última el ' + rbCorta(ultima.fechaPago, anio) : ''].filter(Boolean).join(' · ') })
+      : null;
+    // "Para cancelar todo hoy": la cifra de "Liquidar deuda" SIN el interes del periodo en curso (eso lo
+    // decide el acreedor al liquidar). Lo vencido va tal como se imprime y el resto se convierte una vez
+    // (la regla del recibo general). No en un prestamo de una sola cuota: su ganancia es pactada.
+    var cardLiq = null;
+    if (!unaCuota) {
+      var liq = computeLiquidacion(loan, lp, {});
+      var moraCOP = vencidas.reduce(function(a, p){ return a + pendCuota(p); }, 0);
+      var liqU = moraU + uni(Math.max(0, liq.total - moraCOP));
+      var vale = proximoVencimiento(loan, lp, fechaCobro);
+      var ahorroU = cardTotal ? Math.max(0, totalFaltaU - liqU) : 0;
+      if (liqU > 0) cardLiq = { l: 'Para cancelar todo hoy', v: fmtUni(liqU),
+        s: [vencidas.length ? 'tu capital pendiente y lo vencido' : (liq.cargaPendiente > 0 || liq.moraConsolidada > 0) ? 'tu capital pendiente y los intereses ya causados' : 'solo tu capital pendiente',
+            ahorroU > 0 ? 'te ahorrarías ' + fmtUni(ahorroU) + ' de intereses' : '', vale ? 'vale hasta el ' + rbCorta(vale, anio) : ''].filter(Boolean).join(' · ') };
+    }
     if (cardProx && cardTotal && cardProx.v === cardTotal.v && vencidas.length === 0) {
       // Una sola cuota y nada vencido: el total y el proximo pago son el MISMO numero, una tarjeta.
       tar.push({ l: 'Te falta un solo pago', v: cardProx.v, s: cardProx.s });
@@ -200,9 +248,58 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       if (cardProx) tar.push(cardProx);
       if (cardTotal) tar.push(cardTotal);
     }
-    // Ninguna tarjeta repite una cifra que otra ya muestra (en un `Prestamo` sin interes lo que falta
-    // ES el capital; con una sola cuota y su interes cubierto, tambien).
-    if (tar.slice(1).some(function(t){ return t.v === capTxt; })) tar.shift();
+    if (cardLiq) tar.push(cardLiq);
+    // Ninguna tarjeta repite una cifra que otra ya muestra (en un prestamo sin intereses que cobrar,
+    // cancelar hoy ES lo que falta).
+    tar = tar.filter(function(t, i){ return !tar.slice(0, i).some(function(u){ return u.v === t.v; }); });
+
+    // ── Avance de tu prestamo ──
+    var pagadas = regs.filter(function(p){ return p.estadoPago === 'Pagado'; }).length;
+    var porVenir = pend.filter(function(p){ return !prox || p.cuotaN !== prox.cuotaN; }).length;
+    var prestU = esUSD ? Math.round((+loan.montoOrigen || 0) * 100) : Math.round(+loan.montoOrigen || 0);
+    var devU = Math.max(0, prestU - capU), pct = prestU > 0 ? Math.round(devU / prestU * 100) : 0;
+    var intPagU = uni(lp.reduce(function(a, p){ return a + imputarCobros(p).totales.interes; }, 0));
+    var devueltoTxt = 'has devuelto <b>' + fmtUni(devU) + '</b> de los <b>' + fmtUni(prestU) + '</b> que te prestamos (' + pct + ' %).';
+    var cifras = [bajoU > 0 ? '<div><span>Este pago bajó tu capital en</span><b>' + fmtUni(bajoU) + '</b></div>' : '',
+                  cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>',
+                  intPagU > 0 ? '<div><span>Intereses pagados hasta hoy</span><b>' + fmtUni(intPagU) + '</b></div>' : ''].filter(Boolean);
+    var avanceHTML = '<div class="r-sec"><div class="r-sec-t">Avance de tu préstamo</div><div class="r-tar rc-avance">' +
+      '<div class="rc-av-fr">' + (esIndef
+        // Solo intereses: el capital se devuelve al final, asi que "0 % devuelto" no informaria nada. Congelado
+        // no se dice que cada cuota paga intereses (no corren); la cifra del capital esta en las tarjetas.
+        ? 'Llevas <b>' + rbPlural(pagadas, 'cuota pagada', 'cuotas pagadas') + '</b>. En este préstamo ' +
+          (cong ? 'el capital se devuelve al final.' : 'cada cuota paga los intereses del periodo y el capital se devuelve al final.')
+        : unaCuota ? 'Has ' + devueltoTxt.slice(4)
+        : 'Llevas <b>' + pagadas + (totalCuotas > 1 ? ' de ' + totalCuotas : '') + ' cuotas</b> pagadas y ' + devueltoTxt) + '</div>' +
+      // Congelado no hay barra: sus cuotas se quitaron y la barra mostraria un prestamo mas corto.
+      (!esIndef && !unaCuota && !cong && regs.length > 1 ? rbBarraCuotas(regs, prox ? prox.cuotaN : null) +
+        '<div class="r-av-ley">' + [rbLeyenda('green-2', rbPlural(pagadas, 'pagada', 'pagadas')),
+          vencidas.length ? rbLeyenda('red-2', rbPlural(vencidas.length, 'vencida', 'vencidas')) : '',
+          prox ? rbLeyenda('blue', esCierre ? 'la de cierre' : 'la próxima') : '', porVenir ? rbLeyenda('bd-2', porVenir + ' por venir') : ''].filter(Boolean).join('') + '</div>' : '') +
+      (cifras.length ? '<div class="rc-av-cif">' + cifras.join('') + '</div>' : '') + '</div></div>';
+
+    // ── Tus proximas cuotas: las tres siguientes, solo sin nada vencido y en plazo fijo. VALOR DE LA CUOTA
+    // es la cuota entera (columnas universales); lo ya abonado va como sub-linea. ──
+    var proxHTML = '';
+    if (!esIndef && !cong && !unaCuota && pend.length > 1 && vencidas.length === 0) {
+      var tres = pend.slice(0, 3).map(function(p){
+        var vu = uni(p.cuotaTotal), iu = Math.min(vu, uni(p.interesPeriodo));
+        return { p: p, v: vu, i: iu, k: vu - iu };
+      });
+      // "Cada cuota paga menos intereses" solo si es verdad en las que se muestran (una transitoria o una
+      // carga de unificacion lo rompen).
+      var baja = tres.every(function(f, i){ return i === 0 || (f.i <= tres[i - 1].i && f.k >= tres[i - 1].k); }) && tres[0].i > tres[tres.length - 1].i;
+      proxHTML = '<div class="r-sec"><div class="r-sec-t">Tus próximas cuotas' + (baja ? '<span class="rc-sec-dd"> · ' + (loan.frecuencia === 'Mensual' ? 'cada mes' : 'en cada cuota') + ' pagas menos intereses y abonas más a tu capital</span>' : '') + '</div>' +
+        '<table class="r-t"><thead><tr><th>Cuota</th><th>Vence</th><th class="n">Intereses</th><th class="n">Capital</th><th class="n">Valor de la cuota</th></tr></thead><tbody>' +
+        tres.map(function(f, i){
+          var ab = Math.round(f.p.partialPaid || 0);
+          return '<tr><td>' + f.p.cuotaN + deM + (i === 0 ? ' <span class="chip prox">la próxima</span>' : '') +
+            (ab > 0 ? '<span class="rc-sub">ya abonaste ' + money(ab) + '</span>' : '') + '</td><td>' + rbCorta(f.p.fechaPago, anio) +
+            '</td><td class="n">' + fmtUni(f.i) + '</td><td class="n">' + fmtUni(f.k) + '</td><td class="n"><b>' + fmtUni(f.v) + '</b></td></tr>';
+        }).join('') + '</tbody></table>' +
+        (pend.length > 3 ? '<div class="r-sec-d rc-despues">Después siguen ' + rbPlural(pend.length - 3, 'cuota', 'cuotas') +
+          '; la última vence el ' + rbLarga(pend[pend.length - 1].fechaPago) + '.</div>' : '') + '</div>';
+    }
 
     var notas = '';
     // El pago saldo todo lo vencido: dicho en verde. "Habia mora" = el cobro aplico dinero a cuotas vencidas.
@@ -226,8 +323,8 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
             : (!esIndef && !cong ? '. Con ese pago <b>terminas de pagar tu préstamo</b>.' : '.')) + '</span></div>';
     if (cong) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Tu crédito está <b>congelado</b> desde el ' + rbLarga(cong.desde) +
       ': no corren intereses ni se generan cuotas hasta que se descongele.' + (vencidas.length ? ' Lo vencido se sigue debiendo.' : '') + '</span></div>';
-    quedoHTML = '<div class="r-sec"><div class="r-sec-t">Así quedó tu crédito</div>' +
-      rbRejilla(tar.map(function(t){ return rbTarjeta('', t.l, t.v, t.s); })) + notas + '</div>';
+    secciones = [avanceHTML, '<div class="r-sec"><div class="r-sec-t">Lo que te falta por pagar</div>' +
+      rbRejilla(tar.map(function(t){ return rbTarjeta('', t.l, t.v, t.s); })) + notas + '</div>', proxHTML].filter(Boolean);
 
     // Tabla "Lo que esta vencido" (post-4.1.6, decision del PO): SOLO las cuotas atrasadas, una
     // por fila. Si no cabe, sigue en la hoja siguiente con los titulos repetidos (`r-venc`).
@@ -244,8 +341,32 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
         }).join('') +
         // Con una sola cuota vencida el total repetiria su cifra.
         (vencidas.length > 1 ? '<tr class="r-tot"><td colspan="' + (unaCuota ? 2 : 3) + '">Total vencido</td><td class="n">' + fmtUni(moraU) + '</td></tr>' : '') + '</tbody></table></div>';
+      secciones.push(vencidoHTML);
     }
   }
+  // El CIERRE del recibo (la ultima seccion, las observaciones y el pie) va junto: si no cabe al final de
+  // la hoja pasa ENTERO a la siguiente, asi el pie nunca queda solo (la regla del cronograma, post-4.1.6).
+  // Una tabla de lo vencido larga no entra al cierre: puede partirse y el pie sigue a sus ultimas filas.
+  var cierreHTML = (secciones.length && !(vencidoHTML && vencidas.length > RC_VENCIDAS_EN_CIERRE)) ? secciones.pop() : '';
+
+  // Que fue este pago, en una linea bajo la cifra protagonista ("Pago de tu cuota 4 de 14").
+  var nsQ = [], nsI = [], conAbono = false;
+  pasos.forEach(function(p){
+    if (p.tipo === 'abono') { conAbono = true; return; }
+    var n = p.payId && porId[p.payId] ? porId[p.payId].cuotaN : p.cuotaN;
+    var lista = p.esInteresMes ? nsI : nsQ;
+    if (n != null && lista.indexOf(+n) === -1) lista.push(+n);
+  });
+  nsQ.sort(function(a, b){ return a - b; });
+  function yLista(ns){ return ns.length === 1 ? String(ns[0]) : ns.slice(0, -1).join(', ') + ' y ' + ns[ns.length - 1]; }
+  var p1 = pasos.filter(function(p){ return p.tipo === 'partial' && !p.esInteresMes; });
+  var queTxt = '';
+  if (unaCuota && p1.length) queTxt = (p1[0].salda ? 'Pago' : 'Abono') + ' de tu préstamo de pago único';
+  else if (nsQ.length === 1) queTxt = (p1[0] && p1[0].salda ? 'Pago de tu cuota ' : 'Abono a tu cuota ') + nsQ[0] + deM;
+  else if (nsQ.length) queTxt = 'Pago de tus cuotas ' + yLista(nsQ);
+  else if (nsI.length) queTxt = 'Intereses de tu cuota ' + nsI[0] + deM + ' por adelantado';
+  if (conAbono) queTxt = queTxt ? queTxt + ' y abono a capital' : 'Abono a capital';
+  if (unaCuota && conAbono && !p1.length) queTxt = 'Abono a capital de tu préstamo de pago único';
 
   var obsHTML = rbCampoValido(cobro.observaciones) ? '<div class="r-obs"><b>Observaciones:</b> ' + rbEsc(String(cobro.observaciones).trim()) + '</div>' : '';
 
@@ -262,6 +383,17 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     '.r-t .muted{color:var(--r-muted)}',
     '.r-t .rc-sub{display:block;font-size:11.5px;color:var(--r-muted);font-weight:400}',
     '.r-sec.r-venc{break-inside:auto}',
+    '.rc-final{break-inside:avoid}',
+    '.rc-que{font-size:13px;color:var(--r-text-2);margin:-3px 0 4px}',
+    '.r-sec-d{font-size:11.5px;color:var(--r-muted);margin:-3px 0 5px}',
+    '.r-sec-d.rc-despues{margin:5px 0 0}',
+    '.rc-sec-dd{font-weight:400;color:var(--r-muted);font-size:12px}',
+    '.rc-avance{padding:10px 16px}',
+    '.rc-av-fr{font-size:12.5px;color:var(--r-text-2);margin-bottom:2px}',
+    '.rc-av-fr b{color:var(--r-text)}',
+    '.rc-av-cif{display:flex;gap:28px;margin-top:8px;padding-top:7px;border-top:1px solid var(--r-bd)}',
+    '.rc-av-cif span{display:block;font-size:11.5px;color:var(--r-muted)}',
+    '.rc-av-cif b{font-size:15px;font-weight:600;letter-spacing:-.02em}',
     '.r-tip.verde{background:var(--r-green-bg);color:var(--r-green)}',
     '.r-tip.verde svg{color:var(--r-green)}',
     '.r-tip.ambar{background:var(--r-amber-bg);color:var(--r-amber)}',
@@ -271,16 +403,17 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     '.r-obs{margin-top:8px;font-size:12px;color:var(--r-muted)}',
     '</style></head><body>' + RB_MARCO_ABRE,
     rbCabecera(esPazYSalvo ? 'Paz y salvo' : 'Recibo de pago', codigo, emision),
-    '<div class="r-hero"><div class="r-hero-l"><small>Recibimos tu pago</small><div class="r-monto">' + recibidoTxt + '</div>',
+    '<div class="r-hero"><div class="r-hero-l"><small>Recibimos tu pago</small><div class="r-monto">' + recibidoTxt + '</div>' +
+      (queTxt ? '<div class="rc-que">' + queTxt + '</div>' : ''),
     // 3.7.0 (decision del PO): un credito en dolares se imprime SOLO en dolares: el hero no lleva
     // "Equivalen a $X · TRM del dia". La caja en pesos sigue registrada en la app (doctrina CAJA vs OBLIGACION).
     '<div class="r-quien"><b>' + rbEsc(loan.nombre) + '</b> <span>· ' + contacto.concat([rbLarga(fechaCobro)]).join(' · ') + '</span></div></div>',
     '<div class="r-sello">' + RB_ICONO_OK + '</div></div>',
-    pazHTML, aplicacionHTML, quedoHTML, vencidoHTML, obsHTML,
-    '<div class="r-pie"><div>' + (esPazYSalvo
+    pazHTML, aplicacionHTML, secciones.join('\n'),
+    '<div class="rc-final">' + cierreHTML + obsHTML + '<div class="r-pie"><div>' + (esPazYSalvo
         ? '<b>¡Felicidades, ' + nombre1 + '!</b>Este documento certifica que recibimos ' + recibidoTxt + ' el ' + rbLarga(fechaCobro) + ' y que tu crédito quedó cancelado en su totalidad.'
         : '<b>Gracias por tu pago, ' + nombre1 + '.</b>Este recibo certifica que recibimos ' + recibidoTxt + ' el ' + rbLarga(fechaCobro) + ' y cómo se aplicó a tu crédito.') +
-      '</div><div class="r-pie-d">' + codigo + '<br>Generado por Cartera</div></div>',
+      '</div><div class="r-pie-d">' + codigo + '<br>Generado por Cartera</div></div></div>',
     RB_MARCO_CIERRA + '</body></html>'
   ]).join('\n');
 

@@ -14,28 +14,35 @@
     ],
     "etiquetas": [
       "Cómo se aplicó tu pago",
-      "Así quedó tu crédito",
-      "Te falta un solo pago"
+      "Avance de tu préstamo",
+      "Lo que te falta por pagar",
+      "Te falta un solo pago",
+      "Para cancelar todo hoy"
     ]
   },
   "valores": {
-    "bytes": 9162,
+    "bytes": 10922,
     "nFilas": 2,
     "nCeldas": 6,
     "celdasPorTr": [
       3,
       3
     ],
-    "nMontos": 6,
-    "hashMontos": "50c173a74b96dd2f4639e4e8578ae6487f5f0ba4",
+    "nMontos": 13,
+    "hashMontos": "2c1966d8a053db2b588ffdc4b71049dfc1e0d66f",
     "hashFname": "5e92bcc09a58cefe09c2df1400af2c9991f0b730",
-    "hashTexto": "d8dde9e8247fea2b67bfa15b4170a8b583fefec9",
+    "hashTexto": "99a4287e7ff33cdeece649ab1216d7ae46c5c4a1",
     "clases": [
       "muted",
       "n",
+      "pagada",
+      "proxima abonada",
       "r-a",
+      "r-av",
+      "r-av-ley",
       "r-cab",
       "r-doc",
+      "r-dos",
       "r-hero",
       "r-hero-l",
       "r-logo",
@@ -50,10 +57,14 @@
       "r-sello",
       "r-t",
       "r-tar",
+      "r-tar rc-avance",
       "r-tar-l",
       "r-tar-s",
       "r-tar-v",
-      "r-uno",
+      "rc-av-cif",
+      "rc-av-fr",
+      "rc-final",
+      "rc-que",
       "rc-sub"
     ]
   }
