@@ -177,8 +177,12 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     if (prox) {
       var abProx = Math.round(prox.partialPaid || 0);
       var esCierre = !!(cong && cierreDeCuota(loan, prox.cuotaN));
-      // "antes": si un abono de este cobro regenero la cuota, lo que valia antes (`pre.cuota`).
-      var antesCuota = (abProx === 0 && pre.cuota && uni(pre.cuota) !== uni(prox.cuotaTotal)) ? 'antes ' + money(pre.cuota) : '';
+      // "antes": si un abono de este cobro regenero la cuota, lo que valia antes (`pre.cuota`). Solo de la
+      // MISMA cuota: si el pago salda la proxima, la que sigue es otra (la de cierre, una transitoria) y su
+      // "antes" seria el valor de la que se acaba de pagar (2026-12-11). Un `pre` sin `cuotaN` (llamador
+      // viejo) solo lo dice si hubo un abono, que es lo unico que regenera cuotas.
+      var mismaCuota = pre.cuotaN != null ? +pre.cuotaN === +prox.cuotaN : pasos.some(function(p){ return p.tipo === 'abono'; });
+      var antesCuota = (mismaCuota && abProx === 0 && pre.cuota && uni(pre.cuota) !== uni(prox.cuotaTotal)) ? 'antes ' + money(pre.cuota) : '';
       cardProx = { l: esCierre ? 'Tu cuota de cierre' : 'Tu próxima cuota', v: fmtUni(proxU),
         s: ['vence el ' + rbCorta(prox.fechaPago, anio), esCierre ? 'los días de interés antes del congelamiento' : '',
             abProx > 0 ? 'ya abonaste ' + money(abProx) + ' de ' + money(prox.cuotaTotal) : '', antesCuota].filter(Boolean).join(' · ') };

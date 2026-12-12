@@ -318,7 +318,9 @@ export function previoCobro(loan, lp){
   var pend=lp.filter(function(p){return !esAbono(p)&&p.estadoPago==='Pendiente';}).sort(function(a,b){return a.cuotaN-b.cuotaN;});
   var pendPorPagar=lp.filter(function(p){return !esAbono(p)&&(p.estadoPago==='Pendiente'||p.estadoPago==='En Mora');})
                     .map(function(p){return pendCuota(p);});
-  return {saldoCaja:saldoConCaja(loan,lp),cuota:pend.length?pend[0].cuotaTotal:0,
+  // `cuotaN`: de QUE cuota es ese valor. El recibo solo dice "antes $X" de la misma cuota (un abono la
+  // regenero); si el pago la salda, la proxima es OTRA cuota y su "antes" seria falso (2026-12-11).
+  return {saldoCaja:saldoConCaja(loan,lp),cuota:pend.length?pend[0].cuotaTotal:0,cuotaN:pend.length?pend[0].cuotaN:null,
           pendPorPagar:pendPorPagar,totalPorPagar:pendPorPagar.reduce(function(s,x){return s+x;},0)};
 }
 export function pasoDePago(antes, despues, cajaCOP, usd){

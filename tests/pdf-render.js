@@ -2021,6 +2021,30 @@ function loansDelCaso(caso) {
 }
 
 {
+  // 2026-12-11: "antes $X" bajo la proxima cuota es lo que valia ESA cuota antes de que un abono la
+  // regenerara. Al saldar la penultima cuota (176.856) la que sigue es la ultima (162.000): el recibo
+  // decia "antes $ 176.856", el valor de la cuota que se acababa de pagar.
+  R.seccion('recibo de pago · el «antes» de la próxima cuota es de esa misma cuota (2026-12-11)');
+  const vis = h => sinTags(h.replace(/<style[\s\S]*?<\/style>/gi, '')).replace(/\u00a0/g, ' ');
+  const emitir = fn => { CAP.pdfs.length = 0; fn(); return CAP.pdfs.length === 1 ? sinMarco(CAP.pdfs[0].html) : ''; };
+  const ID = '1773656401497', q9 = pays.find(p => p.prestamoId === ID && p.cuotaN === 9), q10 = pays.find(p => p.prestamoId === ID && p.cuotaN === 10);
+  R.check('AN0 ANTI-VACIO: la cuota 9 y la 10 del caso valen distinto (176.856 y 162.000)', q9 && q10 && q9.cuotaTotal === 176856 && q10.cuotaTotal === 162000,
+    [q9 && q9.cuotaTotal, q10 && q10.cuotaTotal]);
+  ponerTema('light');
+  const t1 = vis(emitir(() => reciboBoton(pays, ID, 9, '2026-08-15', 176856, 0)));
+  R.check('AN1 al saldar la cuota 9 la proxima (la 10) no dice "antes" con el valor de la 9',
+    t1.indexOf('162.000') !== -1 && t1.indexOf('antes $ 176.856') === -1, t1.slice(t1.indexOf('Así quedó'), t1.indexOf('Así quedó') + 400));
+  // Control: sin `cuotaN` en el estado de antes (llamador viejo) tampoco, porque el pago no trae abono.
+  const b2 = pagoBoton(pays, ID, 9, '2026-08-15', 176856, 0); delete b2.cobro.pre.cuotaN;
+  const t2 = vis(emitir(() => S.generateReciboCobro(b2.loan, b2.pays, b2.cobro)));
+  R.check('AN2 un estado de antes sin cuotaN: sin abono no hay "antes" de la cuota', t2.indexOf('162.000') !== -1 && t2.indexOf('antes $ 176.856') === -1);
+  // Anti-trivial: un abono que REGENERA la misma cuota si lo dice (la cascada de dolares con abono).
+  const conAntes = CASOS.filter(c => c.gen === 'generateReciboCobro').map(c => vis(sinMarco(generar(c).html)))
+    .filter(t => /Tu próxima cuota[^·]*· [^A]*antes /.test(t) || /Tu próxima cuota[\s\S]{0,160}antes /.test(t));
+  R.check('AN3 ANTI-TRIVIAL: un cobro con abono que regenera la proxima cuota sigue diciendo su "antes"', conAntes.length >= 1, conAntes.length);
+}
+
+{
   // post-4.1.6 (opcion A del PO): el monto del abono va UNA vez, arriba ("Si abonas"), y la tabla
   // "Como se aplicaria" no lleva fila de total: sus filas (intereses + capital) suman EXACTAMENTE esa
   // cifra en la moneda visible. En dolares cada fila son los dolares del paso (los que el cliente entrega).
