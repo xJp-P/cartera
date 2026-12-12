@@ -1171,7 +1171,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
             const htmlP = fe.captura.pdfs[0].html;
             // Lo que el defecto borraba en silencio.
             R.check('H (4c) la propuesta declara cuanto quedaria por pagar',
-              htmlP.indexOf('Te faltaría por pagar') !== -1,
+              htmlP.indexOf('Si sigues con tus cuotas') !== -1,
               'la tarjeta no aparece: `proyeccionCobro` no recibio las filas del preview');
             R.check('H (4c) y trae el cronograma que quedaria',
               htmlP.indexOf('Así quedarían tus cuotas') !== -1);
@@ -1540,13 +1540,13 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
           if (!m) return NaN;
           return m[1] ? parseFloat(m[2].replace(/,/g, '')) : parseInt(m[2].replace(/[^0-9]/g, ''), 10);
         };
-        // La propuesta lo declara en su tarjeta "Te faltaría por pagar"; el recibo, en "Si sigues con tus cuotas"
-        // (2026-12-11; antes "Te falta por pagar").
+        // Los dos papeles lo declaran en su tarjeta "Si sigues con tus cuotas" (2026-12-11; antes la propuesta
+        // decia "Te faltaría por pagar" y el recibo "Te falta por pagar").
         // Es la MISMA cifra vista antes y despues. Desde post-4.1.6 la tabla del recibo es solo lo
         // vencido, asi que la cifra de referencia sale de las filas PERSISTIDAS: lo que queda de cada
         // cuota viva, ya convertida a la moneda visible (la regla de 4.1.4).
         const totalPropuesta = (() => {
-          const m = /<div class="r-tar-l">Te faltaría por pagar<\/div><div class="r-tar-v">([^<]*)<\/div>/.exec(htmlProp);
+          const m = /<div class="r-tar-l">Si sigues con tus cuotas<\/div><div class="r-tar-v">([^<]*)<\/div>/.exec(htmlProp);
           return m ? numJ(m[1]) : NaN;
         })();
         const totalRecibo = (() => {

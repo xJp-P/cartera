@@ -67,7 +67,7 @@ function paCss(C, conAbonado){
 //                  `filas` puede venir vacia (modalidades sin cronograma amortizable o un
 //                  credito congelado): el documento se emite igual, sin tabla ni total.
 //
-// "Te faltaria por pagar" sale DIRECTO de la proyeccion (lo que falta de cada cuota, ya convertido
+// "Si sigues con tus cuotas" (2026-12-11: el rotulo del recibo de pago; antes "Te faltaria por pagar") sale DIRECTO de la proyeccion (lo que falta de cada cuota, ya convertido
 // a la moneda visible): es exactamente lo que el recibo declara despues en "Te falta por pagar"
 // (seccion J de cascada-cobro). El capital sale de `capitalTrasCobro` (la misma cifra que el recibo
 // imprime en "De eso, capital"). Ninguna formula nueva.
@@ -197,7 +197,8 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
       // Si un pago anterior ya cubre la proxima cuota entera, no hay nada que girar en ella: la tarjeta
       // se omite, pero lo que falta del credito se sigue diciendo.
       if (aPagarProx > 0) tar.push(rbTarjeta('', 'Tu próxima cuota', aPagarTxt, subProx));
-      if (totD !== null) tar.push(rbTarjeta('', 'Te faltaría por pagar', fmtUni(totD),
+      // El MISMO rotulo del recibo de pago (2026-12-11): es la misma cifra, vista antes y despues del cobro.
+      if (totD !== null) tar.push(rbTarjeta('', 'Si sigues con tus cuotas', fmtUni(totD),
         'en ' + rbPlural(nD, 'cuota', 'cuotas') + (totA !== totD ? ' · antes ' + fmtUni(totA) : '')));
     }
   }

@@ -24,12 +24,12 @@
       "Así quedaría tu crédito",
       "Capital",
       "Tu próxima cuota",
-      "Te faltaría por pagar",
+      "Si sigues con tus cuotas",
       "Así quedarían tus cuotas"
     ]
   },
   "valores": {
-    "bytes": 10162,
+    "bytes": 10165,
     "nFilas": 7,
     "nCeldas": 36,
     "celdasPorTr": [
@@ -44,7 +44,7 @@
     "nMontos": 23,
     "hashMontos": "b85e6f5bacd5ac95e5afff98050dea5ea908c6b8",
     "hashFname": "c51bac03b63ebbfdf3f492c14e832a57c053ca29",
-    "hashTexto": "91a15994ca63fd542127d8031a0a69f9d236e355",
+    "hashTexto": "d9d2a4874d5c7bbd8c714b645121b8151dc6e667",
     "clases": [
       "muted",
       "n",

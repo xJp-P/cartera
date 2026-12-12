@@ -653,7 +653,7 @@ const CASOS = [
     // post-4.1.6 (opcion A del PO): el monto va UNA vez (el titular) y el capital de antes se dice
     // en letra pequena, nunca tachado; sin el panel de rubros ni su total.
     contiene: ['Propuesta de abono', 'Si abonas', 'Cómo se aplicaría',
-               'Así quedaría tu crédito', 'Te faltaría por pagar', 'Tu próxima cuota', 'Así quedarían tus cuotas',
+               'Así quedaría tu crédito', 'Si sigues con tus cuotas', 'Tu próxima cuota', 'Así quedarían tus cuotas',
                'no un comprobante', 'PA-', '--r-bg:#000000', 'r-tar'],
     noContiene: ['TOTAL RECIBIDO', 'Total recibido', 'certifica', 'Recibido el', 'line-through',
                  'Total que se aplicaría', 'Abono extraordinario'] },
@@ -670,7 +670,7 @@ const CASOS = [
     // post-4.1.6: en `Intereses` lo que cambia es el interes de cada mes (y no hay cronograma: el
     // preview solo existe en C+I, asi que unas filas amortizadas describirian un credito que no existe).
     contiene: ['Propuesta de abono', 'Si abonas', 'Interés de cada mes', 'no un comprobante'],
-    noContiene: ['TOTAL RECIBIDO', 'certifica', 'Te faltaría por pagar', 'Quedaría un solo pago',
+    noContiene: ['TOTAL RECIBIDO', 'certifica', 'Si sigues con tus cuotas', 'Te faltaría por pagar', 'Quedaría un solo pago',
                  'Así quedarían tus cuotas', 'line-through'] },
 
   // La fila que YA TRAE DINERO ADENTRO lo dice en una sub-linea. Sin ella, el encabezado
@@ -698,7 +698,7 @@ const CASOS = [
       propuestaConInteresMes(L('1782151590658w66y'), pays, 'modificarPlazo', 1)),
     contiene: ['Quedaría un solo pago', 'esta cuota quedaría con', 'a pagar'],
     // Lo que el titular dejo de decir, porque la tabla ya lo dice; y ninguna tarjeta repite su cifra.
-    noContiene: ['ya abonado', 'Te faltaría por pagar', 'Tu próxima cuota'] },
+    noContiene: ['ya abonado', 'Si sigues con tus cuotas', 'Te faltaría por pagar', 'Tu próxima cuota'] },
 
   // El override `incluirInteresMes`: el paso se dice en otro tiempo verbal ("Adelantamos el
   // interes de tu cuota del..., que aun no vence") y su importe lleva su propia clase. Una
@@ -2135,19 +2135,19 @@ function loansDelCaso(caso) {
       }
     } else {
       nProp++;
-      const tot = (/Te faltaría por pagar<\/div><div class="r-tar-v">USD \$([\d,.]+)/.exec(html) || [, ''])[1];
+      const tot = (/Si sigues con tus cuotas<\/div><div class="r-tar-v">USD \$([\d,.]+)/.exec(html) || [, ''])[1];
       const filas = (/Así quedarían tus cuotas<\/div><table class="r-t">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(html) || [, ''])[1].match(/<tr>[\s\S]*?<\/tr>/g) || [];
       const sub = /a pagar <b>USD \$([\d,.]+)<\/b>/.exec(html);
       if (!tot || !filas.length) continue;
       const valor = f => montosB(f)[0];
       const suma = filas.reduce((s, f, i) => s + (i === 0 && sub ? centavos(sub[1].replace(/,/g, '')) : valor(f)), 0);
-      if (centavos(tot.replace(/,/g, '')) !== suma) malasQ.push(caso.nombre + ': "Te faltaría por pagar" ' + tot + ' no es la suma de lo que falta de cada cuota ' + suma / 100);
+      if (centavos(tot.replace(/,/g, '')) !== suma) malasQ.push(caso.nombre + ': "Si sigues con tus cuotas" ' + tot + ' no es la suma de lo que falta de cada cuota ' + suma / 100);
       nPropTot++;
     }
   }
   R.check('Q1 ANTI-VACIO: recibos y propuestas en dolares, y al menos uno donde convertir la suma en pesos daba otra cifra',
           nRec >= 2 && nProp >= 2 && nPropTot >= 2 && descuadreViejo >= 1, { recibos: nRec, propuestas: nProp, propuestasConTotal: nPropTot, descuadreViejo: descuadreViejo });
-  R.check('Q2 el pie = la suma de sus filas, "Te falta por pagar" = la suma de lo que queda de cada cuota, y el "Te faltaría por pagar" de la propuesta = la suma de sus filas', malasQ.length === 0, malasQ.join('\n      '));
+  R.check('Q2 el pie = la suma de sus filas, y «Si sigues con tus cuotas» = la suma de lo que queda de cada cuota, en el recibo y en la propuesta', malasQ.length === 0, malasQ.join('\n      '));
   // El recibo del boton Pago, en el SEGUNDO pago de una cuota en dolares: si los dolares cubren lo que
   // falta, la cuota se salda (misma regla del backend, `cierraEnDolares`) y el papel lo dice. Antes solo
   // miraba si ESE pago cubria la cuota entera y lo titulaba "Recibo de Abono Parcial". Se arma en memoria
