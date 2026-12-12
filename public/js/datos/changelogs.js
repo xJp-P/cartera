@@ -860,5 +860,8 @@ export const CHANGELOGS = {
     'Lo que falta por pagar, en tres caminos: la próxima cuota; «Si sigues con tus cuotas», con cuánto es capital y cuánto intereses; y «Para cancelar todo hoy», con lo que el cliente se ahorraría en intereses y hasta cuándo vale. La Propuesta de abono usa el mismo rótulo, «Si sigues con tus cuotas», porque es la misma cifra.',
     'El pie del recibo nunca queda solo: si el recibo no cabe en una hoja (por ejemplo, con muchas cuotas vencidas), lo vencido y el pie pasan juntos a la hoja siguiente.',
     'Valor anterior de la próxima cuota: el recibo ya no muestra un «antes» que era de otra cuota. Solo lo muestra cuando un abono cambió el valor de esa misma cuota.'
+  ],
+  '4.3.3': [
+    'Recibo de pago más limpio: el avance del préstamo ya no muestra los intereses pagados hasta hoy. Conserva las cuotas pagadas, la barra de avance, el capital devuelto, cuánto bajó el capital con este pago y el capital pendiente.'
   ]
 };
