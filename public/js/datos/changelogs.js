@@ -863,5 +863,9 @@ export const CHANGELOGS = {
   ],
   '4.3.3': [
     'Recibo de pago más limpio: el avance del préstamo ya no muestra los intereses pagados hasta hoy. Conserva las cuotas pagadas, la barra de avance, el capital devuelto, cuánto bajó el capital con este pago y el capital pendiente.'
+  ],
+  '4.3.4': [
+    'Cuotas condonadas aparte en el recibo de pago: las cuotas cuyos intereses se perdonaron por acuerdo ya no se cuentan como pagadas. El avance dice, por ejemplo, «Llevas 7 cuotas pagadas y 5 condonadas por acuerdo», muestra los intereses condonados y la barra las pinta en gris.',
+    'Recibo de pago de un préstamo congelado con el diseño actual: bajo la cifra, una franja dice desde cuándo está congelado y, en un préstamo de solo intereses, cuánto vuelve a costar cada mes al descongelarlo. La barra de avance vuelve, con las cuotas en pausa rayadas, y la cuota de cierre dice sus días de interés.'
   ]
 };
