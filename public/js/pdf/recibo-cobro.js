@@ -42,6 +42,13 @@
 //     (con mora manda la tabla de lo vencido, y asi la hoja no crece) y en plazo fijo.
 // Bajo la cifra protagonista va que fue el pago ("Pago de tu cuota 4 de 14").
 //
+// ── LAS CONDONADAS NO SON CUOTAS PAGADAS (2026-12-13, Bug #105) ──────────────
+// Una cuota que el perdon salda sin dinero queda guardada 'Pagado' (`esCondonada` es un rotulo), y la
+// version B la contaba en "Llevas N cuotas pagadas" y la pintaba de verde en la barra: con 5 condonadas
+// decia 12 pagadas donde entraron 7. Ahora se cuentan aparte ("7 cuotas pagadas y 5 condonadas"), van en
+// gris en la barra y en su leyenda, y el avance dice cuantos intereses se condonaron. Era la regla de
+// 4.1.6, que la version B perdio al reescribir el bloque.
+//
 // ── POR QUE NO ALCANZABAN LOS RECIBOS QUE YA EXISTIAN ────────────────────────
 // `generateReciboAbono` describe UN abono y `generateRecibo` el pago de UNA cuota. Y nada en
 // el esquema ata los movimientos de un mismo cobro: `payments` no tiene columna de
@@ -59,13 +66,13 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, pendCuota, condonadoDe, congeladoAbierto, cierreDeCuota, pendienteDeCuota, computeLiquidacion,
+import { saldoConCaja, esDiario, pendCuota, condonadoDe, esCondonada, congeladoAbierto, cierreDeCuota, pendienteDeCuota, computeLiquidacion,
          proximoVencimiento } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbCorta, rbEsc, rbCampoValido, rbPlural, rbPrimerNombre, rbIniciales,
-         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, rbBarraCuotas, rbLeyenda, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
+         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, rbBarraCuotas, rbBarraCss, rbLeyenda, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
 
 // `cobro` = { fecha, pasos, pre, observaciones }
 //   - pasos: los del orquestador ya aplicados. Cada uno trae `obligacionCOP` (deuda
@@ -180,6 +187,8 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
 
   // ── 3-4. ASI QUEDO TU CREDITO y LO QUE ESTA VENCIDO ────────────────────────
   var secciones = [], vencidoHTML = '';
+  // CSS que solo algunos recibos usan: se emite solo si hace falta (las lineas base de los demas no se mueven).
+  var cssExtra = [];
   if (!esPazYSalvo) {
     var prox = pend[0] || null;
     // Lo vencido es la suma de sus filas de "Lo que esta vencido", cada una ya convertida (mon.sumaU).
@@ -254,25 +263,35 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     tar = tar.filter(function(t, i){ return !tar.slice(0, i).some(function(u){ return u.v === t.v; }); });
 
     // ── Avance de tu prestamo ──
-    var pagadas = regs.filter(function(p){ return p.estadoPago === 'Pagado'; }).length;
+    // Una cuota condonada (el perdon la salda sin dinero) NO es una cuota pagada (Bug #105).
+    var pagadas = regs.filter(function(p){ return p.estadoPago === 'Pagado' && !esCondonada(p); }).length;
+    var nCond = regs.filter(esCondonada).length;
+    var condTot = regs.reduce(function(a, p){ return a + condonadoDe(p); }, 0);
     var porVenir = pend.filter(function(p){ return !prox || p.cuotaN !== prox.cuotaN; }).length;
     var prestU = esUSD ? Math.round((+loan.montoOrigen || 0) * 100) : Math.round(+loan.montoOrigen || 0);
     var devU = Math.max(0, prestU - capU), pct = prestU > 0 ? Math.round(devU / prestU * 100) : 0;
     var devueltoTxt = 'has devuelto <b>' + fmtUni(devU) + '</b> de los <b>' + fmtUni(prestU) + '</b> que te prestamos (' + pct + ' %).';
     // Sin el acumulado de intereses pagados (decision del PO, post-4.3.2): solo el capital.
     var cifras = [bajoU > 0 ? '<div><span>Este pago bajó tu capital en</span><b>' + fmtUni(bajoU) + '</b></div>' : '',
-                  cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>'].filter(Boolean);
+                  cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>',
+                  // Lo condonado por acuerdo (no entro dinero y ya no se debe).
+                  condTot > 0 ? '<div><span>Intereses condonados por acuerdo</span><b>' + money(condTot) + '</b></div>' : ''].filter(Boolean);
+    var barra = !esIndef && !unaCuota && !cong && regs.length > 1;
+    if (barra && nCond) cssExtra = cssExtra.concat(rbBarraCss(C, { condonadas: true }));
     var avanceHTML = '<div class="r-sec"><div class="r-sec-t">Avance de tu préstamo</div><div class="r-tar rc-avance">' +
       '<div class="rc-av-fr">' + (esIndef
         // Solo intereses: el capital se devuelve al final, asi que "0 % devuelto" no informaria nada. Congelado
         // no se dice que cada cuota paga intereses (no corren); la cifra del capital esta en las tarjetas.
-        ? 'Llevas <b>' + rbPlural(pagadas, 'cuota pagada', 'cuotas pagadas') + '</b>. En este préstamo ' +
+        ? 'Llevas <b>' + rbPlural(pagadas, 'cuota pagada', 'cuotas pagadas') + '</b>' +
+          (nCond ? ' y <b>' + rbPlural(nCond, 'condonada', 'condonadas') + '</b> por acuerdo' : '') + '. En este préstamo ' +
           (cong ? 'el capital se devuelve al final.' : 'cada cuota paga los intereses del periodo y el capital se devuelve al final.')
         : unaCuota ? 'Has ' + devueltoTxt.slice(4)
-        : 'Llevas <b>' + pagadas + (totalCuotas > 1 ? ' de ' + totalCuotas : '') + ' cuotas</b> pagadas y ' + devueltoTxt) + '</div>' +
+        : 'Llevas <b>' + pagadas + (totalCuotas > 1 ? ' de ' + totalCuotas : '') + ' cuotas</b> pagadas' +
+          (nCond ? ', <b>' + rbPlural(nCond, 'condonada', 'condonadas') + '</b> por acuerdo,' : '') + ' y ' + devueltoTxt) + '</div>' +
       // Congelado no hay barra: sus cuotas se quitaron y la barra mostraria un prestamo mas corto.
-      (!esIndef && !unaCuota && !cong && regs.length > 1 ? rbBarraCuotas(regs, prox ? prox.cuotaN : null) +
+      (barra ? rbBarraCuotas(regs, prox ? prox.cuotaN : null, { condonadas: true }) +
         '<div class="r-av-ley">' + [rbLeyenda('green-2', rbPlural(pagadas, 'pagada', 'pagadas')),
+          nCond ? rbLeyenda('muted', rbPlural(nCond, 'condonada', 'condonadas')) : '',
           vencidas.length ? rbLeyenda('red-2', rbPlural(vencidas.length, 'vencida', 'vencidas')) : '',
           prox ? rbLeyenda('blue', esCierre ? 'la de cierre' : 'la próxima') : '', porVenir ? rbLeyenda('bd-2', porVenir + ' por venir') : ''].filter(Boolean).join('') + '</div>' : '') +
       (cifras.length ? '<div class="rc-av-cif">' + cifras.join('') + '</div>' : '') + '</div></div>';
@@ -399,7 +418,8 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     '.r-tip.ambar svg{color:var(--r-amber)}',
     '.r-tip.verde b,.r-tip.ambar b{color:inherit}',
     RB_PAZ_CSS,
-    '.r-obs{margin-top:8px;font-size:12px;color:var(--r-muted)}',
+    '.r-obs{margin-top:8px;font-size:12px;color:var(--r-muted)}'
+  ]).concat(cssExtra).concat([
     '</style></head><body>' + RB_MARCO_ABRE,
     rbCabecera(esPazYSalvo ? 'Paz y salvo' : 'Recibo de pago', codigo, emision),
     '<div class="r-hero"><div class="r-hero-l"><small>Recibimos tu pago</small><div class="r-monto">' + recibidoTxt + '</div>' +

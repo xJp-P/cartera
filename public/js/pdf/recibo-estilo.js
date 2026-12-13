@@ -15,6 +15,7 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { properCase } from '../core/ui.js';
+import { esCondonada } from '../core/dominio.js';
 
 var RB_MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 var RB_MES3 = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -268,14 +269,25 @@ export function rbPazYSalvo(loan, montoTxt, modalidadTxt){
 // Un segmento por cuota del cronograma, en orden: pagada (verde), vencida (rojo), la proxima
 // (azul, solo si se pide) y por venir (gris). Lo ya abonado a una cuota sin saldar se pinta
 // en verde dentro de su segmento.
-export function rbBarraCuotas(regs, proximaN){
+// `opts.condonadas` (el recibo de pago, 2026-12-13): una cuota que el perdon salda SIN dinero
+// (`esCondonada`) va en gris, no en verde: no es una cuota pagada. Su regla la trae `rbBarraCss`, que el
+// documento emite solo si la barra la usa (un byte de CSS de mas moveria las lineas base de los demas).
+export function rbBarraCuotas(regs, proximaN, opts){
+  var o = opts || {};
   var segs = regs.map(function(p){
-    var cls = p.estadoPago === 'Pagado' ? 'pagada' : p.estadoPago === 'En Mora' ? 'vencida' : (proximaN != null && p.cuotaN === proximaN) ? 'proxima' : '';
+    var cls = (o.condonadas && esCondonada(p)) ? 'condonada' : p.estadoPago === 'Pagado' ? 'pagada' : p.estadoPago === 'En Mora' ? 'vencida' : (proximaN != null && p.cuotaN === proximaN) ? 'proxima' : '';
     var ab = p.estadoPago !== 'Pagado' && (p.partialPaid || 0) > 0 && (p.cuotaTotal || 0) > 0
       ? Math.max(1, Math.min(99, Math.round(p.partialPaid / p.cuotaTotal * 100))) : 0;
     return '<div class="' + (cls + (ab ? ' abonada' : '')).trim() + '"' + (ab ? ' style="--p:' + ab + '%"' : '') + '></div>';
   }).join('');
   return '<div class="r-av' + (regs.length > 36 ? ' denso' : '') + '">' + segs + '</div>';
+}
+// Las reglas de la barra que solo algunos documentos usan (ver rbBarraCuotas).
+export function rbBarraCss(C, o){
+  o = o || {};
+  var r = [];
+  if (o.condonadas) r.push('.r-av .condonada{background:var(--r-muted)}');
+  return r;
 }
 export function rbLeyenda(color, texto){ return '<span><i style="background:var(--r-' + color + ')"></i>' + texto + '</span>'; }
 

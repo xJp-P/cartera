@@ -1983,6 +1983,22 @@ function loansDelCaso(caso) {
   const ri = (h1.match(/<span class="r-i">[^<]*<\/span>/g) || []).map(x => +vis(x).replace(/[^\d]/g, ''));
   R.check('U2 y esa cifra no se suma dos veces: el interes declarado sigue siendo lo cobrado ($700.000)',
     ri.length === 3 && ri.reduce((a, b) => a + b, 0) === 700000, ri);
+  // Bug #105 (2026-12-13): una cuota condonada (saldada por el perdon, sin dinero) NO es una cuota pagada.
+  // La version B decia "Llevas 11 cuotas pagadas": 6 con dinero (1-3 y las 3 de este pago) y las 5 condonadas.
+  const regs1 = c1.post.filter(p => p.prestamoId === ID && S.esCuotaRegular(p));
+  const nPag1 = regs1.filter(p => p.estadoPago === 'Pagado' && !S.esCondonada(p)).length, nCond1 = regs1.filter(S.esCondonada).length;
+  R.check('U7 ANTI-VACIO: tras este pago hay 6 cuotas pagadas con dinero y 5 condonadas, todas guardadas «Pagado»',
+    nPag1 === 6 && nCond1 === 5 && regs1.filter(p => p.estadoPago === 'Pagado').length === 11, [nPag1, nCond1]);
+  R.check('U7 el avance cuenta las condonadas APARTE: «6 cuotas pagadas y 5 condonadas por acuerdo» (antes «11 cuotas pagadas»)',
+    h1.indexOf('Llevas <b>6 cuotas pagadas</b> y <b>5 condonadas</b> por acuerdo.') !== -1 && t1.indexOf('11 cuotas pagadas') === -1,
+    (/Llevas[^.]*\./.exec(t1) || [''])[0]);
+  R.check('U7 y dice cuantos intereses se condonaron (5 x $300.000 + $200.000 de la novena)',
+    /Intereses condonados por acuerdo\s*\$\s1\.700\.000/.test(t1), (/Intereses condonados[^$]*\$\s[\d.]+/.exec(t1) || [''])[0]);
+  // La barra: con `condonadas` una cuota condonada va en gris; sin la opcion (el recibo general) nada cambia.
+  const conC = S.rbBarraCuotas(regs1, null, { condonadas: true }), sinC = S.rbBarraCuotas(regs1, null);
+  R.check('U8 la barra pinta las condonadas en gris (clase «condonada») y no en verde; sin la opcion, como antes',
+    (conC.match(/class="condonada"/g) || []).length === 5 && (conC.match(/class="pagada"/g) || []).length === 6 &&
+    sinC.indexOf('condonada') === -1 && (sinC.match(/class="pagada"/g) || []).length === 11, [(conC.match(/class="condonada"/g) || []).length]);
 
   // Paga solo las dos mas viejas: la tabla lleva SOLO la que sigue vencida, con su total.
   const c2 = cobrar(400000);
@@ -2005,6 +2021,8 @@ function loansDelCaso(caso) {
   // Anti-trivial de la nota: un cobro sin condonacion no la lleva.
   const sinCond = CASOS.filter(c => c.gen === 'generateReciboCobro').map(c => generar(c).html);
   R.check('U5 sin cuotas condonadas, la nota no aparece', sinCond.every(h => h.indexOf('se condonaron') === -1), sinCond.length);
+  R.check('U5 ni el avance habla de condonadas, ni la barra trae su regla de CSS (las lineas base no se mueven)',
+    sinCond.every(h => h.indexOf('por acuerdo') === -1 && h.indexOf('.r-av .condonada') === -1), sinCond.length);
   R.check('U6 la tabla de lo vencido no lista cuotas por venir y ningun recibo agrupa filas ("10 a 12")',
     sinCond.every(h => { const tv = tablaDe(h); return tv.indexOf('Por vencer') === -1 && tv.indexOf('chip prox') === -1 && h.indexOf('Por vencer') === -1 && !/<td>\d+ a \d+<\/td>/.test(h); }), sinCond.length);
 }
