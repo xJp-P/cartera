@@ -231,6 +231,8 @@ export function rbCss(C){
 
 export var RB_ICONO_OK = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
 export var RB_ICONO_RELOJ = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+// La pausa (dos barras) de la franja de un prestamo congelado, en SVG: el ❄ no esta en la letra incrustada.
+export var RB_ICONO_PAUSA = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>';
 export var RB_ICONO_TIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5l3 2"/></svg>';
 
 // El logo de la app: el maletin (`briefcase` de iconos.js) en un cuadro inverso. Decision del PO
@@ -272,6 +274,9 @@ export function rbPazYSalvo(loan, montoTxt, modalidadTxt){
 // `opts.condonadas` (el recibo de pago, 2026-12-13): una cuota que el perdon salda SIN dinero
 // (`esCondonada`) va en gris, no en verde: no es una cuota pagada. Su regla la trae `rbBarraCss`, que el
 // documento emite solo si la barra la usa (un byte de CSS de mas moveria las lineas base de los demas).
+// `opts.pausa` (N) y `opts.cola` (el recibo de un prestamo CONGELADO, 2026-12-13): despues de las cuotas
+// que existen, N segmentos rayados con las cuotas que el congelamiento dejo sin generar (vuelven al
+// descongelar), o una cola rayada si el prestamo no tiene plazo (solo intereses).
 export function rbBarraCuotas(regs, proximaN, opts){
   var o = opts || {};
   var segs = regs.map(function(p){
@@ -279,14 +284,19 @@ export function rbBarraCuotas(regs, proximaN, opts){
     var ab = p.estadoPago !== 'Pagado' && (p.partialPaid || 0) > 0 && (p.cuotaTotal || 0) > 0
       ? Math.max(1, Math.min(99, Math.round(p.partialPaid / p.cuotaTotal * 100))) : 0;
     return '<div class="' + (cls + (ab ? ' abonada' : '')).trim() + '"' + (ab ? ' style="--p:' + ab + '%"' : '') + '></div>';
-  }).join('');
-  return '<div class="r-av' + (regs.length > 36 ? ' denso' : '') + '">' + segs + '</div>';
+  });
+  for (var i = 0; i < (o.pausa || 0); i++) segs.push('<div class="pausa"></div>');
+  if (o.cola) segs.push('<div class="pausa cola"></div>');
+  return '<div class="r-av' + (segs.length > 36 ? ' denso' : '') + '">' + segs.join('') + '</div>';
 }
 // Las reglas de la barra que solo algunos documentos usan (ver rbBarraCuotas).
 export function rbBarraCss(C, o){
   o = o || {};
   var r = [];
   if (o.condonadas) r.push('.r-av .condonada{background:var(--r-muted)}');
+  if (o.pausa) r.push('.r-av .pausa{background:repeating-linear-gradient(135deg,' + C.blueBd + ' 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px ' + C.blueBd + '}',
+    '.r-av .pausa.cola{flex:3}',
+    '.r-av-ley i.pz{background:repeating-linear-gradient(135deg,var(--r-blue) 0 2px,transparent 2px 4px);box-shadow:inset 0 0 0 1px var(--r-blue);border-radius:2px}');
   return r;
 }
 export function rbLeyenda(color, texto){ return '<span><i style="background:var(--r-' + color + ')"></i>' + texto + '</span>'; }

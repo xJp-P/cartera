@@ -222,6 +222,26 @@ CASOS.push({ doc: 'recibo-pie-acompanado', tema: 'light', paginasMin: 2, paginas
   return S.generateReciboCobro(l, pays, { fecha: '2026-07-20', pasos: plan.pasos, observaciones: 'Cobro de prueba',
     pre: { saldoCaja: S.saldoConCaja(l, lp), cuota: 300000 } });
 } });
+// El recibo de pago de un prestamo CONGELADO (2026-12-13, maqueta aprobada por el PO): capital + intereses
+// con la franja, la barra con las cuotas en pausa, intereses condonados y dos cuotas vencidas —el caso mas
+// largo de la maqueta, armado en memoria: condonar, congelar con el espejo del cliente y cobrar—. Cabe en
+// UNA hoja (la franja y la barra se ajustaron para eso) y su icono de pausa es un SVG, no una letra.
+CASOS.push({ doc: 'recibo-congelado-una-hoja', tema: 'dark', paginasMin: 1, paginasMax: 1, v4: true, gen: () => {
+  const id = '1776205975507jkph', hoy = '2026-11-28';
+  const p0 = pays.map(p => p.prestamoId === id && p.estadoPago === 'Pendiente' && p.fechaPago < hoy ? Object.assign({}, p, { estadoPago: 'En Mora' }) : p);
+  const mora = p0.filter(p => p.prestamoId === id && p.estadoPago === 'En Mora').sort((a, b) => a.fechaPago.localeCompare(b.fechaPago));
+  const p1 = S.aplicarCondonacion(p0, S.planCondonacion(mora, 300000));
+  const g = S.cgPlanCongelar(Object.assign({}, L(id), { interesesCondonados: 300000 }), p1, '2026-11-20', false, hoy);
+  const lp = g.paysN.filter(p => p.prestamoId === id);
+  const plan = S.planCascada(g.loanN, lp, { obligacionCOP: 700000, cajaCOP: 700000, obligacionUSD: 0 });
+  const porId = {}; plan.pasos.forEach(s => { if (s.payId) porId[s.payId] = s; });
+  // Lo que haria /partial: el registro de pagos con la caja de ese dia, y la cuota saldada o abonada.
+  const led = p => { try { return JSON.parse(p.recibos || '[]'); } catch (e) { return []; } };
+  const desp = g.paysN.map(p => { const s = porId[p.id]; if (!s) return p;
+    return Object.assign({}, p, { recibos: JSON.stringify(led(p).concat([{ fecha: hoy, cop: s.cajaCOP }])) },
+      s.salda ? { estadoPago: 'Pagado', partialPaid: p.cuotaTotal, fechaRecaudo: hoy } : { partialPaid: Math.round((p.partialPaid || 0) + s.obligacionCOP) }); });
+  return S.generateReciboCobro(g.loanN, desp, { fecha: hoy, pasos: plan.pasos, observaciones: '', pre: { saldoCaja: S.saldoConCaja(g.loanN, lp) } });
+} });
 const LETRAS_V4 = ['Inter-Bold', 'Inter-Medium', 'Inter-Regular', 'Inter-SemiBold'];
 const dir = path.join(WORK, `pdf-nativo-${process.pid}-${Date.now()}`);
 fs.mkdirSync(dir, { recursive: true });

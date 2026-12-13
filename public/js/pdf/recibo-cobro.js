@@ -49,6 +49,15 @@
 // gris en la barra y en su leyenda, y el avance dice cuantos intereses se condonaron. Era la regla de
 // 4.1.6, que la version B perdio al reescribir el bloque.
 //
+// ── PRESTAMO CONGELADO EN LA VERSION B (2026-12-13, maqueta aprobada por el PO) ──
+// Congelado, la version B apagaba la barra, «Si sigues» y «Tus proximas cuotas», y en solo intereses
+// tambien las cifras: el recibo se veia como el viejo. Ahora: una franja «Prestamo congelado» bajo la
+// cifra (en el lugar de la del Paz y salvo; sustituye la nota del final), que en solo intereses dice
+// cuanto vuelve a costar cada periodo al descongelar; la barra vuelve, con las cuotas que el
+// congelamiento dejo sin generar rayadas («N en pausa hasta que se descongele»; en solo intereses, una
+// cola rayada); y la cuota de cierre dice sus dias, no «cuota 8 de 14». «Si sigues» y «Tus proximas
+// cuotas» siguen fuera: congelado no hay cuotas por delante.
+//
 // ── POR QUE NO ALCANZABAN LOS RECIBOS QUE YA EXISTIAN ────────────────────────
 // `generateReciboAbono` describe UN abono y `generateRecibo` el pago de UNA cuota. Y nada en
 // el esquema ata los movimientos de un mismo cobro: `payments` no tiene columna de
@@ -66,13 +75,13 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, pendCuota, condonadoDe, esCondonada, congeladoAbierto, cierreDeCuota, pendienteDeCuota, computeLiquidacion,
-         proximoVencimiento } from '../core/dominio.js';
+import { saldoConCaja, esDiario, pendCuota, condonadoDe, esCondonada, congeladoAbierto, congelamientosDe, cierreDeCuota, pendienteDeCuota, computeLiquidacion,
+         proximoVencimiento, tasaDelPeriodo } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbCorta, rbEsc, rbCampoValido, rbPlural, rbPrimerNombre, rbIniciales,
-         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, rbBarraCuotas, rbBarraCss, rbLeyenda, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
+         rbMoneda, rbTarjeta, rbRejilla, rbEmitir, rbBarraCuotas, rbBarraCss, rbLeyenda, RB_ICONO_OK, RB_ICONO_TIP, RB_ICONO_PAUSA, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
 
 // `cobro` = { fecha, pasos, pre, observaciones }
 //   - pasos: los del orquestador ya aplicados. Cada uno trae `obligacionCOP` (deuda
@@ -184,11 +193,27 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
 
   // ── PAZ Y SALVO: la misma franja del de una liquidacion, con el prestamo que se cancelo ──────
   var pazHTML = esPazYSalvo ? rbPazYSalvo(loan, esUSD ? fmtUSD(loan.montoOrigen) : fmt(loan.montoOrigen), opModalidad(loan.modalidad)) : '';
+  // CONGELADO: la franja en el lugar de la del Paz y salvo (nunca van juntas). En solo intereses dice cuanto
+  // vuelve a costar cada periodo sobre el capital de hoy (la regla de la Propuesta de abono).
+  var congH = esPazYSalvo ? null : congeladoAbierto(loan), hieloHTML = '';
+  if (congH) {
+    var rH = !esDiario(loan) && loan.modalidad === 'Intereses' ? tasaDelPeriodo((+loan.tasaMensual || 0) / 100, loan.frecuencia || 'Mensual') : 0;
+    var alH = loan.frecuencia === 'Semanal' ? 'a la semana' : loan.frecuencia === 'Quincenal' ? 'a la quincena' : 'al mes';
+    var interesH = rH > 0 ? Math.round(saldoDespues * rH) : 0;
+    hieloHTML = '<div class="r-hielo">' + RB_ICONO_PAUSA + '<div><span class="r-hielo-t">PRÉSTAMO CONGELADO</span> desde el <b>' + rbLarga(congH.desde) +
+      '</b>: no corren intereses ni se generan cuotas.' +
+      (interesH > 0 ? ' Al descongelarlo vuelven a correr: <b>' + money(interesH) + ' ' + alH + '</b> sobre tu capital de hoy.' : '') + '</div></div>';
+  }
 
   // ── 3-4. ASI QUEDO TU CREDITO y LO QUE ESTA VENCIDO ────────────────────────
   var secciones = [], vencidoHTML = '';
   // CSS que solo algunos recibos usan: se emite solo si hace falta (las lineas base de los demas no se mueven).
-  var cssExtra = [];
+  var cssExtra = !hieloHTML ? [] : [
+    '.r-hielo{margin-top:9px;display:flex;gap:10px;align-items:flex-start;padding:7px 16px;border-radius:14px;border:1px solid ' + C.blueBd + ';background:var(--r-blue-bg);font-size:12px;line-height:1.45;color:var(--r-text-2)}',
+    '.r-hielo svg{color:var(--r-blue);flex:none;margin-top:1px}',
+    '.r-hielo-t{font-weight:700;letter-spacing:.06em;color:var(--r-blue)}',
+    '.r-hielo b{color:var(--r-text);font-weight:600}',
+    '.rc-avance .r-av{margin:5px 0 6px}'];
   if (!esPazYSalvo) {
     var prox = pend[0] || null;
     // Lo vencido es la suma de sus filas de "Lo que esta vencido", cada una ya convertida (mon.sumaU).
@@ -215,7 +240,8 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     var cardProx = null;
     if (prox) {
       var abProx = Math.round(prox.partialPaid || 0);
-      var esCierre = !!(cong && cierreDeCuota(loan, prox.cuotaN));
+      var cierreProx = cong ? cierreDeCuota(loan, prox.cuotaN) : null;
+      var esCierre = !!cierreProx;
       // "antes": si un abono de este cobro regenero la cuota, lo que valia antes (`pre.cuota`). Solo de la
       // MISMA cuota: si el pago salda la proxima, la que sigue es otra (la de cierre, una transitoria) y su
       // "antes" seria el valor de la que se acaba de pagar (2026-12-11). Un `pre` sin `cuotaN` (llamador
@@ -223,7 +249,9 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       var mismaCuota = pre.cuotaN != null ? +pre.cuotaN === +prox.cuotaN : pasos.some(function(p){ return p.tipo === 'abono'; });
       var antesCuota = (mismaCuota && abProx === 0 && pre.cuota && uni(pre.cuota) !== uni(prox.cuotaTotal)) ? 'antes ' + money(pre.cuota) : '';
       cardProx = { l: esCierre ? 'Tu cuota de cierre' : 'Tu próxima cuota', v: fmtUni(proxU),
-        s: [(unaCuota ? '' : 'cuota ' + prox.cuotaN + deM + ' · ') + 'vence el ' + rbCorta(prox.fechaPago, anio), esCierre ? 'los días de interés antes del congelamiento' : '',
+        // La de cierre no dice «cuota 8 de 14» (no es una cuota del plazo): dice sus dias.
+        s: [(unaCuota || esCierre ? '' : 'cuota ' + prox.cuotaN + deM + ' · ') + 'vence el ' + rbCorta(prox.fechaPago, anio),
+            esCierre ? (cierreProx.dias > 0 ? rbPlural(cierreProx.dias, 'día', 'días') + ' de interés antes de congelar' : 'los días de interés antes de congelar') : '',
             abProx > 0 ? 'ya abonaste ' + money(abProx) + ' de ' + money(prox.cuotaTotal) : '', antesCuota].filter(Boolean).join(' · ') };
     }
     // "Si sigues con tus cuotas": lo que falta de cada cuota, con sus intereses (2026-12-11: el rotulo dice
@@ -268,6 +296,10 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     var nCond = regs.filter(esCondonada).length;
     var condTot = regs.reduce(function(a, p){ return a + condonadoDe(p); }, 0);
     var porVenir = pend.filter(function(p){ return !prox || p.cuotaN !== prox.cuotaN; }).length;
+    // Congelado con plazo: las cuotas que el congelamiento dejo sin generar y que vuelven al descongelar (en
+    // C+I el plazo suma las cuotas de cierre). Sin plazo (solo intereses), la barra termina en una cola rayada.
+    var nCierres = congelamientosDe(loan).filter(function(c){ return !c.perdona && Math.round(+c.interes || 0) > 0; }).length;
+    var enPausa = (cong && !esIndef && !unaCuota) ? Math.max(0, (+loan.plazoMeses || 0) + nCierres - regs.length) : 0;
     var prestU = esUSD ? Math.round((+loan.montoOrigen || 0) * 100) : Math.round(+loan.montoOrigen || 0);
     var devU = Math.max(0, prestU - capU), pct = prestU > 0 ? Math.round(devU / prestU * 100) : 0;
     var devueltoTxt = 'has devuelto <b>' + fmtUni(devU) + '</b> de los <b>' + fmtUni(prestU) + '</b> que te prestamos (' + pct + ' %).';
@@ -276,8 +308,10 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
                   cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>',
                   // Lo condonado por acuerdo (no entro dinero y ya no se debe).
                   condTot > 0 ? '<div><span>Intereses condonados por acuerdo</span><b>' + money(condTot) + '</b></div>' : ''].filter(Boolean);
-    var barra = !esIndef && !unaCuota && !cong && regs.length > 1;
-    if (barra && nCond) cssExtra = cssExtra.concat(rbBarraCss(C, { condonadas: true }));
+    // Congelado SI hay barra (tambien en solo intereses, que sin congelar no la lleva: plazo indefinido).
+    var barra = !unaCuota && regs.length > 1 && (cong || !esIndef);
+    var colaH = !!(barra && cong && esIndef);
+    if (barra && (nCond || enPausa || colaH)) cssExtra = cssExtra.concat(rbBarraCss(C, { condonadas: nCond > 0, pausa: enPausa > 0 || colaH }));
     var avanceHTML = '<div class="r-sec"><div class="r-sec-t">Avance de tu préstamo</div><div class="r-tar rc-avance">' +
       '<div class="rc-av-fr">' + (esIndef
         // Solo intereses: el capital se devuelve al final, asi que "0 % devuelto" no informaria nada. Congelado
@@ -288,12 +322,14 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
         : unaCuota ? 'Has ' + devueltoTxt.slice(4)
         : 'Llevas <b>' + pagadas + (totalCuotas > 1 ? ' de ' + totalCuotas : '') + ' cuotas</b> pagadas' +
           (nCond ? ', <b>' + rbPlural(nCond, 'condonada', 'condonadas') + '</b> por acuerdo,' : '') + ' y ' + devueltoTxt) + '</div>' +
-      // Congelado no hay barra: sus cuotas se quitaron y la barra mostraria un prestamo mas corto.
-      (barra ? rbBarraCuotas(regs, prox ? prox.cuotaN : null, { condonadas: true }) +
+      // Congelado, las cuotas que se quitaron van rayadas al final (o una cola, sin plazo).
+      (barra ? rbBarraCuotas(regs, prox ? prox.cuotaN : null, { condonadas: true, pausa: enPausa, cola: colaH }) +
         '<div class="r-av-ley">' + [rbLeyenda('green-2', rbPlural(pagadas, 'pagada', 'pagadas')),
           nCond ? rbLeyenda('muted', rbPlural(nCond, 'condonada', 'condonadas')) : '',
           vencidas.length ? rbLeyenda('red-2', rbPlural(vencidas.length, 'vencida', 'vencidas')) : '',
-          prox ? rbLeyenda('blue', esCierre ? 'la de cierre' : 'la próxima') : '', porVenir ? rbLeyenda('bd-2', porVenir + ' por venir') : ''].filter(Boolean).join('') + '</div>' : '') +
+          prox ? rbLeyenda('blue', esCierre ? 'la de cierre' : 'la próxima') : '', porVenir && !cong ? rbLeyenda('bd-2', porVenir + ' por venir') : '',
+          enPausa ? '<span><i class="pz"></i>' + enPausa + ' en pausa hasta que se descongele</span>' : '',
+          colaH ? '<span><i class="pz"></i>congelado desde el ' + rbCorta(cong.desde, anio) + '</span>' : ''].filter(Boolean).join('') + '</div>' : '') +
       (cifras.length ? '<div class="rc-av-cif">' + cifras.join('') + '</div>' : '') + '</div></div>';
 
     // ── Tus proximas cuotas: las tres siguientes, solo sin nada vencido y en plazo fijo. VALOR DE LA CUOTA
@@ -339,8 +375,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       rbPlural(vencidas.length, 'cuota vencida', 'cuotas vencidas') + ')' +
       (prox ? '. Si pagas <b>' + fmtUni(moraU + proxU) + '</b> a más tardar el ' + rbMedia(prox.fechaPago) + ', quedas completamente al día.'
             : (!esIndef && !cong ? '. Con ese pago <b>terminas de pagar tu préstamo</b>.' : '.')) + '</span></div>';
-    if (cong) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Tu crédito está <b>congelado</b> desde el ' + rbLarga(cong.desde) +
-      ': no corren intereses ni se generan cuotas hasta que se descongele.' + (vencidas.length ? ' Lo vencido se sigue debiendo.' : '') + '</span></div>';
+    // Congelado: lo dice la franja bajo la cifra (`hieloHTML`), no una nota aqui.
     secciones = [avanceHTML, '<div class="r-sec"><div class="r-sec-t">Lo que te falta por pagar</div>' +
       rbRejilla(tar.map(function(t){ return rbTarjeta('', t.l, t.v, t.s); })) + notas + '</div>', proxHTML].filter(Boolean);
 
@@ -428,7 +463,9 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     // "Equivalen a $X · TRM del dia". La caja en pesos sigue registrada en la app (doctrina CAJA vs OBLIGACION).
     '<div class="r-quien"><b>' + rbEsc(loan.nombre) + '</b> <span>· ' + contacto.concat([rbLarga(fechaCobro)]).join(' · ') + '</span></div></div>',
     '<div class="r-sello">' + RB_ICONO_OK + '</div></div>',
-    pazHTML, aplicacionHTML, secciones.join('\n'),
+    // La franja del congelamiento va en el MISMO elemento que la del Paz y salvo (nunca van juntas): un
+    // elemento mas en el arreglo agregaria un salto de linea a todos los recibos y moveria sus lineas base.
+    pazHTML + hieloHTML, aplicacionHTML, secciones.join('\n'),
     '<div class="rc-final">' + cierreHTML + obsHTML + '<div class="r-pie"><div>' + (esPazYSalvo
         ? '<b>¡Felicidades, ' + nombre1 + '!</b>Este documento certifica que recibimos ' + recibidoTxt + ' el ' + rbLarga(fechaCobro) + ' y que tu crédito quedó cancelado en su totalidad.'
         : '<b>Gracias por tu pago, ' + nombre1 + '.</b>Este recibo certifica que recibimos ' + recibidoTxt + ' el ' + rbLarga(fechaCobro) + ' y cómo se aplicó a tu crédito.') +

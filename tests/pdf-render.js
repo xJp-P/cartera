@@ -2438,10 +2438,16 @@ function loansDelCaso(caso) {
   const cE = cobroCg(pE.loanN, lpE, 600000);
   const hRE = emitir(() => S.generateReciboCobro(pE.loanN, paysV, cE.cobro));
   const tRE = vis(hRE);
-  R.check('V11 recibo de pago congelado (solo intereses): dice desde cuándo, nombra la cuota de cierre y no promete intereses mensuales',
-    cE.ok && tRE.indexOf('Tu crédito está congelado desde el 20 de julio de 2026: no corren intereses ni se generan cuotas hasta que se descongele. Lo vencido se sigue debiendo.') !== -1 &&
-    tRE.indexOf('Tu cuota de cierre') !== -1 && tRE.indexOf('los días de interés antes del congelamiento') !== -1 &&
+  // 2026-12-13 (maqueta aprobada por el PO): el congelamiento va en una franja bajo la cifra (no en una nota al
+  // final), con lo que vuelve a costar el mes al descongelar; la de cierre dice sus dias.
+  const franja = (t, fecha) => new RegExp('PRÉSTAMO CONGELADO desde el ' + fecha + '\\s*: no corren intereses ni se generan cuotas\\.').test(t);
+  R.check('V11 recibo de pago congelado (solo intereses): la franja con su fecha y lo que cuesta el mes al descongelar, la cuota de cierre con sus días',
+    cE.ok && franja(tRE, '20 de julio de 2026') && tRE.indexOf('Al descongelarlo vuelven a correr: ' + pesos(300000) + ' al mes sobre tu capital de hoy.') !== -1 &&
+    tRE.indexOf('Tu cuota de cierre') !== -1 && tRE.indexOf('13 días de interés antes de congelar') !== -1 &&
     tRE.indexOf('cada mes pagas los intereses') === -1 && tRE.indexOf('plazo indefinido') === -1, tRE.slice(0, 1500));
+  R.check('V11 y la barra vuelve: las cuotas que existen y una cola rayada «congelado desde el 20 jul» (solo intereses no tiene plazo)',
+    (hRE.match(/class="pausa cola"/g) || []).length === 1 && hRE.indexOf('class="pausa"') === -1 &&
+    /3 pagadas\s*5 vencidas\s*la de cierre\s*congelado desde el 20 jul/.test(tRE), (/Avance de tu préstamo[\s\S]{0,240}/.exec(tRE) || [''])[0]);
   // El caso de las pruebas del PO: días perdonados (no queda ninguna cuota) y todo lo vencido pagado.
   const pP = S.cgPlanCongelar(L(ID), pays, '2026-07-20', true, HOYV);
   const lpP = pP.paysN.filter(p => p.prestamoId === ID);
@@ -2451,23 +2457,52 @@ function loansDelCaso(caso) {
   const hRP = emitir(() => S.generateReciboCobro(pP.loanN, pays.filter(p => p.prestamoId !== ID).concat(lpPdesp), cP.cobro));
   const tRP = vis(hRP);
   R.check('V11 días perdonados y todo pagado (el caso de las pruebas del PO): el capital «se sigue debiendo», sin «Lo que sigue» ni intereses mensuales',
-    pP.ok && cP.ok && tRP.indexOf('Tu crédito está congelado desde el 20 de julio de 2026:') !== -1 &&
+    pP.ok && cP.ok && franja(tRP, '20 de julio de 2026') &&
     /Para cancelar todo hoy\s*\$\s3\.000\.000\s*solo tu capital pendiente/.test(tRP) && (tRP.match(/3\.000\.000/g) || []).length === 1 &&
     tRP.indexOf('el capital se devuelve al final') !== -1 && tRP.indexOf('Quedaste al día') !== -1 && tRP.indexOf('Tu próxima cuota') === -1 &&
     tRP.indexOf('paga los intereses') === -1 && tRP.indexOf('Lo vencido se sigue debiendo') === -1, tRP.slice(0, 1500));
   // Capital + intereses: no suma las cuotas que quedan (solo la de cierre: anunciaría MENOS deuda).
   const lpC = paysV.filter(p => p.prestamoId === IDC);
   const cC = cobroCg(pC.loanN, lpC, 300000);
-  const tRC2 = vis(emitir(() => S.generateReciboCobro(pC.loanN, paysV, cC.cobro)));
+  const hRC2 = emitir(() => S.generateReciboCobro(pC.loanN, paysV, cC.cobro)), tRC2 = vis(hRC2);
   // 2026-12-11: el capital va en «Para cancelar todo hoy» (o en el avance); sin la suma de las cuotas y sin la barra.
-  R.check('V12 recibo de pago congelado (capital + intereses): el capital y la cuota de cierre, sin «Si sigues con tus cuotas» ni barra',
+  R.check('V12 recibo de pago congelado (capital + intereses): el capital y la cuota de cierre, sin «Si sigues con tus cuotas» ni las próximas',
     cC.ok && /Para cancelar todo hoy\s*\$\s2\.885\.494/.test(tRC2) && tRC2.indexOf('Tu cuota de cierre') !== -1 &&
     tRC2.indexOf('Si sigues con tus cuotas') === -1 && tRC2.indexOf('Te falta por pagar') === -1 && tRC2.indexOf('Tus próximas cuotas') === -1 &&
-    tRC2.indexOf('Tu crédito está congelado desde el 25 de julio de 2026:') !== -1 && tRC2.indexOf('por venir') === -1, tRC2.slice(0, 1500));
+    franja(tRC2, '25 de julio de 2026') && tRC2.indexOf('Al descongelarlo') === -1 && tRC2.indexOf('por venir') === -1, tRC2.slice(0, 1500));
+  // La barra: 3 pagadas + la de cierre + 11 en pausa = 15 = las 14 del plazo + la de cierre (que no amortiza).
+  R.check('V12 la barra vuelve con las cuotas que el congelamiento quitó, rayadas: «11 en pausa hasta que se descongele»; la de cierre sin «cuota 4 de 14»',
+    (hRC2.match(/class="pausa"/g) || []).length === 11 && (hRC2.match(/<div class="(pagada|proxima)"><\/div>/g) || []).length === 4 &&
+    /3 pagadas\s*la de cierre\s*11 en pausa hasta que se descongele/.test(tRC2) &&
+    tRC2.indexOf('11 días de interés antes de congelar') !== -1 && tRC2.indexOf('cuota 4 de 14') === -1, (/Avance de tu préstamo[\s\S]{0,240}/.exec(tRC2) || [''])[0]);
+  R.check('V19 la nota del final ya no repite el congelamiento (lo dice la franja)',
+    [tRE, tRP, tRC2].every(t => t.indexOf('Tu crédito está congelado') === -1 && (t.match(/PRÉSTAMO CONGELADO/g) || []).length === 1));
+  // Quincenal: la franja dice el interes de la QUINCENA (la regla de la Propuesta de abono).
+  const tRQz = vis(emitir(() => S.generateReciboCobro(Object.assign({}, pE.loanN, { frecuencia: 'Quincenal' }), paysV, cE.cobro)));
+  R.check('V19 en un quincenal la franja dice lo que cuesta la quincena: $ 150.000 a la quincena',
+    tRQz.indexOf('Al descongelarlo vuelven a correr: ' + pesos(150000) + ' a la quincena sobre tu capital de hoy.') !== -1, (/PRÉSTAMO CONGELADO[^.]*\.[^.]*\./.exec(tRQz) || [''])[0]);
+  // Congelado y condonado (el caso del PO): las condonadas van aparte en el avance y en gris en la barra.
+  const moraQ = lpP.filter(p => p.estadoPago === 'En Mora').sort((a, b) => a.fechaPago.localeCompare(b.fechaPago));
+  const lpQ = S.aplicarCondonacion(lpP, S.planCondonacion(moraQ, 1000000));
+  const loanQ = Object.assign({}, pP.loanN, { interesesCondonados: 1000000 });
+  const cQ = cobroCg(loanQ, lpQ, 500000);
+  const saldaQ = {}; cQ.cobro.pasos.forEach(p => { if (p.salda && p.payId) saldaQ[p.payId] = true; });
+  const lpQd = lpQ.map(p => saldaQ[p.id] ? Object.assign({}, p, { estadoPago: 'Pagado', partialPaid: p.cuotaTotal, montoCOPRecibido: p.cuotaTotal,
+    fechaRecaudo: HOYV, recibos: JSON.stringify([{ fecha: HOYV, cop: p.cuotaTotal }]) }) : p);
+  const hQ = emitir(() => S.generateReciboCobro(loanQ, pays.filter(p => p.prestamoId !== ID).concat(lpQd), cQ.cobro));
+  const tQ = vis(hQ);
+  R.check('V19 congelado y condonado: «5 cuotas pagadas y 3 condonadas por acuerdo», 3 en gris en la barra, su leyenda y lo condonado',
+    cQ.ok && Object.keys(saldaQ).length === 2 && hQ.indexOf('Llevas <b>5 cuotas pagadas</b> y <b>3 condonadas</b> por acuerdo.') !== -1 &&
+    (hQ.match(/class="condonada"/g) || []).length === 3 && (hQ.match(/class="pagada"/g) || []).length === 5 && hQ.indexOf('class="pausa cola"') !== -1 &&
+    /5 pagadas\s*3 condonadas\s*congelado desde el 20 jul/.test(tQ) && /Intereses condonados por acuerdo\s*\$\s1\.000\.000/.test(tQ) &&
+    hQ.indexOf('.r-av .condonada{') !== -1 && hQ.indexOf('.r-av .pausa{') !== -1, (/Avance de tu préstamo[\s\S]{0,300}/.exec(tQ) || [''])[0]);
   const cN = cobroCg(L(ID), pays.filter(p => p.prestamoId === ID), 600000);
-  const tRN = vis(emitir(() => S.generateReciboCobro(L(ID), pays, cN.cobro)));
+  const hRN2 = emitir(() => S.generateReciboCobro(L(ID), pays, cN.cobro)), tRN = vis(hRN2);
   R.check('V12 ANTI-TRIVIAL: sin congelar, el mismo recibo no dice «congelado» y si dice que cada cuota paga los intereses',
     cN.ok && tRN.toLowerCase().indexOf('congelad') === -1 && tRN.indexOf('cada cuota paga los intereses del periodo') !== -1 && tRN.indexOf('Tu próxima cuota') !== -1);
+  R.check('V19 ANTI-TRIVIAL: sin congelar, ni franja, ni barra (solo intereses), ni su CSS (las líneas base de los demás no se mueven)',
+    hRN2.indexOf('r-hielo') === -1 && hRN2.indexOf('pausa') === -1 && hRN2.indexOf('class="r-av') === -1 &&
+    hRE.indexOf('.r-hielo{') !== -1 && hRE.indexOf('.r-av .pausa{') !== -1);
 
   // ── El estado de liquidación (post-4.1.6, pruebas del PO) ──
   // El caso del PO: congelado perdonando los días y condonado con un monto. Las condonadas decían «Pagado»,
