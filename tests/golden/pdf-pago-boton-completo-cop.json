@@ -29,7 +29,7 @@
     ]
   },
   "valores": {
-    "bytes": 12445,
+    "bytes": 12462,
     "nFilas": 6,
     "nCeldas": 28,
     "celdasPorTr": [
@@ -43,7 +43,7 @@
     "nMontos": 22,
     "hashMontos": "986953f9c3a0168718d65b954abc6ce2ae83d303",
     "hashFname": "70f90f5e1aded4f36c0d25080e7f542d94d10190",
-    "hashTexto": "a4811a1c7017beb8d8ef1a32bffa5d3dfef83f9a",
+    "hashTexto": "3d90dc88a3e776e77ad3c39ec87166bdb87d33cf",
     "clases": [
       "",
       "chip prox",

@@ -50,6 +50,7 @@ const SUITES = [
   { nombre: 'unificacion',   archivo: 'unificacion.js',   desc: 'unificar prestamos: modal == server == motor, caja intacta, deshacer exacto, la carga y el cierre forzoso' },
   { nombre: 'congelar',      archivo: 'congelar.js',      desc: 'congelar y descongelar: la cuota de cierre fija, sin cuotas ni intereses, deshacer exacto' },
   { nombre: 'liquidar',      archivo: 'liquidar.js',      desc: 'liquidar deuda: lo ya abonado no se pierde ni se cobra dos veces, el capital suma lo prestado' },
+  { nombre: 'textos-pdf',    archivo: 'textos-pdf.js',    desc: 'cada frase de los documentos explica su cifra: la cuenta que dice cierra con lo impreso' },
 ];
 
 const args  = process.argv.slice(2);

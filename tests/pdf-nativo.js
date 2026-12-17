@@ -247,6 +247,20 @@ CASOS.push({ doc: 'recibo-congelado-una-hoja', tema: 'dark', paginasMin: 1, pagi
       s.salda ? { estadoPago: 'Pagado', partialPaid: p.cuotaTotal, fechaRecaudo: hoy } : { partialPaid: Math.round((p.partialPaid || 0) + s.obligacionCOP) }); });
   return S.generateReciboCobro(g.loanN, desp, { fecha: hoy, pasos: plan.pasos, observaciones: '', pre: { saldoCaja: S.saldoConCaja(g.loanN, lp) } });
 } });
+// 2026-12-17: el recibo con mas renglones de la revision de textos: un cobro que salda TRES cuotas vencidas y
+// adelanta el interes de la que sigue (cuatro movimientos), con la tarjeta "Para cancelar todo hoy" que explica
+// el adelanto y las tres proximas cuotas. Tiene que caber en UNA hoja.
+CASOS.push({ doc: 'recibo-adelanto-una-hoja', tema: 'light', paginasMin: 1, paginasMax: 1, v4: true, gen: () => {
+  const id = '1776205975507jkph', viv = pays.filter(p => p.prestamoId === id && p.estadoPago === 'Pendiente' && S.esCuotaRegular(p)).sort((a, b) => a.cuotaN - b.cuotaN);
+  const venc = viv.slice(0, 3), sig = viv[3], hoy = venc[2].fechaPago.slice(0, 8) + '28';
+  const ev = m => JSON.stringify([{ fecha: hoy, cop: m }]);
+  const pre = S.previoCobro(L(id), pays.filter(p => p.prestamoId === id));
+  const desp = pays.map(p => venc.indexOf(p) !== -1 ? Object.assign({}, p, { estadoPago: 'Pagado', partialPaid: p.cuotaTotal, montoCOPRecibido: p.cuotaTotal, fechaRecaudo: hoy, recibos: ev(p.cuotaTotal) })
+    : p === sig ? Object.assign({}, p, { partialPaid: p.interesPeriodo, montoCOPRecibido: p.interesPeriodo, recibos: ev(p.interesPeriodo) }) : p);
+  const paso = (p, o) => Object.assign({ tipo: 'partial', payId: p.id, cuotaN: p.cuotaN, fechaPago: p.fechaPago, cajaCOP: o.obligacionCOP }, o);
+  return S.generateReciboCobro(L(id), desp, { fecha: hoy, observaciones: '', pre, pasos: venc.map(p => paso(p, { obligacionCOP: p.cuotaTotal, interes: p.interesPeriodo, capital: p.cuotaTotal - p.interesPeriodo, salda: true, restanteCuota: 0 }))
+    .concat([paso(sig, { obligacionCOP: sig.interesPeriodo, interes: sig.interesPeriodo, capital: 0, salda: false, esInteresMes: true, restanteCuota: sig.cuotaTotal - sig.interesPeriodo })]) });
+} });
 const LETRAS_V4 = ['Inter-Bold', 'Inter-Medium', 'Inter-Regular', 'Inter-SemiBold'];
 const dir = path.join(WORK, `pdf-nativo-${process.pid}-${Date.now()}`);
 fs.mkdirSync(dir, { recursive: true });

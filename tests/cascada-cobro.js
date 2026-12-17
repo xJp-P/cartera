@@ -2104,7 +2104,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
       X.generateReciboCobro(dT.loan, dT.pays, { fecha: hoy, pasos: estT.hechos, pre: X.previoCobro(e.loan, e.pays), observaciones: '' });
       const recT = limpio(fe.captura.pdfs[0].html), LT = X.computeLiquidacion(dT.loan, dT.pays, { hasta: hoy });
       R.check('P4 el recibo: «Para cancelar todo hoy» incluye el interés de la que vence hoy, lo dice, y vale hasta la víspera de la próxima',
-        estT.ok && LT.interesHoy > 0 && recT.indexOf('Para cancelar todo hoy ' + limpio(X.fmt(LT.total)).trim() + ' tu capital pendiente, lo vencido y el interés de la cuota que vence hoy') !== -1 &&
+        estT.ok && LT.interesHoy > 0 && recT.indexOf('Para cancelar todo hoy ' + limpio(X.fmt(LT.total)).trim() + ' tu capital pendiente, los intereses vencidos y el interés de la cuota que vence hoy') !== -1 &&
         recT.indexOf('vale hasta el 30 ago') !== -1, recT.slice(0, 1800));
       const n = modal(await nuevoP({}), 500000, {});
       R.check('P4 ANTI-TRIVIAL: sin ella, la casilla está, con la cuota, sus fechas y que la de hoy no hay que marcarla',

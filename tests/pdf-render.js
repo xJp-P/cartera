@@ -552,7 +552,7 @@ const CASOS = [
     contiene: ['Recibo de pago', 'Cuota 4 · saldada', 'vence el 14 de agosto', 'Pagaste a tiempo', 'Intereses', 'Capital',
                // 2026-12-11 (version B del PO): que fue el pago, el avance, los tres caminos y las proximas cuotas.
                'Pago de tu cuota 4 de 14', 'Avance de tu préstamo', 'Llevas <b>4 de 14 cuotas</b> pagadas', 'Lo que te falta por pagar',
-               'Si sigues con tus cuotas', 'Para cancelar todo hoy', 'te ahorrarías', 'Tus próximas cuotas', 'cada mes pagas menos intereses'],
+               'Si sigues con tus cuotas', 'Para cancelar todo hoy', 'solo tu capital pendiente', 'menos que si sigues con tus cuotas', 'Tus próximas cuotas', 'cada mes pagas menos intereses'],
     noContiene: ['venció el 14', 'Quedaste al día', 'Te falta por pagar', 'Así quedó tu crédito'] },
 
   // Un pago parcial sobre una cuota que ya traia otro: lo que falta y que todo fue a capital.
@@ -723,7 +723,7 @@ const CASOS = [
     ejecutar: () => S.generateReciboCobro(L('1773655076017'), pays,
       cobroDe(L('1773655076017'), pays)),
     contiene: ['· saldada', 'primero lo vencido, luego el capital', 'el capital se devuelve al final', 'Para cancelar todo hoy',
-               'tu capital pendiente y lo vencido', 'Tu próxima cuota', 'Lo que está vencido', 'Total vencido'],
+               'tu capital pendiente y los intereses vencidos', 'Tu próxima cuota', 'Lo que está vencido', 'Total vencido'],
     // Solo intereses: ni total de cuotas (anunciaria menos deuda), ni "0 %" devuelto, ni proximas cuotas.
     noContiene: ['Te falta por pagar', 'Si sigues con tus cuotas', 'Total por pagar', 'De eso, capital', 'Total de estas cuotas', 'Por vencer',
                  '(0 %)', 'Tus próximas cuotas'] },
