@@ -30,7 +30,7 @@
 
 import { fmt, fmtUSD, fmtD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, periodoEnCursoDe, detalleInteresEnCurso } from '../core/dominio.js';
+import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, prestamoArchivo } from './nombres.js';
@@ -67,35 +67,39 @@ export function generateReciboAbono(loan, allPays, opts) {
   var originalCOP = esUSD ? Math.round(loan.montoOrigen * mon.trm) : Math.round(loan.montoOrigen);
   var uOrig = uni(originalCOP);
   var filas = [];   // { c, sub, u (unidades visibles, con signo), cls }
-  var uMora = 0, uMoraC = 0, uCarga = 0, uExtra = 0, uPart = 0, uDev = 0;
+  var uMora = 0, uMoraC = 0, uCarga = 0, uExtra = 0, uPart = 0, uDev = 0, hoyL = [];
   if (liq) {
     uMora  = uni(liq.intMora);
     // La mora consolidada (3.2.0, Fase 4) y la carga de una unificacion vienen DENTRO de `liq.total`.
     uMoraC = uni(liq.moraConsolidada || 0);
     uCarga = uni(liq.cargaPendiente || 0);
+    // El interes de la cuota que vencia el dia del pago (2026-12-17): tambien viene dentro de `liq.total`.
+    hoyL   = (liq.cuotasHoy || []).map(function(c){ return { c: c, u: uni(c.interes) }; });
     uExtra = uni(intExtraPag);
     uPart  = uni(liq.partialPend);
     // Credito abierto (2026-12-10): el interes devengado al dia viene dentro de `liq.total`.
     uDev   = uni(liq.esDiario ? (liq.interesDevengado || 0) : 0);
   }
-  var uCap = uTotal - uMora - uMoraC - uCarga - uExtra - uDev + uPart;
+  var uCap = uTotal - uMora - uMoraC - uCarga - uExtra - uDev + uPart - hoyL.reduce(function(s, x){ return s + x.u; }, 0);
   filas.push({ c: 'Aplicado a capital', sub: fmtUni(uOrig) + ' prestados − ' + fmtUni(Math.max(0, uOrig - uCap)) + ' ya amortizados', u: uCap, cls: 'r-k' });
   if (uMora > 0) filas.push({ c: 'Intereses atrasados cubiertos', cls: 'r-i', u: uMora,
     sub: liq.moraCount + ' cuota' + (liq.moraCount > 1 ? 's' : '') + ' vencida' + (liq.moraCount > 1 ? 's' : '') + ' · ' +
       (CN ? 'lo que quedó tras la condonación' : fmtUni(uni(liq.moraValorMes)) + ' por mes' + (liq.moraUniforme ? '' : ' (promedio)')) });
   if (uMoraC > 0) filas.push({ c: 'Intereses atrasados consolidados', cls: 'r-i', u: uMoraC,
     sub: 'vencidos antes del cambio de día de cobro · estaban dentro de la cuota del ' + fmtD(liq.moraConsolidadaFecha) });
+  hoyL.forEach(function(x){ filas.push({ c: rotuloInteresHoy(x.c), cls: 'r-i', u: x.u,
+    sub: detalleInteresHoy(x.c, fecha.slice(0, 4)).replace(/^vence hoy/, 'vencía el día de tu pago') }); });
   if (uCarga > 0) filas.push({ c: 'Intereses de la unificación', cls: 'r-i', u: uCarga,
     sub: 'intereses de los préstamos unificados que aún no se habían cobrado' });
   if (uDev > 0) filas.push({ c: 'Interés acumulado cubierto', cls: 'r-i', u: uDev,
     sub: liq.diasDevengados + ' día(s) de interés hasta el día del pago' + (CN ? ' · lo que quedó tras la condonación' : '') });
   if (uPart > 0) filas.push({ c: 'Abonos parciales ya recibidos', cls: 'muted', u: -uPart, sub: 'ya los habías pagado: se descontaron del total' });
   if (uExtra > 0) filas.push({ cls: 'r-m', u: uExtra,
-    // 3.2.0: si el periodo era irregular, lo cobrado fueron DIAS de ese periodo; 3.3.0: en Semanal y
-    // Quincenal el periodo en curso es una semana o una quincena.
-    c: liq.periodoIrregular ? 'Interés del periodo en curso' : 'Interés ' + periodoEnCursoDe(loan.frecuencia),
+    // De que cuota es y de que dia a que dia corre (2026-12-17). En un periodo irregular, sus fechas (los
+    // dias cobrados los eligio el acreedor en la ventana y `pre.liq` se computo sin ellos).
+    c: rotuloInteresProx(liq),
     sub: (liq.periodoIrregular ? 'periodo del ' + fmtD(liq.periodoDesde) + ' al ' + fmtD(liq.periodoHasta)
-                               : detalleInteresEnCurso(loan.frecuencia, loan.tasaMensual)) + ' · pactado con el deudor' });
+                               : detalleInteresProx(liq, fecha.slice(0, 4)).split(' · ')[0]) + ' · por adelantado, pactado con el deudor' });
   var aplicacionHTML = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicó tu pago</div>' +
     '<table class="r-t"><thead><tr><th>Concepto</th><th class="n">Valor</th></tr></thead><tbody>' +
     filas.map(function(f){

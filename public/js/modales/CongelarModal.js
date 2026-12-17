@@ -169,7 +169,7 @@ export function CongelarModal(props){
     plan.liqAntes === plan.liqDespues
       ? cgmLinea('Debes hoy (liquidar todo)', null, money(plan.liqDespues) + ' · sin cambios', 'suave')
       : cgmLinea('Debes hoy (liquidar todo)', money(plan.liqAntes), money(plan.liqDespues)),
-    plan.intCursoAntes !== plan.intCursoDespues && cgmLinea('Si liquida con el interés del período en curso', money(plan.intCursoAntes), money(plan.intCursoDespues), null, ' (la casilla de Liquidar deuda)'));
+    plan.intCursoAntes !== plan.intCursoDespues && cgmLinea('Si liquida con el interés por adelantado', money(plan.intCursoAntes), money(plan.intCursoDespues), null, ' (la casilla de Liquidar deuda)'));
 
   // ── La vista previa del cronograma: lo vencido queda, la cuota en curso se cierra (o se quita), el resto se quita ──
   var crono = ok && h('div', { className: 'cgm-crono' },

@@ -21,6 +21,10 @@
 //      UNA operacion (un movimiento en el Historial, un Deshacer). Lo condonado no es caja, las cuotas
 //      perdonadas enteras quedan «Condonada», y el Estado de liquidacion y el Paz y salvo lo nombran.
 //      Si el total cambio en el camino: 409 con la BD intacta. Tambien en dolares y en interes diario.
+//   F. La cuota que vence HOY (2026-12-17, Bugs #106 y #107): su interes entra solo en el total, sin marcarla
+//      en mora, y por eso el total de hoy es el de manana (cuando la auto-mora ya la marco) y el mismo de
+//      toda la vigencia que anuncia. La casilla cobra el interes EXACTO de la cuota que sigue. Y la caja
+//      que el servidor registra es ese total.
 //
 // Las propiedades, en cada liquidacion:
 //   P1 ningun evento de caja anterior desaparece ni cambia de fecha o monto;
@@ -111,12 +115,12 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     if (r.status !== 200) throw new Error('el parcial no entro: ' + r.text);
   }
   // Liquidar como lo hace la app: el total de la ventana, y `_doAbono` suma al interes del abono la
-  // mora consolidada y la carga de una unificacion.
+  // mora consolidada, la carga de una unificacion y el interes de la cuota que vence hoy (F0 lo vigila).
   async function liquidar(S, id, incluyeProxMes) {
     const antes = await estado(S, id);
     const L = X.computeLiquidacion(antes.loan, antes.pays, { incluyeProxMes: !!incluyeProxMes, hasta: HOY });
     const agrAntes = agregado(S, id);
-    const extra = (L.intExtra || 0) + Math.round(L.moraConsolidada || 0) + Math.round(L.cargaPendiente || 0);
+    const extra = (L.intExtra || 0) + Math.round(L.moraConsolidada || 0) + Math.round(L.cargaPendiente || 0) + Math.round(L.interesHoy || 0);
     const r = await pedir(S, 'POST', '/api/loans/' + id + '/abono',
       { monto: L.capitalPendiente, fecha: HOY, observaciones: 'Liquidación total', liquidar: true, intExtra: extra, recalcMode: 'mantener' });
     const despues = await estado(S, id);
@@ -334,7 +338,7 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     const v = ventana(antes, cond);
     const agrAntes = agregado(S, id);
     const nAct = (await pedir(S, 'GET', '/api/activity?todo=1')).json.length;
-    const extra = (v.L.intExtra || 0) + Math.round(v.L.moraConsolidada || 0) + Math.round(v.L.cargaPendiente || 0);
+    const extra = (v.L.intExtra || 0) + Math.round(v.L.moraConsolidada || 0) + Math.round(v.L.cargaPendiente || 0) + Math.round(v.L.interesHoy || 0);
     const r = await pedir(S, 'POST', '/api/loans/' + id + '/abono', { monto: v.L.capitalPendiente, fecha: HOY,
       observaciones: 'Liquidación total', liquidar: true, intExtra: extra, recalcMode: 'mantener',
       condonar: v.condonar, esperado: esperadoForzado !== undefined ? esperadoForzado : v.L.total });
@@ -511,6 +515,112 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
       x.hist.mensaje.indexOf(' — condonaste ' + pesos(mitad) + ' de intereses (del interés acumulado) — SALDADO') !== -1, x.hist.mensaje);
     await deshacer(etq, S, DIARIO, x);
   });
+
+  // ── F — la cuota que vence hoy ────────────────────────────────────────────
+  R.seccion('F — la cuota que vence hoy entra sola en el total, y la casilla cobra el interés exacto de la que sigue');
+  const fijar = iso => { HOY = iso; const [a, m, d] = iso.split('-').map(Number); INSTANTE_FIJO = new RelojReal(a, m - 1, d, 12, 0, 0); };
+  fijar('2026-07-31');
+  {
+    const appSrc = require('fs').readFileSync(path.join(REPO, 'public', 'js', 'app.js'), 'utf8');
+    R.check('F0 el cable: `_doAbono` saca el interés de la cuota de hoy de `pre.liq` (lo que vio la ventana) y lo suma a la petición',
+      /var intHoy=\(liquidar&&pre\.liq\)\?Math\.max\(0,Math\.round\(pre\.liq\.interesHoy\|\|0\)\):0;/.test(appSrc) && /moraCons\+=intHoy;/.test(appSrc));
+    R.check('F0 y al Paz y salvo le pasa solo el interés de la casilla: la cuota de hoy ya va dentro de `pre.liq`',
+      /liquidar:!!liquidar,intExtra:intExtra\|\|0,/.test(appSrc) && /intExtra:\(intExtra\|\|0\)\+moraCons,/.test(appSrc));
+  }
+  // Un prestamo con la cuota 1 vencida (30-jun), la 2 que vence hoy (31-jul) y las siguientes por venir.
+  const nuevoF = async (S, extra) => {
+    const r = await pedir(S, 'POST', '/api/loans', Object.assign({ nombre: 'ZZ Vence Hoy', cedula: '', telefono: '', moneda: 'COP', trmAcordada: 0,
+      montoOrigen: 3000000, montoCOP: 3000000, tasaMensual: 5, plazoMeses: 6, modalidad: 'Capital + Intereses', frecuencia: 'Mensual',
+      fechaInicio: '2026-05-31', diaPago: 31, estado: 'Activo', notas: '' }, extra));
+    if (!r.json || !r.json.id) throw new Error('no se creo el prestamo: ' + r.text);
+    await pedir(S, 'GET', '/api/payments');
+    return r.json.id;
+  };
+  const casosF = [
+    ['F1 capital + intereses', {}, 0, true],
+    ['F2 solo intereses', { modalidad: 'Intereses', plazoMeses: 0 }, 0, true],
+    ['F3 en dólares', { moneda: 'USD', montoOrigen: 1600, trmAcordada: 3681, montoCOP: 1600 * 3681 }, 0, true],
+    ['F4 con un abono encima de la cuota de hoy', {}, 60000, true],
+    ['F5 pago único (la ganancia pactada)', { modalidad: 'Pago Unico', tasaMensual: 0, plazoMeses: 1, gananciaFija: 240000, fechaDevolucion: '2026-07-31' }, 0, false],
+    ['F6 la última cuota vence hoy', { plazoMeses: 2 }, 0, true],
+  ];
+  for (const [etq, extra, abono, conMora] of casosF) {
+    await conCopia(etq.split(' ')[0], async S => {
+      fijar('2026-07-31');
+      const id = await nuevoF(S, extra);
+      let e0 = await estado(S, id);
+      const deHoy = e0.pays.filter(p => p.fechaPago === HOY && !esAbono(p))[0];
+      if (abono) { await parcial(S, deHoy.id, abono, HOY, 0); e0 = await estado(S, id); }
+      R.check(etq + ' ANTI-VACIO: una cuota vence hoy y sigue Pendiente' + (conMora ? ', con otra vencida antes' : ''),
+        !!deHoy && deHoy.estadoPago === 'Pendiente' && Math.round(deHoy.interesPeriodo) > 0 && e0.pays.some(p => p.estadoPago === 'En Mora') === conMora, deHoy);
+      const L = X.computeLiquidacion(e0.loan, e0.pays, { hasta: HOY });
+      const mora = e0.pays.filter(p => p.estadoPago === 'En Mora').reduce((s, p) => s + Math.round(p.interesPeriodo), 0);
+      const base = origDe(e0.loan) + mora + Math.round(deHoy.interesPeriodo) - abono;
+      R.eq(etq + ' el total = capital + lo vencido + el interés de la cuota de hoy − lo abonado', Math.round(L.total), base);
+      R.check(etq + ' la nombra aparte (no es mora): cuota ' + deHoy.cuotaN + ', vence hoy', L.cuotasHoy.length === 1 && L.cuotasHoy[0].cuotaN === deHoy.cuotaN &&
+        L.cuotasHoy[0].venceHoy === true && L.intMora === mora && L.interesHoy === Math.round(deHoy.interesPeriodo), L.cuotasHoy);
+
+      // La casilla: el interes de la cuota que SIGUE, tal como lo trae su fila.
+      const sig = e0.pays.filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > HOY).sort((a, b) => a.cuotaN - b.cuotaN)[0];
+      const Lc = X.computeLiquidacion(e0.loan, e0.pays, { hasta: HOY, incluyeProxMes: true });
+      if (sig && etq.indexOf('F5') === -1) {
+        R.eq(etq + ' la casilla cobra el interés exacto de la cuota ' + sig.cuotaN, Math.round(Lc.total - L.total), Math.round(sig.interesPeriodo));
+        R.eq(etq + ' y la nombra con sus fechas', JSON.stringify([Lc.prox.cuotaN, Lc.prox.desde, Lc.prox.hasta]), JSON.stringify([sig.cuotaN, deHoy.fechaPago, sig.fechaPago]));
+        if (conMora && e0.loan.modalidad === 'Capital + Intereses') {
+          const vieja = Math.round(L.capitalPendiente * 0.05);
+          R.check(etq + ' ANTI-VACIO: la fórmula vieja (tasa sobre todo el capital) cobraba de más', vieja > Math.round(sig.interesPeriodo), [vieja, sig.interesPeriodo]);
+        }
+      } else R.check(etq + ' no hay otra cuota: la casilla no cobra nada', Math.round(Lc.total) === Math.round(L.total) && !L.prox, [Lc.total, L.prox]);
+
+      // Cada dia de la vigencia que anuncia, la app (con su auto-mora) pide lo mismo; al dia siguiente, mas.
+      const total = Math.round(L.total), totalC = Math.round(Lc.total), vale = L.valeHasta, valeC = Lc.valeHasta;
+      R.eq(etq + ' vigencia sin la casilla: la víspera de la próxima cuota', vale, sig ? X.sumarDiasISO(sig.fechaPago, -1) : null);
+      R.eq(etq + ' vigencia con la casilla: hasta que vence', valeC, sig ? sig.fechaPago : null);
+      const totalEl = async (dia, incl) => { fijar(dia); const e = await estado(S, id); return Math.round(X.computeLiquidacion(e.loan, e.pays, { hasta: dia, incluyeProxMes: incl }).total); };
+      R.eq(etq + ' mañana (ya marcada en mora) el total es el de hoy', await totalEl('2026-08-01', false), total);
+      if (sig) {
+        R.eq(etq + ' el último día de la vigencia, también', await totalEl(vale, false), total);
+        R.check(etq + ' ANTI-VACIO: el día que vence la siguiente, sube', await totalEl(sig.fechaPago, false) > total);
+        R.eq(etq + ' y ese día es justo lo que se pagó con la casilla', await totalEl(sig.fechaPago, false), totalC);
+      }
+    });
+    // Y en otra copia, se liquida el mismo dia: la caja es el total de la ventana.
+    for (const incl of (etq.indexOf('F5') === 0 || etq.indexOf('F6') === 0 ? [false] : [false, true])) {
+      await conCopia(etq.split(' ')[0] + (incl ? 'c' : 'd'), async S => {
+        fijar('2026-07-31');
+        const id = await nuevoF(S, extra);
+        const p0 = (await estado(S, id)).pays.filter(p => p.fechaPago === HOY && !esAbono(p))[0];
+        if (abono) await parcial(S, p0.id, abono, HOY, 0);
+        const x = await liquidar(S, id, incl);
+        const e2 = etq + (incl ? ' + la casilla,' : ',') + ' al liquidar hoy:';
+        propiedades(e2, S, id, x);
+        const imp = x.despues.pays.reduce((s, p) => s + X.imputarCobros(p).totales.interes, 0);
+        R.eq(e2 + ' el interés registrado es el de las cuotas cobradas', imp, Math.round(x.L.intMora + x.L.interesHoy + x.L.intExtra));
+        // Los dos papeles: el de antes (Estado de liquidacion) y el de despues (Paz y salvo). El segundo, como
+        // lo emite la app: `pre.liq` sin la casilla y el interes por adelantado aparte.
+        FE.captura.pdfs.length = 0;
+        X.generateEstadoLiquidacion(x.antes.loan, x.antes.pays, '', { hasta: HOY, incluyeProxMes: incl });
+        X.generateReciboAbono(x.despues.loan, x.despues.pays, { monto: x.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: x.L.intExtra, observaciones: 'Liquidación total',
+          pre: { liq: X.computeLiquidacion(x.antes.loan, x.antes.pays, { hasta: HOY }) } });
+        const plF = h => h.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/&middot;/g, '·').replace(/\s+/g, ' ');
+        const usdF = x.antes.loan.moneda === 'USD', trmF = +x.antes.loan.trmAcordada;
+        const fmF = c => plF(usdF ? X.fmtUSD(Math.round(c / trmF * 100) / 100) : X.fmt(c)).trim();
+        const [estF, pazF] = FE.captura.pdfs.map(p => p.html);
+        const nomF = x.L.cuotasHoy[0].ganancia ? 'Ganancia pactada' : 'Interés de la cuota ' + x.L.cuotasHoy[0].cuotaN;
+        R.check(e2 + ' el Estado de liquidación nombra la cuota de hoy y su total es el de la ventana',
+          !!estF && plF(estF).indexOf(nomF) !== -1 && /[Vv]ence hoy/.test(plF(estF)) && plF(estF).indexOf(fmF(x.L.total)) !== -1, estF && plF(estF).slice(0, 1200));
+        const valF = t => usdF ? Math.round(parseFloat(t.replace(/[^0-9.]/g, '')) * 100) : parseInt(t.replace(/[^0-9]/g, ''), 10);
+        const filF = ((/Cómo se aplicó tu pago[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(pazF || '') || [])[1] || '').split('</tr>').filter(t => t.indexOf('<td') !== -1)
+          .map(t => { const v = plF(t.slice(t.indexOf('class="n"'))).replace('class="n">', '').trim(); return { c: plF(t).trim(), v: (/[−-]/.test(v) ? -1 : 1) * valF(v) }; });
+        const uTot = usdF ? Math.round(x.L.total / trmF * 100) : Math.round(x.L.total);
+        R.check(e2 + ' el Paz y salvo: titula con lo que entró, nombra la cuota de hoy («vencía el día de tu pago») y sus renglones suman el titular',
+          !!pazF && plF(pazF).indexOf('Recibimos tu pago ' + fmF(x.L.total)) !== -1 && filF.some(r => r.c.indexOf(nomF + ' vencía el día de tu pago') === 0) &&
+          filF.reduce((s, r) => s + r.v, 0) === uTot, { filas: filF, total: uTot });
+        await deshacer(e2, S, id, x);
+      });
+    }
+  }
+  fijar('2026-07-31');
 
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });

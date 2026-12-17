@@ -484,7 +484,7 @@ function cargarFront() {
   const vm = require('vm');
   const orden = [], vistos = new Set();
   aplanar(path.join(REPO, 'public', 'js', 'core', 'cascada.js'), vistos, orden);
-  const sb = { console };
+  const sb = { console, Date: global.Date };   // el reloj de la suite: la cascada mira que cuota vence hoy
   sb.globalThis = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(orden.join('\n'), ctx);
@@ -527,7 +527,7 @@ async function seccionE() {
   R.seccion('E2 — el modal REAL del cobro usa el espejo (la replica de cascada-cobro F no basta)');
   const modal = fs.readFileSync(path.join(REPO, 'public', 'js', 'modales', 'CobroModal.js'), 'utf8');
   R.check('E2 CobroModal aplica la transitoria sobre las filas del preview',
-    /aplicarTransitoriaPreview\(loan,filas,ctx\.regularConsumed\+1,saldo,loanPays\);/.test(modal));
+    /aplicarTransitoriaPreview\(loan,filas,consumidas\+1,saldo,loanPays\);/.test(modal));
 
   R.seccion('E3 — "interes del mes" + abono sobre una transitoria: el plan cobra el interes que la cuota regenerada TIENE');
   const S = await arrancar(bdVacia('periodo-irregular-e'));
@@ -1229,10 +1229,12 @@ async function seccionM() {
       nM1++;
       const loan = Object.assign({}, SEM, { frecuencia: f, tasaMensual: t, montoOrigen: cap, montoCOP: cap });
       const v = liq(loan, {}).intProxMes;
-      if (f === 'Mensual') { if (v !== Math.round(cap * t / 100)) difMensual++; }
+      // 2026-12-17 (Bug #107): en las tres, el interes que trae la cuota. En Mensual ya no es `capital x tasa`:
+      // con capital de 1 peso las dos cifras difieren en un peso.
+      if (f === 'Mensual') { if (v !== buildSchedule(loan)[0].interesPeriodo) difMensual++; }
       else if (v !== buildSchedule(loan)[0].interesPeriodo || v !== Math.round(cap * tasaPeriodo(t / 100, f))) difCorto++;
     }
-  R.check('M1 barrido de ' + nM1 + ' casos: semanal y quincenal = la cuota normal del motor; mensual, la expresion de siempre bit a bit',
+  R.check('M1 barrido de ' + nM1 + ' casos: mensual, semanal y quincenal = el interes de la cuota del motor, bit a bit',
     difCorto === 0 && difMensual === 0, { difCorto, difMensual });
 
   R.seccion('M2 — periodo irregular en curso en un semanal: los dias con el periodo de la semana');
@@ -1312,29 +1314,30 @@ async function seccionM() {
   const confirmados = [];
   const propsS = { loan: SEM, pays: buildSchedule(SEM), datosPago: '', onConfirm: (id, monto, intExtra) => { confirmados.push({ monto, intExtra }); }, onClose: () => {} };
   const lq = montar(X.LiquidarModal, propsS, [true, false, false, null]);      // [incluyeProxMes, liqSending, pdfBusy, dias]
-  R.check('M4 la casilla: "Cobrar el interes de la semana en curso  + $ 92.379", explicando que esa semana aun no se facturo',
-    lq.t.indexOf('Cobrar el interés de la semana en curso') !== -1 && lq.t.indexOf('+ ' + X.fmt(92379)) !== -1 &&
-    lq.todo.indexOf('así que esa semana aún no se ha facturado') !== -1 && lq.todo.indexOf('mes en curso') === -1, lq.todo.slice(0, 600));
-  R.check('M4 el desglose: "Interes de la semana en curso", una semana al 10% mensual, y el total',
-    lq.t.indexOf('Interés de la semana en curso') !== -1 && lq.t.indexOf('Una semana de interés al 10% mensual sobre el capital pendiente') !== -1 &&
+  R.check('M4 la casilla: "Cobrar el interes de la cuota 1  + $ 92.379", con sus fechas, sus dias y que se cobra la semana completa',
+    lq.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && lq.t.indexOf('+ ' + X.fmt(92379)) !== -1 &&
+    lq.t.indexOf('Del 28 jul al 4 ago · van 3 de 7 días') !== -1 &&
+    lq.todo.indexOf('Se cobra la semana completa. Márcala solo si lo pactaste.') !== -1 && lq.todo.indexOf('en curso') === -1, lq.todo.slice(0, 600));
+  R.check('M4 el desglose: "Interes de la cuota 1", con sus fechas y por adelantado, y el total',
+    lq.t.indexOf('Interés de la cuota 1') !== -1 && lq.t.indexOf('Del 28 jul al 4 ago · van 3 de 7 días · por adelantado') !== -1 &&
     lq.t.indexOf(X.fmt(K4 + 92379)) !== -1);
   boton(lq, /Confirmar liquidación/).props.onClick();
   await new Promise(r => setTimeout(r, 0));
   R.check('M4 confirmar manda el capital y UNA semana de interes', confirmados.length === 1 && confirmados[0].monto === K4 && confirmados[0].intExtra === 92379, confirmados);
   const est = pdfDe(() => boton(lq, /Generar PDF de liquidación/).props.onClick());
-  R.check('M4 el Estado de Liquidacion dice lo mismo', est.indexOf('Interés de la semana en curso') !== -1 &&
-    est.indexOf('Una semana de interés al 10% mensual sobre el capital pendiente') !== -1 && est.indexOf(X.fmt(K4 + 92379)) !== -1 &&
-    est.indexOf('mes en curso') === -1, est.length);
+  R.check('M4 el Estado de Liquidacion dice lo mismo', est.indexOf('Interés de la cuota 1') !== -1 &&
+    est.indexOf('Del 28 jul al 4 ago &nbsp;&middot;&nbsp; van 3 de 7 días &nbsp;&middot;&nbsp; por adelantado') !== -1 && est.indexOf(X.fmt(K4 + 92379)) !== -1 &&
+    est.indexOf('en curso') === -1, est.slice(est.indexOf('</style>')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
   const lqQ = montar(X.LiquidarModal, Object.assign({}, propsS, { loan: QUI, pays: buildSchedule(QUI) }), [true, false, false, null]);
-  R.check('M4 quincenal: "Cobrar el interes de la quincena en curso  + $ 200.000"',
-    lqQ.t.indexOf('Cobrar el interés de la quincena en curso') !== -1 && lqQ.t.indexOf('+ ' + X.fmt(200000)) !== -1 &&
-    lqQ.t.indexOf('Una quincena de interés al 10% mensual sobre el capital pendiente') !== -1);
+  R.check('M4 quincenal: "Cobrar el interes de la cuota 1  + $ 200.000", van 3 de 14 dias, la quincena completa',
+    lqQ.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && lqQ.t.indexOf('+ ' + X.fmt(200000)) !== -1 &&
+    lqQ.t.indexOf('Del 28 jul al 11 ago · van 3 de 14 días') !== -1 && lqQ.todo.indexOf('Se cobra la quincena completa.') !== -1, lqQ.todo.slice(0, 600));
   const cr = montar(X.CronogramaPdfModal, { loan: SEM, pays: buildSchedule(SEM), onClose: () => {} }, [true, false, null]);
   R.check('M4 el modal del cronograma: misma casilla y la misma cifra en el valor que va al PDF',
-    cr.t.indexOf('Cobrar el interés de la semana en curso') !== -1 && cr.todo.indexOf('+ interés de la semana en curso ' + X.fmt(92379)) !== -1, cr.todo.slice(0, 500));
+    cr.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && cr.todo.indexOf('+ interés de la cuota 1 (del 28 jul al 4 ago) ' + X.fmt(92379)) !== -1, cr.todo.slice(0, 900));
   const crono = pdfDe(() => boton(cr, /Descargar PDF/).props.onClick());
-  R.check('M4 el PDF del cronograma: "+ interes de la semana en curso" y el total con una semana',
-    crono.indexOf('+ interés de la semana en curso') !== -1 && crono.indexOf(X.fmt(K4 + 92379)) !== -1, crono.length);
+  R.check('M4 el PDF del cronograma: "+ interes de la cuota 1 (del ... al ...)" y el total con una semana',
+    crono.indexOf('+ interés de la cuota 1 (del 28 jul al 4 ago)') !== -1 && crono.indexOf(X.fmt(K4 + 92379)) !== -1, crono.length);
 
   R.seccion('M5 — en la gracia: el aviso en vez de la casilla, en pantalla y en el papel');
   const propsG = Object.assign({}, propsS, { loan: grS, pays: buildSchedule(grS) });
@@ -1344,17 +1347,17 @@ async function seccionM() {
   R.check('M5 Liquidar deuda: sin casilla; el aviso dice que hay gracia y desde cuando corre el interes',
     lg.inputs.filter(n => n.props.type === 'checkbox').length === 0 && lg.t.indexOf('Días de gracia: sin interés en curso') !== -1 &&
     lg.todo.indexOf('el interés empieza a correr el ' + X.fmtD('2026-08-02')) !== -1, lg.todo.slice(0, 600));
-  R.check('M5 ...total = capital, sin fila de interes', lg.t.indexOf(X.fmt(K4)) !== -1 && lg.t.indexOf('Interés de la semana en curso') === -1);
+  R.check('M5 ...total = capital, sin fila de interes', lg.t.indexOf(X.fmt(K4)) !== -1 && !lg.t.some(x => /Interés de la (cuota|semana)/.test(x)));
   boton(lg, /Confirmar liquidación/).props.onClick();
   await new Promise(r => setTimeout(r, 0));
   R.check('M5 confirmar manda 0 de interes adelantado', confG.length === 1 && confG[0].monto === K4 && confG[0].intExtra === 0, confG);
   const estG = pdfDe(() => boton(lg, /Generar PDF de liquidación/).props.onClick());
   R.check('M5 el Estado de Liquidacion explica la gracia en la vigencia y no cobra interes',
     estG.indexOf('El crédito está en sus días de gracia: el interés empieza a correr el ' + X.fmtD('2026-08-02')) !== -1 &&
-    estG.indexOf('Interés de la semana en curso') === -1 && estG.indexOf(X.fmt(K4)) !== -1, estG.length);
+    !/Interés de la (cuota|semana)/.test(estG) && estG.indexOf(X.fmt(K4)) !== -1, estG.length);
   const crG = montar(X.CronogramaPdfModal, { loan: grS, pays: buildSchedule(grS), onClose: () => {} }, [true, false, null]);
   R.check('M5 si el modal del cronograma se abre igual, muestra el aviso y el valor sin interes',
-    crG.t.indexOf('Días de gracia: sin interés en curso') !== -1 && crG.todo.indexOf('interés de la semana') === -1 && crG.t.indexOf(X.fmt(K4)) !== -1);
+    crG.t.indexOf('Días de gracia: sin interés en curso') !== -1 && !/interés de la (cuota|semana)/i.test(crG.todo) && crG.t.indexOf(X.fmt(K4)) !== -1);
 
   R.seccion('M6 — contra el server real: la caja cuadra con lo que mostro el modal');
   const S = await arrancar(bdVacia('periodo-irregular-m'));
@@ -1377,9 +1380,9 @@ async function seccionM() {
       if (interes > 0) {
         const paz = pdfDe(() => X.generateReciboAbono(loanDe(S, id), tras, { monto: Lb.capitalPendiente, fecha: '2026-07-31', liquidar: true, intExtra: Lb.intExtra,
           pre: { saldo: K4, saldoCaja: K4, cuota: pDb[0].cuotaTotal, cuotas: pDb.length, intereses: 0, plazo: 8, liq: liqPre } }));
-        R.check('M6 el Paz y Salvo rotula el interes como de la SEMANA en curso, con una semana de interes',
-          paz.indexOf('Interés de la semana en curso') !== -1 && paz.indexOf('Una semana de interés al 10% mensual') !== -1 &&
-          paz.indexOf('Interés del mes en curso') === -1 && paz.indexOf(X.fmt(K4 + interes)) !== -1, paz.length);
+        R.check('M6 el Paz y Salvo rotula el interes como de la cuota 1, con sus fechas y por adelantado',
+          paz.indexOf('Interés de la cuota 1') !== -1 && paz.indexOf('28 jul al 4 ago') !== -1 && /por adelantado/.test(paz) &&
+          paz.indexOf('en curso') === -1 && paz.indexOf(X.fmt(K4 + interes)) !== -1, paz.length);
       }
     }
   } finally { await cerrar(S); }
@@ -1486,14 +1489,14 @@ async function seccionI() {
   // Orden de useState en LiquidarModal: [incluyeProxMes, liqSending, pdfBusy, diasProxMes]
   const lq = montar(X.LiquidarModal, props, [true, false, false, 45]);
   const numero = lq.inputs.filter(n => n.props.type === 'number')[0];
-  R.check('I3 la casilla habla del PERIODO en curso, con su cifra de 45 dias',
-    lq.t.indexOf('Cobrar el interés del periodo en curso') !== -1 && lq.t.indexOf('+ ' + X.fmt(750000)) !== -1, lq.todo.slice(0, 400));
+  R.check('I3 la casilla nombra la cuota 1, con su cifra de 45 dias',
+    lq.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && lq.t.indexOf('+ ' + X.fmt(750000)) !== -1, lq.todo.slice(0, 400));
   R.check('I3 explica el periodo: del 20-jul al 20-oct, 92 dias, van 11',
     lq.todo.indexOf('va del ' + X.fmtD('2026-07-20') + ' al ' + X.fmtD('2026-10-20') + ' (92 días) y hoy van 11') !== -1);
   R.check('I3 campo numerico de dias: vale 45, de 0 a 92', !!numero && numero.props.value === 45 && numero.props.min === 0 && numero.props.max === 92, numero && numero.props);
   R.check('I3 atajos "Hasta hoy (11)" y "Todo el periodo (92)"', !!boton(lq, /^Hasta hoy \(11\)$/) && !!boton(lq, /^Todo el periodo \(92\)$/));
   R.check('I3 el desglose dice cuantos dias y de que periodo',
-    lq.t.indexOf('Interés de 45 días del periodo en curso') !== -1 && lq.todo.indexOf('45 de 92 días del periodo') !== -1);
+    lq.t.indexOf('Interés de la cuota 1') !== -1 && lq.t.indexOf('45 de 92 días · periodo del 20 jul al 20 oct · por adelantado') !== -1);
   R.check('I3 TOTAL A LIQUIDAR = capital + 45 dias', lq.t.indexOf(X.fmt(10750000)) !== -1);
   numero.props.onChange({ target: { value: '30' } });
   boton(lq, /^Todo el periodo/).props.onClick();
@@ -1507,8 +1510,8 @@ async function seccionI() {
   boton(lq, /Generar PDF de liquidación/).props.onClick();
   const est = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
   R.check('I3 el Estado de Liquidacion imprime los mismos 45 dias, el mismo total y hasta cuando vale',
-    CAP.pdfs.length === 1 && est.indexOf('Interés del periodo en curso') !== -1 && est.indexOf('45 de 92 días') !== -1 &&
-    est.indexOf(X.fmt(10750000)) !== -1 && est.indexOf('válido hasta el ' + X.fmtD('2026-09-03')) !== -1, est.length);
+    CAP.pdfs.length === 1 && est.indexOf('Interés de la cuota 1') !== -1 && est.indexOf('45 de 92 días') !== -1 &&
+    est.indexOf(X.fmt(10750000)) !== -1 && est.indexOf('válido hasta el ' + X.fmtD('2026-09-03')) !== -1, est.replace(/<[^>]+>/g, ' ').slice(0, 2500));
   const lqSin = montar(X.LiquidarModal, props, [false, false, false, null]);
   R.check('I3 sin marcar no aparece el campo, y la cifra ofrecida son los dias corridos',
     lqSin.inputs.filter(n => n.props.type === 'number').length === 0 && lqSin.t.indexOf('+ ' + X.fmt(183333)) !== -1);
@@ -1516,17 +1519,17 @@ async function seccionI() {
   R.seccion('I4 — el modal del cronograma PDF (REAL): mismos dias, misma cifra');
   const cr = montar(X.CronogramaPdfModal, { loan, pays, onClose: () => {} }, [true, false, 45]);   // [incluyeProxMes, busy, dias]
   R.check('I4 en pantalla: el total con 45 dias y hasta cuando vale',
-    cr.t.indexOf(X.fmt(10750000)) !== -1 && cr.todo.indexOf('+ interés de 45 días') !== -1 &&
+    cr.t.indexOf(X.fmt(10750000)) !== -1 && cr.todo.indexOf('+ interés de la cuota 1 (45 de 92 días, del 20 jul al 20 oct)') !== -1 &&
     cr.todo.indexOf('válido hasta el ' + X.fmtD('2026-09-03') + ', hasta donde cubren los 45 días') !== -1, cr.todo.slice(0, 500));
   CAP.pdfs.length = 0;
   boton(cr, /Descargar PDF/).props.onClick();
   const crono = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
   R.check('I4 el PDF del cronograma imprime el mismo total, los 45 dias y la misma vigencia',
-    CAP.pdfs.length === 1 && crono.indexOf(X.fmt(10750000)) !== -1 && crono.indexOf('+ interés de 45 días del periodo en curso') !== -1 &&
-    crono.indexOf('Válido hasta el ' + X.fmtD('2026-09-03')) !== -1 && crono.indexOf('Incluye 45 días de interés') !== -1, crono.length);
+    CAP.pdfs.length === 1 && crono.indexOf(X.fmt(10750000)) !== -1 && crono.indexOf('+ interés de la cuota 1 (45 de 92 días, del 20 jul al 20 oct)') !== -1 &&
+    crono.indexOf('Válido hasta el ' + X.fmtD('2026-09-03')) !== -1 && crono.indexOf('Incluye 45 días de interés') !== -1, crono.replace(/<[^>]+>/g, ' ').slice(-900));
   const crReg = montar(X.CronogramaPdfModal, { loan: reg, pays: buildSchedule(reg), onClose: () => {} }, [true, false, null]);
-  R.check('I4 prestamo regular: el modal sigue ofreciendo el mes (texto de 3.1.0)',
-    crReg.t.indexOf('Cobrar el interés del mes en curso') !== -1 && crReg.inputs.filter(n => n.props.type === 'number').length === 0);
+  R.check('I4 prestamo regular: la misma casilla, el mes completo y sin el campo de dias',
+    crReg.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && crReg.todo.indexOf('Se cobra el mes completo.') !== -1 && crReg.inputs.filter(n => n.props.type === 'number').length === 0);
 
   R.seccion('I5 — contra el server real: la liquidacion con dias variables cierra y la caja cuadra');
   const S = await arrancar(bdVacia('periodo-irregular-i'));
@@ -1549,8 +1552,8 @@ async function seccionI() {
     X.generateReciboAbono(loanDe(S, id), tras, { monto: Lb.capitalPendiente, fecha: '2026-07-31', liquidar: true, intExtra: Lb.intExtra,
       pre: { saldo: 10000000, saldoCaja: 10000000, cuota: pDb[0].cuotaTotal, cuotas: pDb.length, intereses: 0, plazo: 6, liq: liqPre } });
     const paz = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
-    R.check('I5 el Paz y Salvo titula con el total recibido y rotula el interes como del PERIODO en curso',
-      CAP.pdfs.length === 1 && paz.indexOf(X.fmt(10750000)) !== -1 && paz.indexOf('Interés del periodo en curso') !== -1 && paz.indexOf('Interés del mes en curso') === -1, paz.length);
+    R.check('I5 el Paz y Salvo titula con el total recibido y rotula el interes como de la cuota 1, por sus dias',
+      CAP.pdfs.length === 1 && paz.indexOf(X.fmt(10750000)) !== -1 && paz.indexOf('Interés de la cuota 1') !== -1 && paz.indexOf('en curso') === -1, paz.replace(/<[^>]+>/g, ' ').slice(-1800));
   } finally { await cerrar(S); }
 
   R.seccion('I6 — el cable: los dias viajan a los tres documentos');

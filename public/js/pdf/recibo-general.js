@@ -10,7 +10,9 @@
 //      quede duda de cuanto debe en total:
 //        - Vencido: lo que necesita para ponerse al dia;
 //        - Debes hoy: lo que pagaria si liquida TODO hoy (capital + intereses vencidos - lo ya
-//          abonado, y el interes del periodo en curso si se eligio cobrarlo en el modal previo);
+//          abonado, con el interes de una cuota que venza hoy, y el de la que sigue si se eligio
+//          cobrarlo por adelantado en el modal previo). Dice si lo lleva o no, de que cuota y de que
+//          dia a que dia, y hasta cuando vale (2026-12-17: los dos casos decian lo mismo);
 //        - Si sigues con tus cuotas: todas las cuotas que le quedan (lo vencido mas lo que viene,
 //          con sus intereses).
 //      Con varios creditos, una fila por credito y el total; con uno, tres tarjetas. Debajo, una
@@ -24,8 +26,8 @@
 //
 // ── DE DONDE SALEN LAS CIFRAS ────────────────────────────────────────────────
 // Ninguna formula nueva: `pendCuota`, `pendienteDeCuota`, `computeLiquidacion` (el valor de
-// liquidar, el mismo de Liquidar deuda, con la MISMA casilla del interes del periodo en curso),
-// `proximoVencimiento` y `saldoConCaja`. El modelo vive en `modeloReciboGeneral`, que usan el
+// liquidar, el mismo de Liquidar deuda, con la MISMA casilla del interes por adelantado y su
+// `valeHasta`) y `saldoConCaja`. El modelo vive en `modeloReciboGeneral`, que usan el
 // generador Y el modal previo: la cifra que el modal anuncia es la que se imprime, por construccion.
 // `hasta` es un PARAMETRO: el documento depende del dia.
 // Una cuota Pendiente cuya fecha ya paso se trata como vencida (la auto-mora del backend).
@@ -34,7 +36,7 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { esCondonada, condonadoDe, computeLiquidacion, diasEntre, esDiario, pendCuota, pendienteDeCuota, proximoVencimiento, saldoConCaja, estaCongelado, cierreDeCuota } from '../core/dominio.js';
+import { esCondonada, condonadoDe, computeLiquidacion, diasEntre, esDiario, pendCuota, pendienteDeCuota, interesProxTxt, rotuloInteresProx, interesHoyTxt, saldoConCaja, estaCongelado, cierreDeCuota } from '../core/dominio.js';
 import { esAbono, esCuotaRegular } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf } from './nombres.js';
@@ -48,7 +50,7 @@ export function puedeReciboGeneral(loans){
 
 // ── EL MODELO (lo usan el generador y el modal previo) ───────────────────────
 // `opts.hasta`: fecha de corte (hoy por defecto). `opts.interesMes`: true (todos) o {loanId: true}
-// — los creditos en los que se cobra el interes del periodo en curso al liquidar (la casilla de
+// — los creditos en los que se cobra por adelantado el interes de la proxima cuota al liquidar (la casilla de
 // Liquidar deuda, credito por credito).
 export function modeloReciboGeneral(loansDeudor, allPays, opts) {
   opts = opts || {};
@@ -83,24 +85,27 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
       intVencU: mon.uni(venc.reduce(function(s, p){ return s + pendienteDeCuota(p).interes; }, 0)),
       proxU: pend[0] ? mon.uni(pendCuota(pend[0])) : 0,
       // Liquidar, en la moneda visible: capital + intereses vencidos (+ mora consolidada + carga de
-      // una unificacion) + el interes del periodo en curso si se eligio - lo ya abonado = `L.total`,
-      // exacto. El capital absorbe el residuo del redondeo (Bug #31).
+      // una unificacion) + el interes de la cuota que vence hoy + el de la que sigue, si se eligio
+      // cobrarlo por adelantado - lo ya abonado = `L.total`, exacto. El capital absorbe el residuo del
+      // redondeo (Bug #31).
       // "Debes hoy" = lo vencido TAL COMO SE IMPRIME + el resto de la liquidacion, convertido una vez
       // (4.1.4). Sin esto, un credito con todo vencido decia "Vencido USD 1,600.00" y "Debes hoy USD
       // 1,600.01" en la misma fila, y la nota del ahorro llegaba a imprimir "USD $-0.01". En pesos es
       // exactamente `L.total`; en dolares puede diferir un centavo de la pantalla de Liquidar deuda.
       liq: L, liqU: vencU + mon.uni(L.total - vencCOP), liqIntU: mon.uni(L.intMora + (L.moraConsolidada || 0) + (L.cargaPendiente || 0)),
-      liqParcU: mon.uni(L.partialPend), liqMesU: mon.uni(L.intExtra || 0), inclMes: !!L.incluyeProxMes,
-      // Lo que se podria cobrar del periodo en curso (para el modal), con o sin la casilla.
+      liqHoyU: mon.uni(L.interesHoy || 0), liqParcU: mon.uni(L.partialPend), liqMesU: mon.uni(L.intExtra || 0), inclMes: !!L.incluyeProxMes,
+      // El interes de la proxima cuota que se podria cobrar por adelantado (para el modal), con o sin la casilla.
       mesPosible: L0.aplicaInteres && !L0.enGracia && !L0.plazoTerminado && L0.capitalPendiente > 0 ? L.intProxMes : 0, L0: L0,
-      validoHasta: L.incluyeProxMes && L.periodoIrregular ? L.validoHasta : proximoVencimiento(l, lp, hasta),
+      // Hasta que dia vale "Debes hoy": la vispera de la proxima cuota, o su vencimiento si su interes ya va
+      // incluido (`valeHasta`, 2026-12-17). Antes prometia el dia del vencimiento en los dos casos.
+      validoHasta: L.valeHasta,
       // "Si sigues con tus cuotas": todas las que quedan, sin saldar. En `Intereses` no aplica: sus
       // cuotas son de puro interes y el capital va aparte (la suma anunciaria MENOS deuda).
       faltaU: (esIndef || cong) ? null : mon.sumaU(regs.filter(function(p){ return p.estadoPago !== 'Pagado'; }).map(pendCuota)),
       capU: mon.uni(saldoConCaja(l, lp)),
       abonos: lp.filter(function(p){ return esAbono(p) && p.estadoPago === 'Pagado'; })
     };
-    m.liqCapU = m.liqU - m.liqIntU - m.liqMesU + m.liqParcU;
+    m.liqCapU = m.liqU - m.liqIntU - m.liqHoyU - m.liqMesU + m.liqParcU;
     return m;
   });
   function suma(campo, filtro){
@@ -112,7 +117,7 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
   return {
     hasta: hasta, activos: activos, diarios: diarios, mods: mods, varios: activos.length > 1, soloUSD: soloUSD,
     vencT: suma('vencU'), intVencT: suma('intVencU'), proxT: suma('proxU'), liqT: suma('liqU'), liqCapT: suma('liqCapU'),
-    liqIntT: suma('liqIntU'), liqParcT: suma('liqParcU'), liqMesT: suma('liqMesU'), faltaT: suma('faltaU'),
+    liqIntT: suma('liqIntU'), liqHoyT: suma('liqHoyU'), liqParcT: suma('liqParcU'), liqMesT: suma('liqMesU'), faltaT: suma('faltaU'),
     hayIndef: mods.some(function(m){ return m.esIndef && !m.cong; }), capIndefT: suma('capU', function(m){ return m.esIndef && !m.cong; }),
     hayCong: mods.some(function(m){ return m.cong; }), capCongT: suma('capU', function(m){ return m.cong; }),
     // Para el modal: los creditos donde la pregunta del interes en curso tiene respuesta.
@@ -120,6 +125,21 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
     monto: function(t){ return soloUSD ? fmtUSD((t.usd || 0) / 100) : rbMixto(t); }
   };
 }
+
+// ── HASTA CUANDO VALE "DEBES HOY" (2026-12-17) ───────────────────────────────
+// El primer dia que la cifra cambia manda, y se dice por que: ese dia vence una cuota y su interes se
+// suma. Lo usan el papel y su ventana. `null`: ninguna fecha la mueve (sin cuotas por vencer).
+export function vigenciaGeneral(Mo) {
+  var m = Mo.mods.filter(function(x){ return x.validoHasta; })
+    .sort(function(a, b){ return String(a.validoHasta).localeCompare(String(b.validoHasta)) || a.i - b.i; })[0];
+  if (!m) return null;
+  var p = m.liq.prox, anio = Mo.hasta.slice(0, 4);
+  var cual = (p.cierre ? 'la cuota de cierre' : p.ganancia ? 'el pago único' : 'la cuota ' + p.cuotaN) + (Mo.varios ? ' del crédito ' + (m.i + 1) : '');
+  return { fecha: m.validoHasta, motivo: m.inclMes || p.interes <= 0 ? '' :
+    'el ' + rbCorta(p.hasta, anio) + ' vence ' + cual + ' y se suma ' + (p.ganancia ? 'la ganancia pactada' : 'su interés') + ' (' + m.mon.money(p.interes) + ')' };
+}
+// El interes por adelantado de un credito, con su cuota y sus fechas: "interés de la cuota 9 (del 14 dic al 14 ene 2027)".
+function interesMesDe(m, anio) { return interesProxTxt(m.liq, anio); }
 
 // `loansDeudor`: los prestamos del deudor (cualquier estado; se toman los activos con cuotas).
 // `opts.hasta`: fecha de corte (por defecto hoy). `opts.interesMes`: ver `modeloReciboGeneral`.
@@ -133,7 +153,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   function sumaT(a, b){ return { cop: a.cop + b.cop, usd: a.usd + b.usd }; }
   function hay(t){ return !!(t.cop || t.usd); }
   var vencT = Mo.vencT, intVencT = Mo.intVencT, proxT = Mo.proxT, liqT = Mo.liqT, liqCapT = Mo.liqCapT, liqIntT = Mo.liqIntT,
-      liqParcT = Mo.liqParcT, liqMesT = Mo.liqMesT, faltaT = Mo.faltaT;
+      liqHoyT = Mo.liqHoyT, liqParcT = Mo.liqParcT, liqMesT = Mo.liqMesT, faltaT = Mo.faltaT;
   var nVenc = mods.reduce(function(s, m){ return s + m.venc.length; }, 0);
   var conVenc = mods.filter(function(m){ return m.venc.length; });
   var hayVenc = nVenc > 0;
@@ -142,7 +162,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   var proxima = null;
   mods.forEach(function(m){ if (m.prox && (!proxima || m.prox.fechaPago < proxima.p.fechaPago)) proxima = { p: m.prox, m: m }; });
   var siguientes = mods.map(function(m){ return m.sig && m.sig.fechaPago; }).filter(Boolean).sort();
-  var vigencias = mods.map(function(m){ return m.validoHasta; }).filter(Boolean).sort();
+  var vige = vigenciaGeneral(Mo);
   var nombre = activos[0].nombre;
   var nombre1 = rbEsc(rbPrimerNombre(nombre));
   function rotulo(m){ return 'Crédito ' + (m.i + 1); }
@@ -160,7 +180,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   } else if (proxima) {
     var pm = proxima.m;
     hero = '<div class="r-hero"><div class="r-hero-l"><small>Estás al día · tu próxima cuota</small><div class="r-monto">' + pm.mon.fmtUni(pm.proxU) + '</div>' +
-      '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· vence el ' + rbLarga(proxima.p.fechaPago) + ' (cuota ' + proxima.p.cuotaN + pm.deN + (varios ? ', ' + rotulo(pm).toLowerCase() : '') + ')</span></div></div>' +
+      '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· vence ' + (String(proxima.p.fechaPago) === hasta ? 'hoy, ' : 'el ') + rbLarga(proxima.p.fechaPago) + ' (cuota ' + proxima.p.cuotaN + pm.deN + (varios ? ', ' + rotulo(pm).toLowerCase() : '') + ')</span></div></div>' +
       '<div class="r-sello">' + RB_ICONO_OK + '</div></div>';
   } else {
     hero = '<div class="r-hero"><div class="r-hero-l"><small>Estás al día</small><div class="r-monto' + (liqT.cop && liqT.usd ? ' mixto' : '') + '">' + monto(liqT) + '</div>' +
@@ -170,16 +190,26 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
 
   // ── 2. TU DEUDA HOY (punto 4 del PO) ────────────────────────────────────────
   // Tres cifras con nombre propio. "Debes hoy" es la respuesta a "¿cuanto debo en total?".
+  // Cada interes con su cuota (2026-12-17): "el interés del periodo en curso" no decia de cual, y el dia
+  // en que vence una cuota no se sabia si era el que terminaba o el que empezaba. Con varios creditos el
+  // total va aqui y cada credito dice el suyo en su fila.
+  var conMesH = mods.filter(function(m){ return m.liqMesU > 0; }), conHoyH = mods.filter(function(m){ return m.liqHoyU > 0; });
+  var hoyTxt = !conHoyH.length ? '' : varios ? 'el interés de ' + (conHoyH.length > 1 ? 'las cuotas que vencen hoy' : 'la cuota que vence hoy') : conHoyH[0].liq.cuotasHoy.map(interesHoyTxt).join(' + ');
+  var mesTxt = !conMesH.length ? '' : varios ? 'interés por adelantado' : interesMesDe(conMesH[0], anio) + ' por adelantado';
   var detLiq = 'capital ' + monto(liqCapT) + (hay(liqIntT) ? ' + intereses vencidos ' + monto(liqIntT) : '') +
-    (hay(liqMesT) ? ' + interés del periodo en curso ' + monto(liqMesT) : '') + (hay(liqParcT) ? ' − lo ya abonado ' + monto(liqParcT) : '');
-  var vigTxt = vigencias[0] ? 'válido hasta el ' + rbCorta(vigencias[0], anio) : 'calculado al ' + rbCorta(hasta, anio);
+    (hay(liqHoyT) ? ' + ' + hoyTxt + ' ' + monto(liqHoyT) : '') +
+    (hay(liqMesT) ? ' + ' + mesTxt + ' ' + monto(liqMesT) : '') + (hay(liqParcT) ? ' − lo ya abonado ' + monto(liqParcT) : '');
+  var vigTxt = vige ? 'válido hasta el ' + rbCorta(vige.fecha, anio) + (vige.motivo ? ': ' + vige.motivo : '') : 'calculado al ' + rbCorta(hasta, anio);
+  // "interés de la cuota 9": el de la casilla, para decir si "Debes hoy" lo lleva o no.
+  function interesDeProx(m){ return 'i' + rotuloInteresProx(m.liq).slice(1); }
   var plazoMods = mods.filter(function(m){ return !m.esIndef && !m.cong; });
   var deuda;
   if (varios) {
     var filasD = mods.map(function(m){
       return '<tr><td>' + rotulo(m) + '<span class="sub"> · ' + montoPrestamo(m) + ' · ' + opModalidad(m.l.modalidad, true) + '</span></td>' +
         '<td class="n">' + (m.vencU ? '<span class="r-rojo">' + m.mon.fmtUni(m.vencU) + '</span>' : '—') + '</td>' +
-        '<td class="n"><b>' + m.mon.fmtUni(m.liqU) + '</b>' + (m.inclMes ? '<span class="sub r-blk">con el interés en curso</span>' : '') + '</td>' +
+        '<td class="n"><b>' + m.mon.fmtUni(m.liqU) + '</b>' + (m.liqHoyU > 0 ? '<span class="sub r-blk">con el ' + m.liq.cuotasHoy.map(interesHoyTxt).join(' y ').replace(/,$/, '') + '</span>' : '') +
+        (m.liqMesU > 0 ? '<span class="sub r-blk">con el ' + interesMesDe(m, anio) + ' por adelantado</span>' : '') + '</td>' +
         '<td class="n">' + (m.cong ? '<span class="sub">congelado</span>' : m.faltaU == null ? '<span class="sub">sin plazo fijo</span>' : m.mon.fmtUni(m.faltaU)) + '</td></tr>';
     }).join('');
     deuda = '<table class="r-t r-deuda"><thead><tr><th>Crédito</th><th class="n">Vencido</th><th class="n">Debes hoy</th><th class="n">Si sigues con tus cuotas</th></tr></thead>' +
@@ -189,7 +219,10 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
     var m1 = mods[0];
     deuda = rbRejilla([
       rbTarjeta(hayVenc ? 'ambar' : '', 'Vencido', hayVenc ? monto(vencT) : monto({ cop: 0, usd: 0 }), hayVenc ? 'lo que necesitas para ponerte al día' : 'no tienes cuotas vencidas'),
-      rbTarjeta('r-fuerte', 'Debes hoy', monto(liqT), 'si liquidas todo hoy'),
+      // Los dos recibos (con y sin la casilla) decian lo mismo aqui: ahora dice si lleva o no el interes
+      // de la cuota que sigue, y de cual.
+      rbTarjeta('r-fuerte', 'Debes hoy', monto(liqT), 'si liquidas todo hoy' + (m1.liqMesU > 0 ? ', con el ' + interesDeProx(m1) + ' por adelantado'
+        : m1.mesPosible > 0 && m1.liq.prox ? ', sin el ' + interesDeProx(m1) + ' (vence el ' + rbCorta(m1.liq.prox.hasta, anio) + ')' : '')),
       m1.cong
         ? rbTarjeta('', 'Si sigues con tus cuotas', 'Congelado', 'desde el ' + rbCorta(m1.l.congeladoDesde, anio) + ' no corren intereses ni se generan cuotas; el capital (' + m1.mon.fmtUni(m1.capU) + ') se sigue debiendo')
       : m1.esIndef
@@ -205,7 +238,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   var ahorro = plazoMods.length && !Mo.hayIndef && !Mo.hayCong
     ? { cop: Math.max(0, faltaT.cop - liqT.cop), usd: Math.max(0, faltaT.usd - liqT.usd) } : null;
   var proxN = mods.filter(function(m){ return m.prox; }).length;
-  var notas = ['<div><b>Debes hoy</b> = ' + detLiq + ' · ' + vigTxt + (hay(liqMesT) ? ' (incluye el interés del periodo en curso)' : '') + '.</div>'];
+  var notas = ['<div><b>Debes hoy</b> = ' + detLiq + ' · ' + vigTxt + '.</div>'];
   // Lo que ya se condono (post-4.1.5), cada moneda por su lado: el cliente tiene que verlo en el papel.
   var condT = activos.reduce(function(t, l){
     var c = Math.round(+l.interesesCondonados || 0);
@@ -224,7 +257,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   if (hayVenc && proxN) notas.push('<div>Para quedar al día y pagar también ' + (proxN > 1 ? 'la próxima cuota de cada crédito' : 'la próxima cuota') + ': <b>' +
     monto(sumaT(vencT, proxT)) + '</b>' + (siguientes[0] ? ' (lo siguiente vence el ' + rbCorta(siguientes[0], anio) + ')' : '') + '.</div>');
   else if (!hayVenc && proxN) notas.push('<div>' + (proxN > 1 ? 'Tus próximas cuotas: <b>' : 'Tu próxima cuota: <b>') + monto(proxT) + '</b>, ' +
-    (proxN > 1 ? 'la primera vence el ' : 'vence el ') + rbCorta(proxima.p.fechaPago, anio) + '.</div>');
+    (proxN > 1 ? 'la primera vence ' : 'vence ') + (String(proxima.p.fechaPago) === hasta ? 'hoy' : 'el ' + rbCorta(proxima.p.fechaPago, anio)) + '.</div>');
   notas.push('<div class="r-orden">' + (hayVenc
     ? 'Puedes pagar cualquier valor: se aplica primero a los intereses vencidos, después al capital vencido, y lo que sobre abona a tu crédito.'
     : 'Puedes adelantar cualquier valor: lo que pagues de más abona a tu crédito y baja los intereses que vienen.') + '</div>');

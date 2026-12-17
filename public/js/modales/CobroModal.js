@@ -36,7 +36,10 @@
 //   1. `omitirMora`        — manda todo a capital sin cobrar lo vencido. Es la
 //      imputacion que el art. 1653 permite CONSENTIR al acreedor, y era la unica
 //      capacidad del modal viejo que la cascada no cubria.
-//   2. `incluirInteresMes` — cobra por adelantado el interes del periodo en curso.
+//   2. `incluirInteresMes` — cobra por adelantado el interes de la proxima cuota. La casilla
+//      dice cual es, de que dia a que dia corre y cuantos dias van (2026-12-17), con las
+//      mismas palabras de Liquidar deuda. La cuota que vence HOY no se pregunta: se cobra
+//      despues de las vencidas y antes del capital, sin marcarla en mora.
 //   3. Las OPCIONES DE RECALCULO (mantener / modificar plazo / fijar cuota), que
 //      solo aplican si sobra dinero para un abono extraordinario; sin abono el
 //      cronograma no cambia y el bloque no se dibuja.
@@ -45,14 +48,13 @@
 
 import { ABtn, Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { cobrableTotal, planCascada, proyeccionCobro } from '../core/cascada.js';
+import { cobrableTotal, pendientesTras, planCascada, proyeccionCobro } from '../core/cascada.js';
 import { generatePropuestaAbono } from '../pdf/propuesta-abono.js';
 import { _tasaPeriodo, aplicarCargaPreview, aplicarTransitoriaPreview, filasPreview, previewRecalculo } from '../core/calculo.js';
-import { fmt, fmtD, fmtNumInput, fmtUSD, parseDecimalInput, parseIntInput, parseNum } from '../core/format.js';
+import { fmt, fmtD, mayusIni, fmtNumInput, fmtUSD, parseDecimalInput, parseIntInput, parseNum } from '../core/format.js';
 import { h, useState } from '../core/react.js';
 import { _submitGuard, nowStr } from '../core/ui.js';
-import { esAbono } from '../core/ids.js';
-import { estaCongelado, cierreDeCuota } from '../core/dominio.js';
+import { estaCongelado, cierreDeCuota, computeLiquidacion, rotuloInteresProx, detalleInteresProx } from '../core/dominio.js';
 
 export function CobroModal(props){
   var loan=props.loan, allPays=props.pays||[], onConfirm=props.onConfirm, onClose=props.onClose;
@@ -86,6 +88,16 @@ export function CobroModal(props){
   var cierreProx=!!(cob.ctx&&cob.ctx.proximaCuota&&cierreDeCuota(loan, cob.ctx.proximaCuota.cuotaN));
   var ctx=cob.ctx;
 
+  // Que cuota es la del interes por adelantado y que dias cubre: lo mismo que dice Liquidar deuda.
+  var Lp=cob.interesMes>0?computeLiquidacion(loan, loanPays, {}):null;
+  var rotProx=Lp&&Lp.prox?rotuloInteresProx(Lp):'';
+  // En un periodo irregular Liquidar deuda deja escoger los dias; aqui se cobra el interes ENTERO de esa
+  // cuota, asi que se dicen sus fechas y cuantos dias van, no "11 de 46 días".
+  var detProx=rotProx?mayusIni(detalleInteresProx(Object.assign({},Lp,{periodoIrregular:false}))):'';
+  var unicaHoy=loan.modalidad==='Prestamo'||loan.modalidad==='Pago Unico';
+  // "Cuota #9" o "Pago único" (una sola cuota).
+  var nomCuota=function(p){ return unicaHoy?'Pago único':'Cuota #'+p.cuotaN; };
+
   // ── Entrada normalizada ────────────────────────────────────────────────────
   // `montoUSD` guarda lo que produjo `parseDecimalInput`, donde el punto es el
   // separador DECIMAL ('361.25'). `parseNum` esta hecha para los campos en pesos,
@@ -110,7 +122,7 @@ export function CobroModal(props){
   // El techo tambien se suma en la unidad visible: `cob.total` es `mora+abonable`
   // en COP, y convertir las tres cifras por separado imprimia sumandos que no
   // daban el total (visto en la app: 800.00 + 713.98 rotulado 1,513.99).
-  var cobMoraU=uni(cob.mora), cobAbonableU=uni(cob.abonable);
+  var cobMoraU=uni(cob.mora), cobHoyU=uni(cob.venceHoy), cobAbonableU=uni(cob.abonable);
 
   // Rubros del panel, DERIVADOS de los pasos igual que en el recibo: el capital
   // de mora se ancla al total de los pasos de mora (capital = cuota - interes,
@@ -118,19 +130,18 @@ export function CobroModal(props){
   // un descuadre visible entre los rubros y el "Total aplicado".
   var vis=(function(){
     if(!plan||!plan.pasos.length) return null;
-    var oblPartialsU=plan.pasos.filter(function(p){ return p.tipo==='partial'; })
-      .reduce(function(s,p){ return s+uni(p.obligacionCOP); },0);
-    var intU=plan.pasos.filter(function(p){ return p.tipo==='partial'&&!p.esInteresMes; })
-      .reduce(function(s,p){ return s+uni(p.interes); },0);
-    // El interes del mes se declara APARTE: no estaba vencido, y mezclarlo con la
+    var sumaP=function(si,campo){ return plan.pasos.filter(si).reduce(function(s,p){ return s+uni(p[campo]); },0); };
+    var esVenc=function(p){ return p.tipo==='partial'&&!p.esInteresMes&&!p.venceHoy; };
+    var esDeHoy=function(p){ return !!p.venceHoy; };
+    var intU=sumaP(esVenc,'interes'), capMoraU=Math.max(0, sumaP(esVenc,'obligacionCOP')-intU);
+    // Lo de la cuota que vence hoy va con su nombre: no es mora.
+    var hoyIntU=sumaP(esDeHoy,'interes'), hoyCapU=Math.max(0, sumaP(esDeHoy,'obligacionCOP')-hoyIntU);
+    // El interes por adelantado se declara APARTE: no estaba vencido, y mezclarlo con la
     // mora haria que el desglose (y el recibo) afirmaran un atraso que no existio.
-    var mesU=plan.pasos.filter(function(p){ return p.esInteresMes; })
-      .reduce(function(s,p){ return s+uni(p.interes); },0);
-    var capMoraU=Math.max(0, oblPartialsU-intU-mesU);
-    var abonoU=plan.pasos.filter(function(p){ return p.tipo==='abono'; })
-      .reduce(function(s,p){ return s+uni(p.obligacionCOP); },0);
-    return {intU:intU, mesU:mesU, capMoraU:capMoraU, abonoU:abonoU,
-            aplicadoU:intU+mesU+capMoraU+abonoU};
+    var mesU=sumaP(function(p){ return p.esInteresMes; },'interes');
+    var abonoU=sumaP(function(p){ return p.tipo==='abono'; },'obligacionCOP');
+    return {intU:intU, hoyIntU:hoyIntU, mesU:mesU, capMoraU:capMoraU, hoyCapU:hoyCapU, abonoU:abonoU,
+            aplicadoU:intU+hoyIntU+mesU+capMoraU+hoyCapU+abonoU};
   })();
 
   // Efecto cambiario del cobro completo (solo informativo, no decide nada).
@@ -154,8 +165,7 @@ export function CobroModal(props){
   // primera Pendiente persistida, no de un calculo, para que respete cualquier
   // prorroga o cambio de dia de pago que el credito ya tenga encima.
   var cuotaActual=(function(){
-    var p=loanPays.filter(function(x){ return !esAbono(x)&&x.estadoPago==='Pendiente'; })
-      .sort(function(a,b){ return (a.cuotaN||0)-(b.cuotaN||0); })[0];
+    var p=pendientesTras(loan, loanPays, plan)[0];
     return p?Math.round(p.cuotaTotal):0;
   })();
   var hayAbono=!!(plan&&plan.ok&&plan.totales&&plan.totales.abonoCapital>0);
@@ -179,13 +189,14 @@ export function CobroModal(props){
     // (sus dias ya corrieron con el capital de entonces). Las demas nacen al descongelar.
     if(congel){
       if(saldo<=0) return {filas:[],saldado:true,n:0};
-      var cierres=loanPays.filter(function(p){ return !esAbono(p)&&p.estadoPago==='Pendiente'&&cierreDeCuota(loan,p.cuotaN); })
-        .sort(function(a,b){ return (a.cuotaN||0)-(b.cuotaN||0); })
+      var cierres=pendientesTras(loan, loanPays, plan).filter(function(p){ return cierreDeCuota(loan,p.cuotaN); })
         .map(function(p){ return {n:1,cuotaN:p.cuotaN,fecha:p.fechaPago,interes:Math.round(p.interesPeriodo),capital:0,
           cuota:Math.round(p.cuotaTotal),saldo:saldo,antes:Math.round(p.cuotaTotal)}; });
       return {filas:cierres,saldado:false,n:cierres.length,congelado:true};
     }
-    var nActual=Math.max(0,(+loan.plazoMeses||0)-ctx.regularConsumed);
+    // Si el cobro salda la cuota que vence hoy, el motor regenera desde la siguiente.
+    var consumidas=plan.regularConsumedTras;
+    var nActual=Math.max(0,(+loan.plazoMeses||0)-consumidas);
     if(nActual<=0) return {filas:[],saldado:saldo<=0,n:0};
     if(saldo<=0) return {filas:[],saldado:true,n:0};
     var r=_tasaPeriodo((+loan.tasaMensual||0)/100, loan.frecuencia||'Mensual');
@@ -200,13 +211,12 @@ export function CobroModal(props){
     var filas=filasPreview(saldo,r,n,false,nominal);
     // Si una de estas cuotas es la transitoria de un cambio de dia, el motor la regenera
     // con sus dias reales sobre el capital nuevo (3.2.0): el preview promete lo mismo.
-    aplicarTransitoriaPreview(loan,filas,ctx.regularConsumed+1,saldo,loanPays);
+    aplicarTransitoriaPreview(loan,filas,consumidas+1,saldo,loanPays);
     // Y la carga de intereses de una unificacion, como la deriva el motor (post-4.0.0).
-    aplicarCargaPreview(loan,filas,ctx.regularConsumed+1,true);
-    var pend=loanPays.filter(function(p){ return !esAbono(p)&&p.estadoPago==='Pendiente'; })
-      .sort(function(a,b){ return (a.cuotaN||0)-(b.cuotaN||0); });
+    aplicarCargaPreview(loan,filas,consumidas+1,true);
+    var pend=pendientesTras(loan, loanPays, plan);
     filas.forEach(function(f,i){
-      f.cuotaN=ctx.regularConsumed+1+i;
+      f.cuotaN=consumidas+1+i;
       f.fecha=pend[i]?pend[i].fechaPago:null;
       f.antes=pend[i]?Math.round(pend[i].cuotaTotal):0;
     });
@@ -223,8 +233,7 @@ export function CobroModal(props){
   // La matematica vive en `proyeccionCobro` (core/cascada.js), no aqui: la prueba que
   // ata este documento con el recibo llama al MISMO helper, asi que no puede quedar
   // verde sobre una copia.
-  var pendOrden=loanPays.filter(function(p){ return !esAbono(p)&&p.estadoPago==='Pendiente'; })
-    .sort(function(a,b){ return (a.cuotaN||0)-(b.cuotaN||0); });
+  var pendOrden=pendientesTras(loan, loanPays, plan);
   var proy=(plan&&plan.ok)
     ? proyeccionCobro(loan, allPays, plan, (cronoPreview&&cronoPreview.filas)||null, pendOrden)
     : {totalAntes:0,totalDespues:null,abonadoProxima:0};
@@ -293,16 +302,16 @@ export function CobroModal(props){
         h('div',{style:{display:'flex',alignItems:'center',gap:7,marginBottom:5}},
           h('span',{style:{width:18,height:18,borderRadius:99,background:esMora?'var(--red-bg)':'var(--green-bg)',color:esMora?'var(--red)':'var(--green)',fontSize:10,fontWeight:800,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}},String(i+1)),
           h('span',{style:{fontSize:12,fontWeight:700,color:'var(--text)'}},
-            p.esInteresMes?('Interés del mes · cuota #'+p.cuotaN)
-              :esMora?('Cuota #'+p.cuotaN+' vencida'):'Abono extraordinario a capital'),
+            p.esInteresMes?(rotProx||('Interés de la cuota '+p.cuotaN))
+              :esMora?(nomCuota(p)+(p.venceHoy?' · vence hoy':unicaHoy?' vencido':' vencida')):'Abono extraordinario a capital'),
           p.esInteresMes?chip('POR ADELANTADO','var(--blue)','var(--blue-bg)')
             :esMora&&(p.salda?chip('SE SALDA','var(--green)','var(--green-bg)'):chip('PARCIAL','var(--yellow)','var(--yellow-bg)')),
           h('span',{style:{flex:1}}),
           h('span',{className:'mono',style:{fontSize:12,fontWeight:800,color:'var(--text)'}},fmtUni(totU))),
         p.esInteresMes&&h('div',{style:{fontSize:11,color:'var(--text3)',paddingLeft:25,lineHeight:1.6}},
-          'aún no vence (',fmtD(p.fechaPago),') · se cobra por adelantado, antes del abono a capital'),
+          'vence el ',fmtD(p.fechaPago),' · se cobra por adelantado, antes del abono a capital'),
         esMora&&!p.esInteresMes&&h('div',{style:{fontSize:11,color:'var(--text3)',paddingLeft:25,lineHeight:1.6}},
-          'venció el ',fmtD(p.fechaPago),
+          p.venceHoy?'vence hoy, ':'venció el ',fmtD(p.fechaPago),
           pIntU>0&&h('span',null,'  •  intereses ',h('b',{style:{color:'var(--red)'}},fmtUni(pIntU))),
           pCapU>0&&h('span',null,'  •  capital ',h('b',{style:{color:'var(--text2)'}},fmtUni(pCapU))),
           !p.salda&&p.restanteCuota>0&&h('div',{style:{color:'var(--yellow)'}},'queda debiendo ',money(p.restanteCuota),' de esta cuota')),
@@ -322,7 +331,8 @@ export function CobroModal(props){
       // TAL COMO ESTA HOY, y el desglose muestra el que se cobra, que con abono se liquida
       // sobre el capital reducido y es menor. Con el mismo rotulo el modal mostraba dos
       // montos distintos bajo el mismo nombre.
-      cob.interesMes>0&&linea('Interés pendiente de la cuota en curso', fmtUni(uni(cob.interesMes)), 'var(--text3)'),
+      cob.venceHoy>0&&linea((unicaHoy?'Pago único':ctx.hoyCuotas.length>1?'Cuotas':'Cuota '+ctx.hoyCuotas[0].cuotaN)+(ctx.hoyCuotas.length>1?' que vencen hoy':' que vence hoy'), fmtUni(cobHoyU), 'var(--warn-text)'),
+      cob.interesMes>0&&linea((rotProx||'Interés de la próxima cuota')+(ctx.proximaCuota?' (vence el '+fmtD(ctx.proximaCuota.fechaPago)+')':''), fmtUni(uni(cob.interesMes)), 'var(--text3)'),
       linea('Capital amortizable', fmtUni(cobAbonableU), 'var(--text2)'),
       h('div',{style:{height:1,background:'var(--border)',margin:'5px 0'}}),
       // El interes del mes suma al techo SOLO si el usuario lo activo: es opcional, y
@@ -330,7 +340,7 @@ export function CobroModal(props){
       // Y ni asi cuando se liquida sobre el capital reducido: saldar todo el capital deja
       // el periodo en cero, asi que el techo real es mora + capital (ver cobrableTotal).
       linea('Total que se puede cobrar hoy',
-        fmtUni(cobMoraU+cobAbonableU+((incMes&&cob.interesMesSumaTecho)?uni(cob.interesMes):0)), 'var(--text)', true)),
+        fmtUni(cobMoraU+cobHoyU+cobAbonableU+((incMes&&cob.interesMesSumaTecho)?uni(cob.interesMes):0)), 'var(--text)', true)),
 
     // ── Entrada ──
     esUSD
@@ -361,34 +371,37 @@ export function CobroModal(props){
     // Van juntos y antes del desglose: los dos cambian el reparto, asi que el usuario
     // tiene que verlos ANTES de leer el resultado. Ambos nacen desmarcados — la
     // cascada del art. 1653 es el camino por defecto y estas son las excepciones.
-    (cob.interesMes>0||cob.mora>0)&&h('div',{style:{display:'flex',flexDirection:'column',gap:7,marginTop:2}},
-      cob.interesMes>0&&h('label',{style:{display:'flex',alignItems:'flex-start',gap:9,cursor:'pointer',
+    (cob.interesMes>0||cob.mora+cob.venceHoy>0)&&h('div',{style:{display:'flex',flexDirection:'column',gap:7,marginTop:2}},
+      // Con la cuota de hoy sin cobrar (la otra casilla) no se puede adelantar el interes de la siguiente.
+      cob.interesMes>0&&!(omitMora&&cob.venceHoy>0)&&h('label',{style:{display:'flex',alignItems:'flex-start',gap:9,cursor:'pointer',
         background:'var(--blue-bg)',border:'1px solid var(--blue-bd)',borderRadius:10,padding:'9px 11px'}},
         h('input',{type:'checkbox',checked:incMes,onChange:function(){setIncMes(!incMes);},
           style:{marginTop:2,width:15,height:15,cursor:'pointer'}}),
         h('span',null,
-          h('span',{style:{fontSize:12,fontWeight:700,color:'var(--blue)'}},cierreProx?'Incluir el interés de la cuota de cierre':'Incluir intereses del mes actual'),
+          h('span',{style:{fontSize:12,fontWeight:700,color:'var(--blue)'}},'Cobrar el '+(rotProx?'i'+rotProx.slice(1):'interés de la próxima cuota')),
+          detProx&&h('span',{className:'ci-periodo',style:{display:'block',fontSize:11.5,color:'var(--text2)',marginTop:2}},detProx),
           h('span',{style:{display:'block',fontSize:11,color:'var(--text3)',marginTop:2,lineHeight:1.5}},
             // Con abono, el interes que se cobra es el de la cuota REGENERADA, no el de hoy:
             // el rotulo muestra la cifra del plan para no prometer una distinta de la del recibo.
-            cierreProx?'Cobra por adelantado el interés de la cuota de cierre (':'Cobra por adelantado el interés del periodo en curso (',
+            'Se cobra por adelantado (',
             fmtUni(uni((plan&&plan.totales.interesMes>0)?plan.totales.interesMes:cob.interesMes)),
             ') antes de abonar a capital',
             // La cuota de cierre de un congelamiento (post-4.1.6) tiene el interes FIJO: sus dias ya corrieron.
             cierreProx?': sus días ya corrieron, así que no cambia con el abono.'
-              :cob.ctx.interesRecalculable?'. Si hay abono, se liquida sobre el capital que quede.':'.'))),
-      cob.mora>0&&h('label',{style:{display:'flex',alignItems:'flex-start',gap:9,cursor:'pointer',
+              :cob.ctx.interesRecalculable?'. Si hay abono, se liquida sobre el capital que quede.':'.',
+            cob.venceHoy>0?' La cuota '+ctx.hoyCuotas[0].cuotaN+', que vence hoy, no hay que marcarla: se cobra antes, sola.':''))),
+      cob.mora+cob.venceHoy>0&&h('label',{style:{display:'flex',alignItems:'flex-start',gap:9,cursor:'pointer',
         background:omitMora?'var(--yellow-bg)':'transparent',
         border:'1px solid '+(omitMora?'var(--yellow-bd)':'var(--border)'),borderRadius:10,padding:'9px 11px'}},
         h('input',{type:'checkbox',checked:omitMora,onChange:function(){setOmitMora(!omitMora);},
           style:{marginTop:2,width:15,height:15,cursor:'pointer'}}),
         h('span',null,
           h('span',{style:{fontSize:12,fontWeight:700,color:omitMora?'var(--yellow)':'var(--text2)'}},
-            'No cobrar las cuotas vencidas — destinar todo a capital'),
+            'No cobrar '+(cob.mora>0?'las cuotas vencidas'+(cob.venceHoy>0?' ni la que vence hoy':''):'la cuota que vence hoy')+' — destinar todo a capital'),
           h('span',{style:{display:'block',fontSize:11,color:'var(--text3)',marginTop:2,lineHeight:1.5}},
             omitMora
-              ? 'Las cuotas vencidas siguen debiéndose con sus intereses. Es una imputación que decides tú como acreedor (art. 1653).'
-              : 'Por defecto el dinero cubre primero los intereses vencidos. Marca esto solo si pactaste imputar todo a capital.')))),
+              ? (cob.mora>0?'Las cuotas vencidas siguen debiéndose con sus intereses.':'')+(cob.venceHoy>0?(cob.mora>0?' ':'')+'La que vence hoy queda sin pagar: mañana pasa a vencida.':'')+' Es una imputación que decides tú como acreedor (art. 1653).'
+              : 'Por defecto el dinero cubre primero '+(cob.mora>0?'los intereses vencidos'+(cob.venceHoy>0?' y la cuota que vence hoy':''):'la cuota que vence hoy')+'. Marca esto solo si pactaste imputar todo a capital.')))),
 
     h('div',{style:{display:'flex',gap:10}},
       h('div',{style:{flex:1}},h(Fld,{label:'Fecha del cobro'},
@@ -404,8 +417,10 @@ export function CobroModal(props){
       pasosUI,
       h('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:10,padding:'9px 12px',marginTop:9}},
         vis.intU>0&&linea('Intereses vencidos', fmtUni(vis.intU),'var(--red)'),
-        vis.mesU>0&&linea('Interés del mes en curso', fmtUni(vis.mesU),'var(--blue)'),
+        vis.hoyIntU>0&&linea('Interés de la cuota que vence hoy', fmtUni(vis.hoyIntU),'var(--warn-text)'),
+        vis.mesU>0&&linea((rotProx||'Interés de la próxima cuota')+', por adelantado', fmtUni(vis.mesU),'var(--blue)'),
         vis.capMoraU>0&&linea('Capital de cuotas vencidas', fmtUni(vis.capMoraU),'var(--text2)'),
+        vis.hoyCapU>0&&linea('Capital de la cuota que vence hoy', fmtUni(vis.hoyCapU),'var(--text2)'),
         vis.abonoU>0&&linea('Abono extraordinario a capital', fmtUni(vis.abonoU),'var(--green)'),
         h('div',{style:{height:1,background:'var(--border)',margin:'5px 0'}}),
         linea('Total aplicado', fmtUni(vis.aplicadoU),'var(--text)',true),

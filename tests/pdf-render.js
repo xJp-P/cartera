@@ -478,7 +478,7 @@ const CASOS = [
     contiene: ['badge-abono', 'ABONOS', 'Capital + Intereses', 'Valor de liquidación'],
     // Sin la opcion (3.1.0) el pie sigue siendo el de siempre: ni el interes del mes ni una
     // fecha de vigencia. Si alguno aparece, la opcion se filtro al camino por defecto.
-    noContiene: ['interés del mes en curso', 'Válido hasta', 'Valor calculado al'] },
+    noContiene: ['interés de la cuota', 'por adelantado', 'Válido hasta', 'Valor calculado al'] },
 
   { nombre: 'crono-capint-usd-mora', gen: 'generateCronogramaPDF', tema: 'dark', celdas: 7,
     entrada: () => ({ loanId: '1782151590658w66y', tema: 'dark', dark: true }),
@@ -515,17 +515,19 @@ const CASOS = [
   { nombre: 'crono-capint-cop-con-mes', gen: 'generateCronogramaPDF', tema: 'light', celdas: 7,
     entrada: () => ({ loanId: '1776205975507jkph', tema: 'light', dark: false, incluyeProxMes: true }),
     ejecutar: () => S.generateCronogramaPDF(L('1776205975507jkph'), pays, temaOscuro(), { incluyeProxMes: true }),
-    contiene: ['Valor de liquidación', 'interés del mes en curso', '215.177', '3.100.671',
+    contiene: ['Valor de liquidación', 'interés de la cuota 4 (del 14 jul al 14 ago)', '215.177', '3.100.671',
                'Válido hasta el 14 de ago de 2026'],
-    noContiene: ['Valor calculado al'] },
+    noContiene: ['Valor calculado al', 'en curso'] },
 
   // El mismo pie en dolares y en oscuro, sobre un credito CON mora: la linea del interes se
-  // suma DETRAS de la mora, y la vigencia es la de su propia proxima cuota (19-ago).
+  // suma DETRAS de la mora, y la vigencia es la de su propia proxima cuota (19-ago). El interes es el de
+  // esa cuota, USD 81,86 (Bug #107): hasta 4.3.4 salia USD 105,24, la tasa sobre TODO el capital,
+  // incluido el de la cuota vencida, que ya no genera interes.
   { nombre: 'crono-capint-usd-con-mes', gen: 'generateCronogramaPDF', tema: 'dark', celdas: 7,
     entrada: () => ({ loanId: '1782151590658w66y', tema: 'dark', dark: true, incluyeProxMes: true }),
     ejecutar: () => S.generateCronogramaPDF(L('1782151590658w66y'), pays, temaOscuro(), { incluyeProxMes: true }),
-    contiene: ['+ mora ', 'interés del mes en curso', 'USD $', 'Válido hasta el 19 de ago de 2026', '--r-bg:#000000'],
-    noContiene: ['#0d1117'] },
+    contiene: ['+ mora ', 'interés de la cuota 3 (del 19 jul al 19 ago) USD $81.86', 'USD $1,513.99', 'Válido hasta el 19 de ago de 2026', '--r-bg:#000000'],
+    noContiene: ['#0d1117', 'USD $1,537.37'] },
 
   // ── generateReportePrestamosPDF — cartera completa, ambos temas ───────────────────────
   { nombre: 'reporte-activos-claro', gen: 'generateReportePrestamosPDF', tema: 'light', celdas: 8,
@@ -773,7 +775,7 @@ const CASOS = [
     contiene: ['Recibo de cobro general', 'Para ponerte al día', '3 cuotas vencidas', 'Tu deuda hoy', 'Si sigues con tus cuotas',
                '<b>Debes hoy</b> = capital', 'te ahorrarías', 'Para quedar al día y pagar también la próxima cuota', 'Lo que está vencido',
                'de eso, intereses', 'válido hasta el', 'Así va tu crédito', 'abono a capital', 'Cómo pagar', 'no certifica ningún pago', 'CG-'],
-    noContiene: ['Crédito 1', 'Recibimos tu pago', 'Estás al día', 'Tus opciones de pago', 'LO MÍNIMO', 'interés del periodo en curso'] },
+    noContiene: ['Crédito 1', 'Recibimos tu pago', 'Estás al día', 'Tus opciones de pago', 'LO MÍNIMO', 'periodo en curso', 'por adelantado'] },
 
   // ── Unificacion de prestamos (post-4.0.0): los 3 de Bruno (pesos) y los 2 de Gabriela (dolares).
   { nombre: 'unif-propuesta-repartir', gen: 'generatePropuestaUnificacion', tema: 'light', celdas: [4, 6],
@@ -881,7 +883,7 @@ const CASOS = [
     // literal: es el aserto que se pone rojo si el hero vuelve a declarar solo el capital.
     contiene: ['Recibimos tu pago', '480.000', 'Cómo se aplicó tu pago',
                'Aplicado a capital', 'Intereses atrasados cubiertos',
-               'Interés del mes en curso', 'PAZ Y SALVO'],
+               'Interés de la cuota 8', 'por adelantado, pactado con el deudor', 'PAZ Y SALVO'],
     // Lo que el titular dejo de decir. 'Saldo anterior' y 'Abono aplicado' son las dos filas
     // del Resumen viejo, que imprimian por tercera vez la misma cifra de capital y volvian a
     // insinuar que el capital fue todo lo que entro.
@@ -894,9 +896,8 @@ const CASOS = [
   // el defecto que este documento viene a corregir. El capital absorbe el residuo (1.326,90),
   // igual que en las columnas del cronograma.
   //
-  // El `intExtra` va cuatro pesos por debajo del que mandaria el checkbox (387.374 = 7,931%
-  // del capital): con el valor exacto las cifras cuadran por casualidad y el caso no probaria
-  // nada. Es el mismo recurso de `cobro-hero-un-solo-pago`, que arma en memoria un estado que
+  // El `intExtra` va puesto a mano (387.370, USD 105,23; no es lo que manda la casilla): con el valor
+  // exacto las cifras cuadran por casualidad y el caso no probaria nada. Es el mismo recurso de `cobro-hero-un-solo-pago`, que arma en memoria un estado que
   // el fixture no tiene.
   { nombre: 'abono-liquidacion-usd-oscuro', gen: 'generateReciboAbono', tema: 'dark', celdas: [2],
     entrada: () => ({ loanId: '1782151590658w66y', liquidar: true, intExtra: 387370, tema: 'dark' }),
@@ -904,7 +905,7 @@ const CASOS = [
       optsLiquidacion(L('1782151590658w66y'), pays, 387370)),
     contiene: ['Recibimos tu pago', 'USD $1,537.37', 'USD $1,326.90', 'USD $105.24', 'USD $105.23',
                'Cómo se aplicó tu pago', 'Intereses atrasados cubiertos',
-               'Interés del mes en curso', '--r-bg:#000000'],
+               'Interés de la cuota 3', '--r-bg:#000000'],
     // 1.326,89 es lo que imprimiria el capital sin reconciliar: es el aserto que se pone rojo
     // si alguien vuelve a formatear cada rubro por separado.
     noContiene: ['Abono recibido a capital', 'USD $1,326.89'] },
@@ -917,7 +918,7 @@ const CASOS = [
     ejecutar: () => S.generateReciboAbono(finalizado(L('1782872189716p6cz')), pays,
       optsLiquidacion(L('1782872189716p6cz'), pays, 0)),
     contiene: ['PAZ Y SALVO', 'Recibimos tu pago', 'Aplicado a capital'],
-    noContiene: ['Intereses atrasados cubiertos', 'Interés del mes en curso', 'Abonos parciales ya recibidos', 'Abono recibido a capital'] },
+    noContiene: ['Intereses atrasados cubiertos', 'Interés de la cuota', 'Abonos parciales ya recibidos', 'Abono recibido a capital'] },
 
   // ── generateEstadoLiquidacion — desglose + respaldo, con y sin el mes opcional ────────
   // `hasta` se pasa SIEMPRE fijo: el valor de liquidacion depende del dia, asi que sin
@@ -926,18 +927,20 @@ const CASOS = [
     entrada: () => ({ loanId: '1776205975507jkph', incluye: true, tema: 'light' }),
     ejecutar: () => S.generateEstadoLiquidacion(L('1776205975507jkph'), pays, config.datos_pago,
       { incluyeProxMes: true, hasta: '2026-07-31' }),
-    // Cobrando el mes en curso, el deudor queda cubierto HASTA el proximo vencimiento:
+    // Cobrando por adelantado el interes de la cuota 4, el deudor queda cubierto HASTA que vence (14-ago):
     // decir "solo por hoy" lo presionaria con un vencimiento que no existe.
-    contiene: ['Estado de Liquidación', 'Total a liquidar hoy', 'Interés del mes en curso',
-               'válido hasta', 'Incluye el interés de este periodo', 'LQ-'] },
+    contiene: ['Estado de Liquidación', 'Total a liquidar hoy', 'Interés de la cuota 4', 'van 17 de 31 días',
+               'válido hasta el 14 de ago de 2026', 'Incluye por adelantado el interés de la cuota 4 (del 14 jul al 14 ago)', 'LQ-'],
+    noContiene: ['en curso'] },
 
-  // Control del mismo prestamo SIN el mes opcional: el bloque no aparece y el
-  // disclaimer cambia de razon (vence la proxima cuota) sin cambiar de fecha.
+  // Control del mismo prestamo SIN ese interes: el bloque no aparece y el disclaimer cambia de razon y de
+  // fecha (2026-12-17): el 14-ago vence la cuota 4 y su interes se suma, asi que vale hasta el 13.
   { nombre: 'liq-capint-cop-sin-mes', gen: 'generateEstadoLiquidacion', tema: 'light', celdas: 8,
     entrada: () => ({ loanId: '1776205975507jkph', incluye: false, tema: 'light' }),
     ejecutar: () => S.generateEstadoLiquidacion(L('1776205975507jkph'), pays, config.datos_pago,
       { incluyeProxMes: false, hasta: '2026-07-31' }),
-    contiene: ['Total a liquidar hoy', 'Respaldo', 'válido hasta', 'vence la próxima cuota'] },
+    contiene: ['Total a liquidar hoy', 'Respaldo', 'válido hasta el 13 de ago de 2026', 'El 14 de ago de 2026 vence la cuota 4 y su interés se suma'],
+    noContiene: ['por adelantado'] },
 
   { nombre: 'liq-intereses-cop-mora', gen: 'generateEstadoLiquidacion', tema: 'light', celdas: 8,
     entrada: () => ({ loanId: '1773655076017', incluye: true, tema: 'light' }),
@@ -950,7 +953,7 @@ const CASOS = [
     ejecutar: () => S.generateEstadoLiquidacion(L('1782151590658w66y'), pays, config.datos_pago,
       { incluyeProxMes: true, hasta: '2026-07-31' }),
     // Rediseño v4: con la app en tema oscuro, el oscuro de la app (el #0d1117 viejo ya no aparece).
-    contiene: ['USD $', '--r-bg:#000000', 'Total a liquidar hoy'],
+    contiene: ['USD $81.86', 'USD $1,513.99', '--r-bg:#000000', 'Total a liquidar hoy'],
     noContiene: ['#0d1117'] },
 
   // Rama propia del credito abierto: sin bloque de mora, con el devengo explicado en dias.
@@ -1708,15 +1711,16 @@ function loansDelCaso(caso) {
   R.check('M2 el modal REAL se cargo y tiene su boton "Descargar PDF"', typeof S.CronogramaPdfModal === 'function' && !!conMes.boton);
   R.check('M2 la casilla compartida aparece, marcada segun su estado',
           !!conMes.casilla && conMes.casilla.props.checked === true && !!sinMes.casilla && sinMes.casilla.props.checked === false);
-  R.check('M2 la casilla usa el texto de Liquidar deuda', conMes.pantalla.indexOf('Cobrar el interés del mes en curso') !== -1);
+  R.check('M2 la casilla usa el texto de Liquidar deuda: la cuota, sus fechas, sus dias y el mes completo', conMes.pantalla.indexOf('Cobrar el interés de la cuota 4') !== -1 &&
+          conMes.pantalla.indexOf('Del 14 jul al 14 ago · van 17 de 31 días') !== -1 && conMes.pantalla.indexOf('Se cobra el mes completo. Márcala solo si lo pactaste.') !== -1, conMes.pantalla.slice(0, 500));
   R.check('M2 la pantalla muestra la cifra que va a imprimir (marcada)', conMes.pantalla.indexOf(S.fmt(liqCon.total)) !== -1, conMes.pantalla.slice(0, 400));
   R.check('M2 la pantalla muestra la cifra que va a imprimir (desmarcada)', sinMes.pantalla.indexOf(S.fmt(liqSin.total)) !== -1, sinMes.pantalla.slice(0, 400));
   R.check('M2 marcada: emite 1 PDF CON el interes del mes y su vigencia',
-          conMes.docs.length === 1 && conMes.docs[0].html.indexOf('interés del mes en curso') !== -1 &&
+          conMes.docs.length === 1 && conMes.docs[0].html.indexOf('interés de la cuota 4 (del 14 jul al 14 ago)') !== -1 &&
           conMes.docs[0].html.indexOf('3.100.671') !== -1 && conMes.docs[0].html.indexOf('Válido hasta el 14 de ago de 2026') !== -1,
           conMes.docs.length ? '' : 'no se emitio documento');
   R.check('M2 desmarcada: emite 1 PDF SIN el interes del mes, con el total de siempre',
-          sinMes.docs.length === 1 && sinMes.docs[0].html.indexOf('interés del mes en curso') === -1 &&
+          sinMes.docs.length === 1 && sinMes.docs[0].html.indexOf('interés de la cuota') === -1 &&
           sinMes.docs[0].html.indexOf('Válido hasta') === -1 && sinMes.docs[0].html.indexOf('2.885.494') !== -1);
   R.check('M2 tras descargar, el modal se cierra (el perfil vuelve)', conMes.cierres() === 1 && sinMes.cierres() === 1);
 
@@ -1724,7 +1728,7 @@ function loansDelCaso(caso) {
   CAP.pdfs.length = 0;
   S.generateEstadoLiquidacion(lM, pays, '', { incluyeProxMes: true, hasta: S.nowStr() });
   const estado = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
-  const fechaVig = S.fmtD(S.proximoVencimiento(lM, pays, S.nowStr()));
+  const fechaVig = S.fmtD(liqCon.valeHasta);
   const cronoCon = conMes.docs[0] ? conMes.docs[0].html : '';
   R.check('M3 el Estado de Liquidacion imprime el mismo total que el cronograma',
           estado.indexOf('3.100.671') !== -1 && cronoCon.indexOf('3.100.671') !== -1);
@@ -1806,7 +1810,9 @@ function loansDelCaso(caso) {
       if (vis.indexOf('Debes hoy') === -1 || vis.indexOf(fmtT(liqT)) === -1) malasO.push(etq + ': "Debes hoy" no imprime ' + fmtT(liqT));
       // Ninguna cifra negativa (4.1.4): la nota del ahorro llego a imprimir "USD $-0.01".
       if (/\$\s?-\d/.test(vis)) malasO.push(etq + ': imprime una cifra negativa');
-      if (conMes !== (vis.indexOf('interés del periodo en curso') !== -1)) malasO.push(etq + ': el interés en curso ' + (conMes ? 'no se nombra' : 'aparece sin marcarlo'));
+      // 2026-12-17: cada interes por adelantado va con su cuota y sus fechas.
+      if (conMes !== /interés de la cuota \d+ \((\d+ de \d+ días, )?del \d+ [a-z]+( \d{4})? al \d+ [a-z]+( \d{4})?\)/.test(vis)) malasO.push(etq + ': el interés por adelantado ' + (conMes ? 'no se nombra con su cuota y sus fechas' : 'aparece sin marcarlo'));
+      if (vis.indexOf('periodo en curso') !== -1) malasO.push(etq + ': vuelve a decir "periodo en curso"');
       if (ls.length > 1) {
         const tabla = (/<table class="r-t r-deuda">[\s\S]*?<\/table>/.exec(html) || [''])[0];
         const filas = ((/<tbody>([\s\S]*?)<\/tbody>/.exec(tabla) || [, ''])[1].match(/<tr>[\s\S]*?<\/tr>/g) || []).map(celdasO);
@@ -1827,6 +1833,31 @@ function loansDelCaso(caso) {
           nO >= 16 && nTabla >= 4 && nMueve >= 4 && nAbono >= 2, { casos: nO, tablas: nTabla, conInteres: nMueve, conAbono: nAbono });
   R.check('O2 "Debes hoy" = Liquidar deuda (en pesos exacto; en dolares, lo vencido tal como se imprime + el resto), cada fila y el total de cada columna = la suma de sus filas',
           malasO.length === 0, malasO.slice(0, 8).join('\n      '));
+
+  // O3 (2026-12-17) — HASTA CUANDO VALE "DEBES HOY". Prometia el dia en que vence la proxima cuota, y ese dia
+  // la cifra ya es otra: se suma su interes. Ahora vale hasta la vispera y dice por que sube; con la casilla
+  // marcada, hasta el vencimiento. Se comprueba contra el propio modelo, dia por dia, en todos los deudores.
+  const diaMas = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const malasV = []; let nV = 0, nMarc = 0, nHoyV = 0;
+  for (const ls of Object.values(porNombre)) for (const hasta of ['2026-07-31', '2026-08-01', '2026-11-02']) {
+    const total = (dia, im) => { const t = S.modeloReciboGeneral(ls, pays, { hasta: dia, interesMes: im }).liqT; return t.cop + '|' + t.usd; };
+    const Mo = S.modeloReciboGeneral(ls, pays, { hasta }), v = S.vigenciaGeneral(Mo);
+    const etq = ls[0].nombre.slice(0, 2) + '… ' + hasta;
+    if (Mo.liqHoyT.cop || Mo.liqHoyT.usd) nHoyV++;
+    if (!v) { if (Mo.mods.some(m => m.prox && m.prox.fechaPago > hasta)) malasV.push(etq + ': hay cuotas por vencer y no dice hasta cuándo vale'); continue; }
+    nV++;
+    if (total(v.fecha) !== total(hasta)) malasV.push(etq + ': el ' + v.fecha + ' ya no vale lo mismo (' + total(hasta) + ' -> ' + total(v.fecha) + ')');
+    if (v.motivo && total(diaMas(v.fecha, 1)) === total(hasta)) malasV.push(etq + ': dice que el ' + diaMas(v.fecha, 1) + ' sube, y no sube');
+    const marcables = Mo.conMes.map(m => m.l.id);
+    if (ls.length === 1 && marcables.length === 1) {
+      const Mm = S.modeloReciboGeneral(ls, pays, { hasta, interesMes: true }), vm = S.vigenciaGeneral(Mm);
+      nMarc++;
+      if (!vm || vm.fecha !== Mm.mods[0].liq.prox.hasta) malasV.push(etq + ': marcada, no vale hasta que vence la cuota');
+      else if (total(vm.fecha) !== total(hasta, true)) malasV.push(etq + ': marcada, el total no es lo que se debera el ' + vm.fecha + ' (' + total(hasta, true) + ' != ' + total(vm.fecha) + ')');
+    }
+  }
+  R.check('O3 ANTI-VACIO: deudores con vigencia, con la casilla marcada y con una cuota que vence hoy', nV >= 15 && nMarc >= 6 && nHoyV >= 1, { vigencias: nV, marcadas: nMarc, venceHoy: nHoyV });
+  R.check('O3 «Debes hoy» vale lo mismo todos los días que promete, y sube justo después; marcada, es lo que se deberá ese día', malasV.length === 0, malasV.slice(0, 8).join('\n      '));
 }
 
 {
@@ -2523,13 +2554,14 @@ function loansDelCaso(caso) {
   R.check('V14 congelado (días perdonados): la vigencia dice que el valor no cambia mientras siga congelado, y las condiciones lo nombran',
     tLC.indexOf('Este valor no cambia mientras el crédito siga congelado.') !== -1 && tLC.indexOf('Está congelado desde el 20 de jul de 2026') !== -1 &&
     tLC.indexOf('Congelado desde el 20 de jul de 2026') !== -1 && tLC.indexOf('solicita un documento actualizado') === -1 && tLC.indexOf('vence la cuota de cierre') === -1, tLC.slice(0, 900));
-  // Con la cuota de cierre por vencer: sin incluirla, el valor vale hasta su fecha; incluida, no cambia.
+  // Con la cuota de cierre por vencer: sin incluirla, el valor vale hasta la vispera (el dia que vence, su
+  // interes se suma solo, 2026-12-17); incluida, no cambia.
   const lpEsolo = paysV.filter(p => p.prestamoId === ID);
   const tLE = vis(emitir(() => S.generateEstadoLiquidacion(pE.loanN, paysV, config.datos_pago, { incluyeProxMes: false, hasta: HOYV })));
   const tLEi = vis(emitir(() => S.generateEstadoLiquidacion(pE.loanN, paysV, config.datos_pago, { incluyeProxMes: true, hasta: HOYV })));
-  R.check('V14 con la cuota de cierre por vencer: sin incluirla, «no cambia … y hasta el 07 de ago»; incluida, sin fecha límite',
-    lpEsolo.length > 0 && tLE.indexOf('Este valor no cambia mientras el crédito siga congelado y hasta el 07 de ago de 2026.') !== -1 &&
-    tLE.indexOf('Ese día vence la cuota de cierre') !== -1 && tLEi.indexOf('Este valor no cambia mientras el crédito siga congelado.') !== -1 &&
+  R.check('V14 con la cuota de cierre por vencer: sin incluirla, «no cambia … y hasta el 06 de ago» (vence el 07); incluida, sin fecha límite',
+    lpEsolo.length > 0 && tLE.indexOf('Este valor no cambia mientras el crédito siga congelado y hasta el 06 de ago de 2026.') !== -1 &&
+    tLE.indexOf('El 07 de ago de 2026 vence la cuota de cierre') !== -1 && tLEi.indexOf('Este valor no cambia mientras el crédito siga congelado.') !== -1 &&
     tLEi.indexOf('vence la cuota de cierre') === -1, [tLE.slice(0, 400), tLEi.slice(0, 400)]);
   R.check('V15 la frase de las filas azules solo con abonos a la vista; «Cómo pagar» no se parte entre hojas',
     tLC.indexOf('Las filas azules') === -1 && /\.lq-pagar\{[^}]*break-inside:avoid/.test(hLC) &&

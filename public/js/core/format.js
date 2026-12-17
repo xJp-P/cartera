@@ -22,6 +22,9 @@ export function copToUsd(cop,trm){ return trm>0?fmtUSD(cop/trm):''; }
 
 export function fmtD(s) { return s?new Date(s+'T12:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'}):'-'; }
 
+// Primera letra en mayuscula: un detalle ("vence hoy · …") que abre renglon.
+export function mayusIni(t){ t=String(t||''); return t.charAt(0).toUpperCase()+t.slice(1); }
+
 export function fmtNumInput(v){
   if(!v&&v!==0)return '';
   var s=String(v).replace(/[^\d,]/g,'');

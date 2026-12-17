@@ -19,7 +19,7 @@
 import { Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
 import { CheckInteresMes } from '../componentes/CheckInteresMes.js';
-import { computeLiquidacion, proximoVencimiento, periodoEnCursoDe } from '../core/dominio.js';
+import { computeLiquidacion, interesProxTxt, interesHoyTxt } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD } from '../core/format.js';
 import { h, useState } from '../core/react.js';
 import { nowStr } from '../core/ui.js';
@@ -38,16 +38,16 @@ export function CronogramaPdfModal(props){
   var hoy=nowStr();
   // La cifra en pantalla es la que va a imprimir el PDF: mismo helper, misma opcion.
   var L=computeLiquidacion(loan,pays,{incluyeProxMes:incluyeProxMes,diasProxMes:diasProxMes,hasta:hoy});
-  // Con dias cobrados de un periodo irregular, la cifra vale hasta donde cubren esos dias; si
-  // no, hasta la proxima cuota (3.1.0).
-  var pv=L.incluyeProxMes ? (L.periodoIrregular ? L.validoHasta : proximoVencimiento(loan,pays,hoy)) : null;
+  // Hasta que dia vale esa cifra: sale del mismo calculo (`valeHasta`, 2026-12-17).
+  var pv=L.incluyeProxMes ? L.valeHasta : null;
   // El mismo desglose que imprime el pie del PDF, para que pantalla y papel se lean igual.
   var detalle='Capital '+fmt(L.capitalPendiente)+
     (L.intMora>0?' + mora '+fmt(L.intMora):'')+
+    L.cuotasHoy.map(function(c){ return ' + '+interesHoyTxt(c)+' '+fmt(c.interes); }).join('')+
     (L.moraConsolidada>0?' + mora consolidada '+fmt(L.moraConsolidada):'')+
     (L.cargaPendiente>0?' + intereses de la unificación '+fmt(L.cargaPendiente):'')+
     (L.partialPend>0?' \u2212 parciales '+fmt(L.partialPend):'')+
-    (L.intExtra>0?(L.periodoIrregular?' + interés de '+L.diasCobrados+' días':' + interés '+periodoEnCursoDe(L.frecuencia))+' '+fmt(L.intExtra):'');
+    (L.intExtra>0?' + '+interesProxTxt(L)+' '+fmt(L.intExtra):'');
 
   function descargar(){
     if(busy) return;
@@ -78,7 +78,7 @@ export function CronogramaPdfModal(props){
           h('div',{className:'mono v4m-total-v',style:{fontSize:20,fontWeight:700}},fmt(L.total)),
           esUSD&&usdLinea(copToUsd(L.total,loan.trmAcordada),{fontSize:11,fontWeight:500}))),
       L.incluyeProxMes&&h('div',{style:{fontSize:11,color:'var(--text2)',marginTop:8,lineHeight:1.45}},
-        pv ? 'El PDF dirá que este valor es válido hasta el '+fmtD(pv)+(L.periodoIrregular?', hasta donde cubren los '+L.diasCobrados+' días.':', la fecha de la próxima cuota.')
+        pv ? 'El PDF dirá que este valor es válido hasta el '+fmtD(pv)+(L.periodoIrregular?', hasta donde cubren los '+L.diasCobrados+' días.':', cuando vence esa cuota.')
            : 'El PDF dirá que este valor está calculado al día de hoy.')),
     h('button',{onClick:descargar,disabled:busy,className:'btn-primary',style:{marginBottom:6,display:'flex',alignItems:'center',justifyContent:'center',gap:8,cursor:busy?'wait':'pointer'}},
       h(Ico,{name:'download',size:15,color:'#fff',sw:2.2}),props.okLabel||'Descargar PDF'),

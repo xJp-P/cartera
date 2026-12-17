@@ -35,7 +35,7 @@
     ]
   },
   "valores": {
-    "bytes": 8305,
+    "bytes": 8360,
     "nFilas": 7,
     "nCeldas": 49,
     "celdasPorTr": [
@@ -48,9 +48,9 @@
       7
     ],
     "nMontos": 27,
-    "hashMontos": "84433da22c7320c26a1cebe7064a7e33b59fffa4",
+    "hashMontos": "90e0b6b3f862fac1d88610a0de95d5c734c8f7b7",
     "hashFname": "f3e0bc9e7a8aea69cbb0626ba8f47a26da26846e",
-    "hashTexto": "289c26653ce4fe094760cd68d1a42d39f00859f3",
+    "hashTexto": "22abbe280e7c6c58722fc73b27f0a873811cc2b9",
     "clases": [
       "badge badge-mora",
       "badge badge-pagado",

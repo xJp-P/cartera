@@ -33,7 +33,7 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { esDiario, congeladoAbierto, cierreDeCuota, tasaDelPeriodo, periodoEnCursoDe } from '../core/dominio.js';
+import { esDiario, congeladoAbierto, cierreDeCuota, tasaDelPeriodo } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbCorta, rbEsc, rbPlural, rbIniciales, rbMoneda,
@@ -96,6 +96,12 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
   // ¿Queda alguna cuota por vencer? En un credito congelado sin cuotas, «si vence una cuota antes de
   // que abones» seria falso (post-4.1.6). Sin `allPays`, como antes.
   var quedanPorVencer = !allPays || pendHoy.length > 0;
+  // La cuota que vence hoy (2026-12-17): se cobra antes del capital, sin llamarla vencida.
+  var pasoHoy = pasos.filter(function(p){ return p.venceHoy; })[0] || null;
+  var hoyFuera = !pasoHoy && pendHoy[0] && String(pendHoy[0].fechaPago) === emision ? pendHoy[0] : null;
+  // Con la de hoy saldada, las cuotas que quedarian empiezan en la siguiente.
+  if (pasoHoy && pasoHoy.salda) pendHoy = pendHoy.filter(function(p){ return p.id !== pasoHoy.payId; });
+  var unico = loan.modalidad === 'Prestamo' || loan.modalidad === 'Pago Unico';
 
   // ── Lo que se abonaria, en la unidad de la MONEDA VISIBLE ──
   // En dolares, cada paso vale los dolares que el cliente entrega (`obligacionUSD`): asi la tabla de
@@ -125,7 +131,8 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
   if (soloAbono) {
     // El monto ya esta arriba: aqui no se repite.
     aplicacion = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicaría</div><div class="pa-frase">Todo iría a <b>abono de capital</b>' +
-      (moraTras > 0 ? '. Tus cuotas vencidas no se tocarían: se siguen debiendo.' : ': no tienes cuotas vencidas.') + '</div></div>';
+      (moraTras > 0 ? '. Tus cuotas vencidas' + (hoyFuera ? ' y la que vence hoy' : '') + ' no se tocarían: se siguen debiendo.'
+        : hoyFuera ? '. Tu ' + (unico ? 'pago' : 'cuota ' + hoyFuera.cuotaN) + ', que vence hoy, no se tocaría: se sigue debiendo.' : ': no tienes cuotas vencidas.') + '</div></div>';
   } else {
     var fechaV = function(f){ return f ? (String(f).slice(0, 4) !== anio ? rbLarga(f) : rbMedia(f)) : ''; };
     var guion = '<span class="muted">—</span>';
@@ -135,20 +142,20 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
         concepto = 'Abono a capital'; intU = 0; capU = tot;
       } else if (p.esInteresMes) {
         // Todo el paso es interes: la cuota aun no vence, se adelanta (Bug #61: nunca "vencida").
-        concepto = cierreDeCuota(loan, p.cuotaN) ? 'Interés de la cuota de cierre' : 'Interés ' + periodoEnCursoDe(loan.frecuencia || 'Mensual');
+        concepto = cierreDeCuota(loan, p.cuotaN) ? 'Interés de la cuota de cierre' : 'Interés de la cuota ' + p.cuotaN;
         cuando = p.fechaPago ? 'vence el ' + fechaV(p.fechaPago) + ' · por adelantado' : 'por adelantado';
         intU = tot; capU = 0;
       } else {
         // Capital reconciliado en la moneda visible (Bug #31): capital = lo del paso - su interes.
-        concepto = 'Cuota ' + p.cuotaN + (p.salda ? ' · se salda' : ' · en parte');
+        concepto = (unico ? 'Pago único' : 'Cuota ' + p.cuotaN) + (p.salda ? ' · se salda' : ' · en parte');
         if (!p.salda && (+p.restanteCuota || 0) > 0) concepto += '<span class="pa-sub">seguiría debiendo ' + money(p.restanteCuota) + '</span>';
-        cuando = p.fechaPago ? 'venció el ' + fechaV(p.fechaPago) : '';
+        cuando = !p.fechaPago ? '' : p.venceHoy ? 'vence hoy' : 'venció el ' + fechaV(p.fechaPago);
         intU = Math.min(tot, uni(p.interes)); capU = Math.max(0, tot - intU);
       }
       return '<tr><td>' + concepto + '</td><td class="muted">' + cuando + '</td>' +
         '<td class="n">' + (intU > 0 ? fmtUni(intU) : guion) + '</td><td class="n">' + (capU > 0 ? fmtUni(capU) : guion) + '</td></tr>';
     }).join('');
-    aplicacion = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicaría · primero lo vencido, luego el capital</div>' +
+    aplicacion = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicaría · primero ' + (!pasoHoy ? 'lo vencido' : pasos.some(function(p){ return p.tipo === 'partial' && !p.esInteresMes && !p.venceHoy; }) ? 'lo vencido y la cuota de hoy' : 'la cuota de hoy') + ', luego el capital</div>' +
       '<table class="r-t"><thead><tr><th>Concepto</th><th></th><th class="n">Intereses</th><th class="n">Capital</th></tr></thead>' +
       '<tbody>' + filasA + '</tbody></table></div>';
   }

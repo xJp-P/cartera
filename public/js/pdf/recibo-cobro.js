@@ -35,9 +35,9 @@
 //     capital pendiente. Los intereses pagados hasta hoy NO van (decision del PO, post-4.3.2).
 //   - "Lo que te falta por pagar": tu proxima cuota; "Si sigues con tus cuotas" (lo que falta de cada
 //     cuota, con su capital y sus intereses, sumados fila por fila en la moneda visible); y "Para
-//     cancelar todo hoy" (`computeLiquidacion` SIN el interes del periodo en curso, que lo decide el
+//     cancelar todo hoy" (`computeLiquidacion` SIN el interes por adelantado, que lo decide el
 //     acreedor al liquidar; lo vencido tal como se imprime y el resto convertido una vez, la regla del
-//     recibo general), con cuanto se ahorraria y hasta cuando vale (`proximoVencimiento`).
+//     recibo general), con cuanto se ahorraria y hasta cuando vale (`valeHasta`).
 //   - "Tus proximas cuotas": las tres siguientes con sus intereses y su capital. Solo sin nada vencido
 //     (con mora manda la tabla de lo vencido, y asi la hoja no crece) y en plazo fijo.
 // Bajo la cifra protagonista va que fue el pago ("Pago de tu cuota 4 de 14").
@@ -76,7 +76,7 @@
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
 import { saldoConCaja, esDiario, pendCuota, condonadoDe, esCondonada, congeladoAbierto, congelamientosDe, cierreDeCuota, pendienteDeCuota, computeLiquidacion,
-         proximoVencimiento, tasaDelPeriodo } from '../core/dominio.js';
+         tasaDelPeriodo } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
@@ -264,18 +264,20 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
                       s: [intFutU > 0 ? 'capital ' + fmtUni(capFutU) + ' + intereses ' + fmtUni(intFutU) : 'solo capital',
                           porPagar.length > 1 && ultima ? rbPlural(porPagar.length, 'cuota', 'cuotas') + ', la última el ' + rbCorta(ultima.fechaPago, anio) : ''].filter(Boolean).join(' · ') })
       : null;
-    // "Para cancelar todo hoy": la cifra de "Liquidar deuda" SIN el interes del periodo en curso (eso lo
-    // decide el acreedor al liquidar). Lo vencido va tal como se imprime y el resto se convierte una vez
+    // "Para cancelar todo hoy": la cifra de "Liquidar deuda" SIN el interes de la proxima cuota (eso lo
+    // decide el acreedor al liquidar) y CON el de una cuota que venza hoy. Vale hasta la vispera de la
+    // proxima (`valeHasta`, 2026-12-17): ese dia su interes ya se suma. Lo vencido va tal como se imprime y el resto se convierte una vez
     // (la regla del recibo general). No en un prestamo de una sola cuota: su ganancia es pactada.
     var cardLiq = null;
     if (!unaCuota) {
       var liq = computeLiquidacion(loan, lp, {});
       var moraCOP = vencidas.reduce(function(a, p){ return a + pendCuota(p); }, 0);
       var liqU = moraU + uni(Math.max(0, liq.total - moraCOP));
-      var vale = proximoVencimiento(loan, lp, fechaCobro);
+      var vale = liq.valeHasta;
       var ahorroU = cardTotal ? Math.max(0, totalFaltaU - liqU) : 0;
       if (liqU > 0) cardLiq = { l: 'Para cancelar todo hoy', v: fmtUni(liqU),
-        s: [vencidas.length ? 'tu capital pendiente y lo vencido' : (liq.cargaPendiente > 0 || liq.moraConsolidada > 0) ? 'tu capital pendiente y los intereses ya causados' : 'solo tu capital pendiente',
+        s: [liq.interesHoy > 0 ? 'tu capital pendiente' + (vencidas.length ? ', lo vencido' : '') + ' y el interés de la cuota que vence hoy'
+            : vencidas.length ? 'tu capital pendiente y lo vencido' : (liq.cargaPendiente > 0 || liq.moraConsolidada > 0) ? 'tu capital pendiente y los intereses ya causados' : 'solo tu capital pendiente',
             ahorroU > 0 ? 'te ahorrarías ' + fmtUni(ahorroU) + ' de intereses' : '', vale ? 'vale hasta el ' + rbCorta(vale, anio) : ''].filter(Boolean).join(' · ') };
     }
     if (cardProx && cardTotal && cardProx.v === cardTotal.v && vencidas.length === 0) {

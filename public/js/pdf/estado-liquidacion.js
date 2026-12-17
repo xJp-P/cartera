@@ -27,9 +27,9 @@
 //    devengo mas y el papel ya no cuadra. Se dice explicitamente para que nadie
 //    aparezca dos semanas despues exigiendo el monto impreso.
 
-import { fmt, fmtD, copToUsd, fmtUSD } from '../core/format.js';
+import { fmt, fmtD, copToUsd, fmtUSD, mayusIni } from '../core/format.js';
 import { nowStr, properCase } from '../core/ui.js';
-import { computeLiquidacion, imputarCobros, esDiario, proximoVencimiento, periodoEnCursoDe, detalleInteresEnCurso, esCondonada, condonadoDe, dolaresPagadosFila } from '../core/dominio.js';
+import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila } from '../core/dominio.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { rbPaleta, rbTokens, rbImpresionPapel, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
@@ -135,6 +135,10 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
       fmtD(L.moraConsolidadaFecha),
       money(L.moraConsolidada), C.amber));
   }
+  // La cuota que vence HOY (2026-12-17): ya esta en el total, con su nombre y sin llamarla vencida.
+  (L.cuotasHoy || []).forEach(function(c){
+    desglose.push(dsg(rotuloInteresHoy(c), mayusIni(detalleInteresHoy(c, hasta.slice(0, 4))).split(' · ').join(' &nbsp;&middot;&nbsp; '), money(c.interes), C.amber));
+  });
   // Unificacion (post-4.0.0): los intereses trasladados que aun viajan en cuotas por vencer.
   if (L.cargaPendiente > 0) {
     desglose.push(dsg('Intereses de la unificación',
@@ -150,17 +154,10 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     desglose.push(dsg('Abonos parciales ya recibidos', 'Se descuentan del total',
       '&minus; ' + money(LA.partialPend), C.blue));
   }
-  if (L.incluyeProxMes && L.intExtra > 0 && L.periodoIrregular) {
-    // 3.2.0 — el periodo en curso no es un mes: se dice cuantos dias y de que periodo.
-    desglose.push(dsg('Interés del periodo en curso',
-      L.diasCobrados + ' de ' + L.diasPeriodo + ' días (periodo del ' + fmtD(L.periodoDesde) + ' al ' + fmtD(L.periodoHasta) +
-      ') &nbsp;&middot;&nbsp; pactado con el deudor',
-      money(L.intExtra), C.amber));
-  } else if (L.incluyeProxMes && L.intExtra > 0) {
-    // 3.3.0 — en Semanal y Quincenal el periodo en curso es una semana o una quincena.
-    desglose.push(dsg(diario ? 'Interés del próximo mes' : 'Interés ' + periodoEnCursoDe(L.frecuencia),
-      (diario ? L.tasaMensual + '% sobre el capital pendiente' : detalleInteresEnCurso(L.frecuencia, L.tasaMensual)) +
-      ' &nbsp;&middot;&nbsp; pactado con el deudor',
+  if (L.incluyeProxMes && L.intExtra > 0) {
+    // De que cuota es, de que dia a que dia corre (o cuantos dias, si el periodo no es de un mes).
+    desglose.push(dsg(rotuloInteresProx(L),
+      mayusIni(detalleInteresProx(L, hasta.slice(0, 4))).split(' · ').join(' &nbsp;&middot;&nbsp; ') + ' &nbsp;&middot;&nbsp; por adelantado, pactado con el deudor',
       money(L.intExtra), C.amber));
   }
 
@@ -293,9 +290,12 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   // La fecha sale de las FILAS PERSISTIDAS del cronograma, nunca de `diaPago` ni de
   // un calculo de calendario: asi respeta sola cualquier prorroga o cambio de dia de
   // cobro (`fechaBaseCronograma`, /cambiar-dia-pago) hecho a ese credito en concreto.
-  // El calculo vive en `proximoVencimiento` (dominio.js) desde 3.1.0: el Cronograma
-  // imprime la misma fecha cuando incluye el interes del mes, y no puede anunciar otra.
-  var proxVenc = diario ? null : proximoVencimiento(loan, pays, hasta);
+  // Vive en `computeLiquidacion` (`valeHasta`, 2026-12-17): SIN el interes de la proxima cuota, la
+  // vispera de que venza —ese dia su interes entra solo al total—; CON el, hasta que vence. Antes decia
+  // el dia del vencimiento en los dos casos, y ese dia la app ya pedia mas.
+  var vale = L.valeHasta, proxVenc = L.prox ? L.prox.hasta : null;
+  var pagoUnico = loan.modalidad === 'Prestamo' || loan.modalidad === 'Pago Unico';
+  var laCuota = pagoUnico ? 'el pago único' : L.prox ? 'la cuota ' + L.prox.cuotaN : '';
 
   var vigencia;
   if (L.capitalPendiente <= 0 && L.total <= 0) {
@@ -309,9 +309,9 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     // Post-4.1.6 (pruebas del PO): congelado no corren intereses, asi que el valor no cambia de un
     // dia a otro. Solo lo mueve la cuota de cierre, si queda por vencer y no se incluyo: ese dia vence.
     var cierreVence = !!proxVenc && !L.incluyeProxMes;
-    vigencia = '<b>Este valor no cambia mientras el crédito siga congelado' + (cierreVence ? ' y hasta el ' + fmtD(proxVenc) : '') + '.</b> ' +
+    vigencia = '<b>Este valor no cambia mientras el crédito siga congelado' + (cierreVence ? ' y hasta el ' + fmtD(vale) : '') + '.</b> ' +
       'Está congelado desde el ' + fmtD(L.congeladoDesde) + ': no corren intereses ni se generan cuotas.' +
-      (cierreVence ? ' Ese día vence la cuota de cierre (los días de interés antes del congelamiento) y se suma a lo vencido.' : '');
+      (cierreVence ? ' El ' + fmtD(proxVenc) + ' vence la cuota de cierre (los días de interés antes del congelamiento) y su interés se suma.' : '');
   } else if (diario) {
     vigencia = '<b>Este valor es válido únicamente para el ' + fmtD(hasta) + '.</b> ' +
       'El crédito genera intereses cada día, así que a partir del día siguiente el monto a pagar cambia. ' +
@@ -320,21 +320,23 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     // 3.2.0 — se cobran DIAS de un periodo irregular: el interes cubre hasta donde llegan
     // esos dias (o solo hoy, si se cobraron menos de los ya corridos).
     vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(L.validoHasta) + '.</b> ' +
-      'Incluye ' + L.diasCobrados + ' días de interés del periodo en curso. ' +
+      'Incluye ' + L.diasCobrados + ' días de interés de ' + laCuota + '. ' +
       'Si el pago se realiza después, se generarán nuevos intereses.';
   } else if (L.enGracia) {
     // 3.3.0 — se liquida dentro de los dias perdonados: todavia no corre interes, asi que no
     // se cobra nada por adelantado y el valor (el capital) no cambia hasta el primer pago.
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(proxVenc || L.graciaHasta) + '.</b> ' +
+    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(vale || L.graciaHasta) + '.</b> ' +
       'El crédito está en sus días de gracia: el interés empieza a correr el ' + fmtD(L.graciaHasta) +
       ', así que si liquida antes no se cobra interés por adelantado.';
-  } else if (proxVenc && L.incluyeProxMes) {
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(proxVenc) + '.</b> ' +
-      'Incluye el interés de este periodo, de modo que el monto no cambia hasta esa fecha. ' +
+  } else if (vale && L.incluyeProxMes) {
+    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(vale) + '.</b> ' +
+      'Incluye por adelantado el ' + interesProxTxt(L, hasta.slice(0, 4)) + ', de modo que el monto no cambia hasta esa fecha. ' +
       'Si el pago se realiza después, se generarán nuevos intereses.';
-  } else if (proxVenc) {
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(proxVenc) + '.</b> ' +
-      'Ese día vence la próxima cuota y se generan nuevos intereses, con lo que el monto a pagar aumenta.';
+  } else if (vale) {
+    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(vale) + '.</b> ' +
+      (L.prox.interes > 0
+        ? 'El ' + fmtD(proxVenc) + ' vence ' + laCuota + ' y ' + (pagoUnico ? 'la ganancia pactada' : 'su interés') + ' se suma, con lo que el monto a pagar aumenta.'
+        : 'Ese día vence ' + laCuota + '.');
   } else {
     vigencia = '<b>Este valor corresponde al ' + fmtD(hasta) + '.</b> ' +
       'Si el pago se realiza más adelante, solicita un documento actualizado.';

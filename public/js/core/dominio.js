@@ -765,13 +765,14 @@ export function interesTransitoria(loan, saldoInicial, fechaPago){
 }
 
 // ── EL PERIODO EN CURSO ES IRREGULAR (3.2.0, Fase 3) ─────────────────────────
-// La cuota "en curso" es la regular Pendiente mas proxima (la misma que usa el cobro en
-// cascada). Si es la transitoria, el periodo que se esta corriendo NO es un mes: va desde
-// `periodoIrregularDesde` hasta el vencimiento de esa cuota, y puede ser un tiempo muerto de
-// 90 dias o uno corto de 15. Devuelve null si el periodo en curso es un mes normal.
+// La cuota "en curso" es la regular Pendiente mas proxima DESPUES de `hasta` (la misma que usa el
+// cobro en cascada). Una que vence ese dia ya cerro su periodo: su interes entra entero en el total
+// (`interesHoy`, Bug #106). Si la en curso es la transitoria, el periodo que se esta corriendo NO es
+// un mes: va desde `periodoIrregularDesde` hasta el vencimiento de esa cuota, y puede ser un tiempo
+// muerto de 90 dias o uno corto de 15. Devuelve null si el periodo en curso es un mes normal.
 export function periodoIrregularEnCurso(loan, loanPays, hasta){
   var enCurso=(loanPays||[]).filter(function(p){
-    return String(p.prestamoId)===String(loan.id) && esCuotaRegular(p) && p.estadoPago==='Pendiente';
+    return String(p.prestamoId)===String(loan.id) && esCuotaRegular(p) && p.estadoPago==='Pendiente' && String(p.fechaPago)>String(hasta);
   }).sort(function(a,b){
     var d=String(a.fechaPago||'').localeCompare(String(b.fechaPago||''));
     return d!==0?d:((a.cuotaN||0)-(b.cuotaN||0));
@@ -780,7 +781,8 @@ export function periodoIrregularEnCurso(loan, loanPays, hasta){
   var desde=loan.periodoIrregularDesde;
   var diasPeriodo=Math.max(1, diasEntre(desde, enCurso.fechaPago));
   return {
-    cuotaN:enCurso.cuotaN, desde:desde, hasta:enCurso.fechaPago, diasPeriodo:diasPeriodo,
+    cuotaN:enCurso.cuotaN, saldoInicial:Math.round(+enCurso.saldoInicial||0),
+    desde:desde, hasta:enCurso.fechaPago, diasPeriodo:diasPeriodo,
     diasTranscurridos:Math.min(diasPeriodo, Math.max(0, diasEntre(desde, hasta)))
   };
 }
@@ -788,6 +790,26 @@ function sumarDiasISO(iso, n){
   var d=new Date(String(iso)+'T12:00:00');
   d.setDate(d.getDate()+n);
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+// ── EL PERIODO DE UNA CUOTA (2026-12-17, aprobado por el PO) ──────────────────
+// De que dia a que dia corre el interes de esa cuota y cuantos dias van: lo que la casilla del interes
+// y los documentos dicen ("cuota 10 · del 7 ago al 7 sept · va 1 de 31 dias"). Arranca donde vencio la
+// cuota anterior; la primera, donde empezo a correr el interes; la transitoria, en su propia fecha.
+function periodoDeCuota(loan, regs, p, hasta){
+  var n=+p.cuotaN||0;
+  var ant=regs.filter(function(q){ return (+q.cuotaN||0)<n; }).sort(function(a,b){ return b.cuotaN-a.cuotaN; })[0];
+  var desde=esTransitoria(loan, n) ? String(loan.periodoIrregularDesde)
+    : ant ? String(ant.fechaPago) : String(loan.fechaInicioIntereses||loan.fechaInicio||'');
+  var dias=Math.max(0, diasEntre(desde, p.fechaPago));
+  // Corridos puede ser negativo: si la cuota en curso ya esta pagada, la que sigue aun no empieza.
+  return { cuotaN:n, desde:desde, hasta:String(p.fechaPago), dias:dias, corridos:Math.min(dias, diasEntre(desde, hasta)) };
+}
+// El interes que es SUYO: sin la carga de una unificacion ni la mora consolidada de un cambio de dia,
+// que se suman aparte en el valor de liquidacion.
+function interesPropio(loan, p){
+  return Math.max(0, Math.round(+p.interesPeriodo||0)-Math.round(+p.cargaTrasladada||0)-
+    (esTransitoria(loan, p.cuotaN) ? Math.max(0, Math.round(+loan.periodoIrregularMora||0)) : 0));
 }
 
 // ── CONGELAR PRESTAMO (post-4.1.6) — el espejo del motor (engine.js, "CONGELAR PRESTAMO") ──────
@@ -811,6 +833,13 @@ export function cierreDeCuota(loan, n){
   return congelamientosDe(loan).filter(function(c){ return +c.cuotaN === +n && !c.perdona && Math.round(+c.interes || 0) > 0 && c.fecha; })[0] || null;
 }
 
+// Hoy, en la hora de este equipo ('2026-08-07'). Lo comparten la liquidacion y el cobro en cascada: las
+// dos tienen que saber que cuota vence HOY.
+export function hoyLocalISO() {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 export function computeLiquidacion(loan, loanPays, opts){
   opts = opts || {};
   var esUSD = loan.moneda === 'USD';
@@ -831,21 +860,43 @@ export function computeLiquidacion(loan, loanPays, opts){
   var partialPend = regs.filter(function(p){ return p.estadoPago !== 'Pagado'; })
     .reduce(function(s,p){ return s + (p.partialPaid || 0); }, 0);
   var aplicaInteres = loan.modalidad !== 'Prestamo' && loan.modalidad !== 'Pago Unico' && (+loan.tasaMensual || 0) > 0;
-  var hastaLiq = opts.hasta || (function () {
-    var d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  })();
-  // ── EL PERIODO EN CURSO ES EL DE LA FRECUENCIA (3.3.0, Fase 3) ──────────────
-  // La casilla cobra UN periodo normal: el interes de la cuota que el motor genera para ese
-  // capital. En Semanal y Quincenal eso es una semana o una quincena, no un mes: hasta 3.2.0
-  // un semanal de 4.000.000 al 10% ofrecia 400.000 (un mes) cuando su cuota cobra 92.379. En
-  // Mensual se conserva la expresion de siempre, bit a bit (`x * t / 100` y `x * (t / 100)` no
-  // siempre redondean igual).
+  var hastaLiq = opts.hasta || hoyLocalISO();
+  // ── LA CUOTA QUE VENCE HOY (2026-12-17, aprobado por el PO, Bug #106) ───────
+  // La auto-mora la marca al dia SIGUIENTE de vencer, asi que ese dia su interes no estaba en ninguna
+  // parte: ni en la mora ni en el total, y la casilla lo ofrecia como si fuera el del periodo que
+  // sigue. Su periodo ya se cumplio: entra SIEMPRE en el total (`interesHoy`), sin marcarla en mora.
+  // Asi el valor de hoy es el mismo de manana, y la vigencia que imprimen los PDF se cumple. Aplica a
+  // cualquier modalidad (la ganancia pactada de un Pago Unico se comporta igual). Lo abonado a ella ya
+  // se resta en `partialPend`, y su carga / mora consolidada se suman aparte.
+  var futuras = [], cuotasHoy = [];
+  if (!esDiario(loan)) {
+    regs.filter(function(p){ return p.estadoPago === 'Pendiente'; })
+      .sort(function(a, b){ return String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0)); })
+      .forEach(function(p){
+        if (String(p.fechaPago) > hastaLiq) { futuras.push(p); return; }
+        var i = interesPropio(loan, p);
+        if (i > 0) cuotasHoy.push(Object.assign(periodoDeCuota(loan, regs, p, hastaLiq), { interes: i, venceHoy: String(p.fechaPago) === hastaLiq,
+          cierre: !!cierreDeCuota(loan, p.cuotaN), ganancia: loan.modalidad === 'Pago Unico' }));
+      });
+  }
+  var interesHoy = cuotasHoy.reduce(function(s, c){ return s + c.interes; }, 0);
+  // La cuota que sigue: la unica de la que se puede cobrar el interes por adelantado (la casilla).
+  var filaProx = futuras[0] || null;
+
+  // ── LA CASILLA COBRA EL INTERES DE ESA CUOTA (Bug #107) ─────────────────────
+  // Hasta 4.3.4 salia de `capitalPendiente x tasa`, y ese capital incluye el de las cuotas VENCIDAS,
+  // que ya no genera interes (estan congeladas): en Capital + Intereses con mora cobraba de mas. El
+  // interes exacto es el que trae la propia cuota. Sin una fila por vencer (solo intereses recien
+  // abierto, antes de la extension automatica) se calcula un periodo sobre el capital que si rinde.
   var frecuencia = loan.frecuencia || 'Mensual';
   var periodoCorto = !esDiario(loan) && (frecuencia === 'Semanal' || frecuencia === 'Quincenal');
+  var capVivo = Math.max(0, capitalPendiente - regs.filter(function(p){
+    return p.estadoPago !== 'Pagado' && (p.estadoPago === 'En Mora' || String(p.fechaPago) <= hastaLiq);
+  }).reduce(function(s, p){ return s + Math.round(+p.abonoCapital || 0); }, 0));
   var intProxMes = !aplicaInteres ? 0
-    : periodoCorto ? Math.round(capitalPendiente * tasaDelPeriodo((+loan.tasaMensual || 0) / 100, frecuencia))
-    : Math.round(capitalPendiente * (+loan.tasaMensual || 0) / 100);
+    : filaProx ? interesPropio(loan, filaProx)
+    : periodoCorto ? Math.round(capVivo * tasaDelPeriodo((+loan.tasaMensual || 0) / 100, frecuencia))
+    : Math.round(capVivo * (+loan.tasaMensual || 0) / 100);
   // ── LA GRACIA SE RESPETA AL LIQUIDAR (3.3.0, Fase 3, regla del PO) ──────────
   // Si al crear se perdonaron los dias muertos, el interes corre desde `fechaInicioIntereses`.
   // Liquidar ANTES de esa fecha es liquidar dentro de la gracia: todavia no corre ningun
@@ -874,24 +925,25 @@ export function computeLiquidacion(loan, loanPays, opts){
     pedidos = (pedidos === undefined || pedidos === null || pedidos === '' || !isFinite(+pedidos))
       ? irregular.diasTranscurridos : Math.round(+pedidos);
     diasCobrados = Math.max(0, Math.min(irregular.diasPeriodo, pedidos));
-    intProxMes = interesPeriodoParcial(capitalPendiente, +loan.tasaMensual || 0, frecuencia, diasCobrados, esQuincenaCal(loan));
+    // Sobre el capital de ESA cuota (Bug #107): el de una cuota vencida no sigue generando interes.
+    intProxMes = interesPeriodoParcial(irregular.saldoInicial, +loan.tasaMensual || 0, frecuencia, diasCobrados, esQuincenaCal(loan));
     var cubre = sumarDiasISO(irregular.desde, diasCobrados);
     validoHasta = cubre < hastaLiq ? hastaLiq : cubre;
   }
   // ── PLAZO TERMINADO (bloque 5, post-4.1.7, decision del PO) ─────────────────
-  // En Capital + Intereses, sin una cuota por vencer (hoy o despues) el plazo ya termino: el motor
-  // no cobra interes despues de la ultima cuota (las vencidas quedan congeladas), asi que no hay un
+  // En Capital + Intereses, sin una cuota que venza despues de hoy el plazo ya termino: el motor no
+  // cobra interes despues de la ultima cuota (las vencidas quedan congeladas), asi que no hay un
   // periodo en curso que cobrar por adelantado y la casilla no se ofrece. Es la regla de la
-  // Unificacion (`sinCuotas`): las tres pantallas y unificar dicen lo mismo. Una cuota que vence HOY
-  // sigue por cobrar (la auto-mora aun no la marca y su interes no esta en `intMora`): ahi la casilla
-  // se ofrece y cobra ese periodo, como siempre.
+  // Unificacion (`sinCuotas`): las tres pantallas y unificar dicen lo mismo. Si la ultima vence HOY,
+  // su interes ya entro solo en el total (`interesHoy`).
   var plazoTerminado = aplicaInteres && !esDiario(loan) && !enGracia && loan.modalidad === 'Capital + Intereses' &&
-    !congeladoAbierto(loan) && !regs.some(function(p){ return p.estadoPago !== 'Pagado' && String(p.fechaPago) >= hastaLiq; });
+    !congeladoAbierto(loan) && !filaProx;
   if (plazoTerminado) { intProxMes = 0; incluye = false; irregular = null; diasCobrados = 0; validoHasta = null; }
   // ── CONGELADO (post-4.1.6, regla del PO) ────────────────────────────────────
   // Mientras esta congelado no corre ningun periodo: "el interes del periodo en curso" son los dias
-  // hasta el congelamiento, que viven en la cuota de cierre (si no se perdonaron y aun no vencio:
-  // vencida, ya esta en `intMora`). La casilla los ofrece en vez de un periodo entero.
+  // hasta el congelamiento, que viven en la cuota de cierre (si no se perdonaron y aun no vence: el dia
+  // que vence entra sola en `interesHoy`, y vencida ya esta en `intMora`). La casilla los ofrece en vez
+  // de un periodo entero.
   var cong = aplicaInteres ? congeladoAbierto(loan) : null;
   var filaCierre = null;
   if (esDiario(loan)) {
@@ -901,10 +953,23 @@ export function computeLiquidacion(loan, loanPays, opts){
     intProxMes = 0; incluye = false;
   } else if (cong) {
     irregular = null; diasCobrados = 0; validoHasta = null;
-    filaCierre = cong.perdona ? null : (regs.filter(function(p){ return p.cuotaN === +cong.cuotaN && p.estadoPago === 'Pendiente'; })[0] || null);
+    filaCierre = cong.perdona ? null : (futuras.filter(function(p){ return p.cuotaN === +cong.cuotaN; })[0] || null);
     intProxMes = filaCierre ? Math.max(0, Math.round((+filaCierre.interesPeriodo || 0) - (+filaCierre.cargaTrasladada || 0))) : 0;
   }
   var intExtra = incluye ? intProxMes : 0;
+
+  // ── LA CUOTA DE LA CASILLA Y HASTA CUANDO VALE EL TOTAL ─────────────────────
+  // `prox`: de que cuota es ese interes, de que dia a que dia corre y cuantos van; si un abono anterior
+  // ya le puso dinero, cuanto. `valeHasta`: el dia hasta el que `total` no cambia. SIN ese interes, la
+  // vispera de que venza la cuota (ese dia su interes entra solo); CON el (o si esa cuota no trae interes),
+  // hasta que vence. `null`: no lo mueve ninguna fecha (sin cuotas por vencer, o un credito abierto, que
+  // lo dice a su manera).
+  var filaDe = cong ? filaCierre : filaProx;
+  var prox = filaDe ? Object.assign(periodoDeCuota(loan, regs, filaDe, hastaLiq), { interes: interesPropio(loan, filaDe),
+    abonado: Math.max(0, Math.round(+filaDe.partialPaid || 0)), cierre: !!filaCierre, ganancia: loan.modalidad === 'Pago Unico' }) : null;
+  var valeHasta = esDiario(loan) || !prox ? null
+    : incluye || prox.interes <= 0 ? (irregular && incluye ? validoHasta : prox.hasta)
+    : sumarDiasISO(prox.hasta, -1);
 
   // ── MORA CONSOLIDADA DENTRO DE LA CUOTA TRANSITORIA (3.2.0, Fase 4) ─────────
   // `/cambiar-dia-pago` BORRA las cuotas En Mora y consolida sus intereses dentro de la
@@ -960,7 +1025,7 @@ export function computeLiquidacion(loan, loanPays, opts){
     .filter(function(p){ return p.estadoPago === 'Pagado' || p.estadoPago === 'En Mora'; })
     .reduce(function(s, p){ return s + Math.round(+p.cargaTrasladada || 0); }, 0));
 
-  var total = Math.max(0, capitalPendiente + intMora + moraConsolidada + cargaPendiente + devengo - partialPend + intExtra);
+  var total = Math.max(0, capitalPendiente + intMora + interesHoy + moraConsolidada + cargaPendiente + devengo - partialPend + intExtra);
   return {
     esUSD: esUSD, trm: loan.trmAcordada, tasaMensual: +loan.tasaMensual || 0,
     cargaPendiente: cargaPendiente,
@@ -971,6 +1036,9 @@ export function computeLiquidacion(loan, loanPays, opts){
     // fila se borra al liquidar, viaja al backend dentro del `intExtra` del abono (app.js).
     moraConsolidada: moraConsolidada,
     moraConsolidadaFecha: moraConsolidada > 0 ? filaTrans.fechaPago : null,
+    // El interes de la cuota que vence HOY (2026-12-17). Tampoco es opcional ni es mora: quien liquide lo
+    // cobra, y su fila se borra, asi que viaja al backend dentro del `intExtra` del abono (app.js).
+    interesHoy: interesHoy, cuotasHoy: cuotasHoy,
     partialPend: partialPend,
     aplicaInteres: aplicaInteres, intProxMes: intProxMes,
     incluyeProxMes: incluye, intExtra: intExtra,
@@ -989,6 +1057,8 @@ export function computeLiquidacion(loan, loanPays, opts){
     diasTranscurridos: irregular ? irregular.diasTranscurridos : 0,
     diasCobrados: diasCobrados,
     validoHasta: validoHasta,
+    // La cuota cuyo interes ofrece la casilla, y hasta que dia vale `total`.
+    prox: prox, valeHasta: valeHasta,
     // 3.3.0: la frecuencia nombra el periodo en curso, y la gracia lo anula mientras dure.
     frecuencia: frecuencia,
     enGracia: enGracia,
@@ -1000,45 +1070,69 @@ export function computeLiquidacion(loan, loanPays, opts){
   };
 }
 
-// ── COMO SE NOMBRA EL PERIODO EN CURSO (3.3.0, Fase 3) ───────────────────────
-// La casilla, el modal y los tres documentos dicen "el interes del mes en curso". En un credito
-// semanal o quincenal ese periodo es una semana o una quincena; en Mensual el texto queda como
-// siempre, asi que ningun documento mensual cambia.
+// ── COMO SE NOMBRA EL INTERES QUE SE COBRA AL LIQUIDAR (2026-12-17, aprobado por el PO) ──
+// La casilla, las ventanas y los documentos decian "el interes del mes en curso", y el dia en que vence
+// una cuota eso se prestaba para dudas: ¿el que termina hoy o el que empieza? Ahora todos dicen de QUE
+// cuota es, de que dia a que dia corre y cuantos dias van, con las mismas palabras.
 export function periodoEnCursoDe(frecuencia) {
   if (frecuencia === 'Semanal') return 'de la semana en curso';
   if (frecuencia === 'Quincenal') return 'de la quincena en curso';
   return 'del mes en curso';
 }
-// La sub-linea que explica esa cifra: un periodo de interes sobre el capital pendiente.
-export function detalleInteresEnCurso(frecuencia, tasaMensual) {
-  var t = +tasaMensual || 0;
-  if (frecuencia === 'Semanal') return 'Una semana de interés al ' + t + '% mensual sobre el capital pendiente';
-  if (frecuencia === 'Quincenal') return 'Una quincena de interés al ' + t + '% mensual sobre el capital pendiente';
-  return t + '% sobre el capital pendiente';
+// "Interés de la cuota 10". Sin una fila que nombrar (ver `intProxMes`), el periodo por su frecuencia.
+export function rotuloInteresProx(L) {
+  if (L.prox) return 'Interés de la cuota ' + (L.prox.cierre ? 'de cierre' : L.prox.cuotaN);
+  return 'Interés ' + periodoEnCursoDe(L.frecuencia);
 }
-
-// ── PROXIMO VENCIMIENTO de un credito de cuotas (3.1.0) ──────────────────────
-// Hasta cuando vale un valor de liquidacion que incluye el interes del mes en curso:
-// el deudor queda cubierto justo hasta la proxima cuota. Lo imprimen el Estado de
-// Liquidacion y el Cronograma; vivia dentro del primero y se mudo aqui para que los dos
-// papeles no puedan anunciar fechas distintas.
-// Sale de las FILAS PERSISTIDAS (la menor cuota regular sin pagar posterior a `hasta`),
-// nunca de `diaPago` ni de un calculo de calendario: asi respeta sola cualquier
-// prorroga o cambio de dia de cobro hecho a ese credito. `null` si no queda ninguna.
-export function proximoVencimiento(loan, loanPays, hasta) {
-  var futuras = (loanPays || [])
-    .filter(function (p) {
-      return String(p.prestamoId) === String(loan.id) && esCuotaRegular(p) &&
-        p.estadoPago !== 'Pagado' && String(p.fechaPago) > String(hasta);
-    })
-    .map(function (p) { return String(p.fechaPago); })
-    .sort();
-  return futuras.length ? futuras[0] : null;
+// Fechas cortas para esos textos. `anioRef`: el anio que se sobreentiende; sin el, el de hoy.
+var MESES_PER = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
+function fechaPer(iso, anioRef) {
+  var d = new Date(String(iso) + 'T12:00:00');
+  return d.getDate() + ' ' + MESES_PER[d.getMonth()] + (d.getFullYear() !== (+anioRef || new Date().getFullYear()) ? ' ' + d.getFullYear() : '');
+}
+// "del 14 dic 2026 al 14 ene 2027", y si las dos son del mismo anio, el anio va una sola vez.
+function rangoPer(desde, hasta, anioRef) {
+  var mismo = String(desde).slice(0, 4) === String(hasta).slice(0, 4);
+  return 'del ' + fechaPer(desde, mismo ? String(desde).slice(0, 4) : anioRef) + ' al ' + fechaPer(hasta, anioRef);
+}
+// "va 1 de 31 días" / "van 27 de 31 días" / "empieza hoy" / "empieza el 14 ene".
+export function diasDelPeriodoTxt(c, anioRef) {
+  if (c.corridos < 0) return 'empieza el ' + fechaPer(c.desde, anioRef);
+  if (c.corridos === 0) return 'empieza hoy (0 de ' + c.dias + ' días)';
+  return (c.corridos === 1 ? 'va 1' : 'van ' + c.corridos) + ' de ' + c.dias + ' días';
+}
+// La sub-linea: "del 7 ago al 7 sept · va 1 de 31 días". En un periodo irregular, los dias que se cobran;
+// en la cuota de cierre de un congelamiento, los dias que corrieron antes de congelar.
+export function detalleInteresProx(L, anioRef) {
+  if (!L.prox) return 'un periodo de interés al ' + L.tasaMensual + '% mensual sobre el capital';
+  if (L.prox.cierre) return (L.cierreDias > 0 ? (L.cierreDias === 1 ? '1 día' : L.cierreDias + ' días') + ' antes de congelar · ' : '') + 'vence el ' + fechaPer(L.prox.hasta, anioRef);
+  if (L.periodoIrregular) return L.diasCobrados + ' de ' + L.diasPeriodo + ' días · periodo ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef);
+  return rangoPer(L.prox.desde, L.prox.hasta, anioRef) + ' · ' + diasDelPeriodoTxt(L.prox, anioRef);
+}
+// Lo mismo dentro de una frase: "interés de la cuota 10 (del 7 ago al 7 sept)"; en un periodo irregular,
+// "interés de la cuota 1 (45 de 92 días, del 20 jul al 20 oct)".
+export function interesProxTxt(L, anioRef) {
+  return 'interés' + rotuloInteresProx(L).slice('Interés'.length) + (L.prox ? ' (' + (L.periodoIrregular && !L.prox.cierre
+    ? L.diasCobrados + ' de ' + L.diasPeriodo + ' días, ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef)
+    : detalleInteresProx(L, anioRef).split(' · ')[0]) + ')' : '');
+}
+// La cuota que vence hoy, que ya esta en el total: "Interés de la cuota 9" · "vence hoy · del 7 jul al 7 ago, completo".
+export function rotuloInteresHoy(c) {
+  return c.ganancia ? 'Ganancia pactada' : 'Interés de la cuota ' + (c.cierre ? 'de cierre' : c.cuotaN);
+}
+export function detalleInteresHoy(c, anioRef) {
+  var cuando = c.venceHoy ? 'vence hoy' : 'venció el ' + fechaPer(c.hasta, anioRef);
+  return c.ganancia || c.cierre ? cuando : cuando + ' · periodo ' + rangoPer(c.desde, c.hasta, anioRef) + ', completo';
+}
+// Dentro de una frase: "interés de la cuota 9, que vence hoy,".
+export function interesHoyTxt(c) {
+  var r = rotuloInteresHoy(c);
+  return r.charAt(0).toLowerCase() + r.slice(1) + (c.venceHoy ? ', que vence hoy,' : '');
 }
 
 // ── ¿Se pregunta por el interes del mes antes de imprimir el cronograma? (3.1.0) ──
 // El cronograma cierra con el valor de liquidacion, y ese valor puede incluir o no el
-// interes del mes en curso: la misma decision que la casilla de Liquidar deuda. Solo se
+// interes de la cuota que sigue: la misma decision que la casilla de Liquidar deuda. Solo se
 // pregunta cuando la pregunta tiene respuesta: el credito puede cobrar ese interes (la
 // misma regla `aplicaInteres` que decide si esa casilla existe) y le queda capital. En
 // Prestamo, Pago Unico y tasa 0 el PDF sale directo, como siempre. Interes Diario queda

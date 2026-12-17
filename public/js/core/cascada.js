@@ -36,7 +36,7 @@
 
 import { esAbono } from './ids.js';
 import { _tasaPeriodo } from './calculo.js';
-import { esTransitoria, interesTransitoria, cierreDeCuota, saldoConCaja } from './dominio.js';
+import { esTransitoria, interesTransitoria, cierreDeCuota, saldoConCaja, hoyLocalISO } from './dominio.js';
 
 // Suma con redondeo a peso entero (doctrina de enteros de v2.2.0, Bug #43).
 function r0(n){ return Math.round(n||0); }
@@ -51,7 +51,7 @@ function piso2(n){ return Math.floor((n||0)*100+1e-9)/100; }
 // Espejo de la FASE 1 de POST /api/loans/:id/abono. Si esto y el backend
 // divergen, el usuario ve un techo y recibe un 400 (esa fue la clase de falla del
 // Bug #36), asi que se calcula con las mismas reglas y los mismos filtros.
-export function contextoCascada(loan, allPays){
+export function contextoCascada(loan, allPays, hoy){
   var lp=(allPays||[]).filter(function(p){ return String(p.prestamoId)===String(loan.id); });
   var esUSD=loan.moneda==='USD';
   var trm=+loan.trmAcordada||0;
@@ -74,18 +74,26 @@ export function contextoCascada(loan, allPays){
       var d=String(a.fechaPago||'').localeCompare(String(b.fechaPago||''));
       return d!==0?d:((a.cuotaN||0)-(b.cuotaN||0));
     });
+  // ── LA CUOTA QUE VENCE HOY (2026-12-17, aprobado por el PO, Bug #106) ───────
+  // La auto-mora la marca al dia siguiente de vencer: ese dia seguia 'Pendiente' y la cascada no la veia.
+  // Lo que sobraba de las vencidas se iba a abono a capital y la cuota de hoy quedaba sin pagar. Ahora se
+  // cobra aqui, despues de las vencidas y antes del capital, con el mismo `/partial`, SIN marcarla en mora.
+  // Su capital SI esta en `saldoAbonable` (no es mora), asi que al saldarla el techo del abono baja.
+  var hoyISO=hoy||hoyLocalISO();
+  var porFecha=function(a,b){
+    var d=String(a.fechaPago||'').localeCompare(String(b.fechaPago||''));
+    return d!==0?d:((a.cuotaN||0)-(b.cuotaN||0));
+  };
+  var pendientes=lp.filter(function(p){ return !esAbono(p)&&p.estadoPago==='Pendiente'; }).sort(porFecha);
+  var hoyCuotas=pendientes.filter(function(p){ return p.fechaPago&&String(p.fechaPago)<=hoyISO&&r0(p.cuotaTotal)-r0(p.partialPaid||0)>0; });
   var regularConsumed=lp.filter(function(p){
     return !esAbono(p)&&(p.estadoPago==='Pagado'||p.estadoPago==='En Mora');
   }).length;
-  // La cuota del PERIODO EN CURSO: la regular Pendiente mas proxima. Es la unica
-  // contra la que tiene sentido cobrar "el interes del mes" — ese interes es suyo,
+  // La cuota del PERIODO EN CURSO: la regular Pendiente mas proxima DESPUES de hoy. Es la unica
+  // contra la que tiene sentido cobrar su interes por adelantado — ese interes es suyo,
   // no una obligacion nueva, asi que se cobra como un parcial sobre ella y no como
-  // un cargo inventado. Si estuviera En Mora ya la recoge el paso A.
-  var proximaCuota=lp.filter(function(p){ return !esAbono(p)&&p.estadoPago==='Pendiente'; })
-    .sort(function(a,b){
-      var d=String(a.fechaPago||'').localeCompare(String(b.fechaPago||''));
-      return d!==0?d:((a.cuotaN||0)-(b.cuotaN||0));
-    })[0]||null;
+  // un cargo inventado. La vencida y la que vence hoy ya las recoge el paso A.
+  var proximaCuota=pendientes.filter(function(p){ return String(p.fechaPago||'')>hoyISO; })[0]||null;
   // Lo que queda por cobrar de INTERES en esa cuota. Se descuenta lo ya abonado con
   // la misma cascada que usa `imputarCobros` (interes primero), para no cobrar dos
   // veces un interes que un parcial anterior ya cubrio.
@@ -104,7 +112,7 @@ export function contextoCascada(loan, allPays){
     interesRecalculable:interesRecalculable,
     tasaPeriodo:_tasaPeriodo((+loan.tasaMensual||0)/100, loan.frecuencia||'Mensual'),
     capPagadas:capPagadas, moraCap:moraCap, saldoAbonable:saldoAbonable,
-    moraCuotas:moraCuotas, regularConsumed:regularConsumed,
+    moraCuotas:moraCuotas, hoyCuotas:hoyCuotas, hoy:hoyISO, regularConsumed:regularConsumed,
     proximaCuota:proximaCuota, interesMesPend:interesMesPend,
     capitalPendiente:Math.max(0, originalCOP-capPagadas),
   };
@@ -124,7 +132,7 @@ export function contextoCascada(loan, allPays){
 // deja al backend recalculando una obligacion distinta de la planeada, que en el
 // borde de "saldar la cuota exacta" se pasa por unos pesos y produce un 400.
 // `opts` — los DOS overrides que la fusion del modal trajo del abono directo:
-//   omitirMora        : salta el paso A y manda todo a capital. Es la imputacion que
+//   omitirMora        : salta el paso A (las vencidas y la que vence hoy) y manda todo a capital. Es la imputacion que
 //                       el art. 1653 permite CONSENTIR al acreedor, y la unica cosa
 //                       que el boton "Abono directo a capital" hacia y la cascada no.
 //                       Queda como decision explicita y auditable, no como un camino
@@ -136,11 +144,12 @@ export function contextoCascada(loan, allPays){
 // Los dos son opcionales y por defecto `false`: sin ellos el plan es identico al de
 // v2.7.0, que es lo que mantiene verdes las secciones A-G de `cascada-cobro`.
 export function planCascada(loan, allPays, entrada, opts){
-  var ctx=contextoCascada(loan, allPays);
-  var esUSD=ctx.esUSD, trm=ctx.trm;
   var o=opts||{};
+  var ctx=contextoCascada(loan, allPays, o.hoy);
+  var esUSD=ctx.esUSD, trm=ctx.trm;
   var omitirMora=!!o.omitirMora;
-  var incluirInteresMes=!!o.incluirInteresMes;
+  // Adelantar el interes de la cuota que sigue dejando sin pagar la que vence hoy no tiene sentido.
+  var incluirInteresMes=!!o.incluirInteresMes&&!(omitirMora&&ctx.hoyCuotas.length>0);
   var pasos=[];
   var err=null;
 
@@ -155,13 +164,15 @@ export function planCascada(loan, allPays, entrada, opts){
   // `cero` en la unidad de trabajo: medio centavo en USD, medio peso en COP.
   var EPS=esUSD?0.005:0.5;
 
-  // ── PASO A — cuotas En Mora, de la mas antigua a la mas nueva ──────────────
+  // ── PASO A — cuotas En Mora, de la mas antigua a la mas nueva, y la que vence hoy ──
   // Dentro de cada cuota el reparto es interes -> capital. No se le manda al
   // backend: se calcula aqui SOLO para mostrarlo, y `imputarCobros` lo reproduce
   // con la misma regla cuando la fila ya este persistida.
   var moraPagadaCap=0;   // capital de cuotas que quedaran SALDADAS (cambia de bucket)
-  for(var i=0;omitirMora?false:(i<ctx.moraCuotas.length&&restante>EPS);i++){
-    var p=ctx.moraCuotas[i];
+  var hoyPagadaCap=0;    // lo mismo, de la que vence hoy: ese capital no estaba en el bucket "mora"
+  var exigibles=ctx.moraCuotas.concat(ctx.hoyCuotas);
+  for(var i=0;omitirMora?false:(i<exigibles.length&&restante>EPS);i++){
+    var p=exigibles[i], esHoy=i>=ctx.moraCuotas.length;
     var pendCOP=Math.max(0, r0(p.cuotaTotal)-r0(p.partialPaid||0));
     if(pendCOP<=0) continue;
     var pendU=esUSD?aUSD(pendCOP):pendCOP;
@@ -192,6 +203,9 @@ export function planCascada(loan, allPays, entrada, opts){
 
     pasos.push({
       tipo:'partial', payId:p.id, cuotaN:p.cuotaN, fechaPago:p.fechaPago,
+      // `venceHoy`: no es una cuota vencida y ningun rotulo puede llamarla asi. `porVencer`: sigue
+      // 'Pendiente' (al saldarla, el cronograma que se regenera empieza en la siguiente).
+      venceHoy:esHoy&&String(p.fechaPago)===ctx.hoy, porVencer:esHoy,
       obligacionCOP:aplicaCOP,
       // En USD se manda el dolar exacto de la cuota cuando salda: es lo que
       // dispara `completaUSD` en el backend y evita el 400 por centavos.
@@ -200,7 +214,7 @@ export function planCascada(loan, allPays, entrada, opts){
       restanteCuota:Math.max(0, pendCOP-aplicaCOP),
     });
     restante=r2(restante-aplica);
-    if(salda) moraPagadaCap+=r0(p.abonoCapital);
+    if(salda){ if(esHoy) hoyPagadaCap+=r0(p.abonoCapital); else moraPagadaCap+=r0(p.abonoCapital); }
   }
 
   // ── PASO A2 — interes del periodo EN CURSO (opcional) ──────────────────────
@@ -228,7 +242,7 @@ export function planCascada(loan, allPays, entrada, opts){
   // interes puro y queda, a lo sumo, un peso de interes pendiente en la cuota; con el mayor
   // ese peso se imputaria a capital y el papel volveria a decir otra cosa que la base.
   // Sin abono (no alcanza, o no hay techo) la cuota no se regenera y su interes es el de hoy.
-  var capPagDespues=ctx.capPagadas+moraPagadaCap;
+  var capPagDespues=ctx.capPagadas+moraPagadaCap+hoyPagadaCap;
   var capMoraDespues=ctx.esSingleCuota?0:Math.max(0, ctx.moraCap-moraPagadaCap);
   var saldoAbonableDespues=Math.max(0, ctx.originalCOP-capPagDespues-capMoraDespues);
   var techoU=esUSD?aUSD(saldoAbonableDespues):saldoAbonableDespues;
@@ -302,9 +316,9 @@ export function planCascada(loan, allPays, entrada, opts){
 
   // ── Techo del abono DESPUES del paso A ─────────────────────────────────────
   // (calculado arriba, antes del paso A2, porque el interes del mes lo necesita).
-  // En Capital + Intereses e Intereses el techo es INVARIANTE: saldar una cuota En
+  // En Capital + Intereses e Intereses el techo es INVARIANTE ante la mora: saldar una cuota En
   // Mora solo mueve su capital del bucket "mora" al bucket "pagadas", y el backend
-  // resta los dos. En Prestamo / Pago Unico la mora NO se resta, asi que ahi si
+  // resta los dos. Con la que vence hoy SI baja: su capital estaba en el techo. En Prestamo / Pago Unico la mora NO se resta, asi que ahi si
   // baja. Se recalcula en vez de asumirlo para que las cuatro modalidades salgan
   // por el mismo camino.
 
@@ -349,6 +363,9 @@ export function planCascada(loan, allPays, entrada, opts){
     pasos.forEach(function(x){ x.cajaCOP=x.obligacionCOP; });
   }
 
+  // `interesMora` y `capitalMora` son lo EXIGIBLE que se cobro (lo vencido y lo que vence hoy); lo de hoy
+  // va ademas aparte (`interesHoy`, `capitalHoy`), porque no es mora.
+  var deHoy=pasos.filter(function(x){ return x.porVencer; });
   // El interes del mes se totaliza APARTE del vencido: en el desglose y en el recibo
   // son rubros distintos (uno estaba exigible, el otro no) y confundirlos haria que
   // el papel afirmara que se cobro mora que no existia.
@@ -364,10 +381,13 @@ export function planCascada(loan, allPays, entrada, opts){
     ok:!err, error:err, pasos:pasos, ctx:ctx,
     totales:{
       interesMora:totIntMora, interesMes:totIntMes, capitalMora:totCapMora, abonoCapital:totAbono,
+      interesHoy:deHoy.reduce(function(s,x){ return s+x.interes; },0), capitalHoy:deHoy.reduce(function(s,x){ return s+x.capital; },0),
       aplicado:aplicadoCOP, sobrante:sobranteCOP,
       caja:esUSD?r0(entrada.cajaCOP):aplicadoCOP,
     },
-    // Estado en que queda el credito (alimenta el preview del cronograma).
+    // Estado en que queda el credito (alimenta el preview del cronograma). Las cuotas consumidas incluyen
+    // la de hoy si el cobro la salda: el motor regenera desde la siguiente.
+    regularConsumedTras:ctx.regularConsumed+deHoy.filter(function(x){ return x.salda; }).length,
     saldoAbonableDespues:saldoAbonableDespues,
     saldoTrasCascada:Math.max(0, saldoAbonableDespues-totAbono),
     moraRestante:ctx.moraCuotas.reduce(function(s,p){
@@ -380,25 +400,37 @@ export function planCascada(loan, allPays, entrada, opts){
 
 function vacio(ctx, msg){
   return { ok:false, error:msg, pasos:[], ctx:ctx,
-    totales:{interesMora:0,interesMes:0,capitalMora:0,abonoCapital:0,aplicado:0,sobrante:0,caja:0},
+    totales:{interesMora:0,interesMes:0,capitalMora:0,abonoCapital:0,interesHoy:0,capitalHoy:0,aplicado:0,sobrante:0,caja:0},
+    regularConsumedTras:ctx.regularConsumed,
     saldoAbonableDespues:ctx.saldoAbonable, saldoTrasCascada:ctx.saldoAbonable,
     moraRestante:ctx.moraCuotas.reduce(function(s,p){ return s+Math.max(0,(p.cuotaTotal||0)-(p.partialPaid||0)); },0) };
 }
 
+// Las cuotas Pendientes que siguen por pagar DESPUES del cobro, en orden (la de hoy sale si el plan la
+// salda). Son las que se emparejan, una a una, con las filas del preview del cronograma.
+export function pendientesTras(loan, allPays, plan){
+  var saldadas={};
+  (plan&&plan.pasos||[]).forEach(function(x){ if(x.porVencer&&x.salda) saldadas[x.payId]=true; });
+  return (allPays||[]).filter(function(p){
+      return String(p.prestamoId)===String(loan.id)&&!esAbono(p)&&p.estadoPago==='Pendiente'&&!saldadas[p.id]; })
+    .sort(function(a,b){ return (a.cuotaN||0)-(b.cuotaN||0); });
+}
+
 // ── Cobrable total ────────────────────────────────────────────────────────────
-// Techo natural del cobro: toda la mora pendiente + todo el capital amortizable.
+// Techo natural del cobro: toda la mora pendiente + la cuota que vence hoy + todo el capital amortizable.
 // Es lo maximo que la cascada puede colocar; por encima queda sobrante.
-export function cobrableTotal(loan, allPays){
-  var ctx=contextoCascada(loan, allPays);
-  var mora=ctx.moraCuotas.reduce(function(s,p){
-    return s+Math.max(0, Math.round(p.cuotaTotal)-Math.round(p.partialPaid||0));
-  },0);
+export function cobrableTotal(loan, allPays, hoy){
+  var ctx=contextoCascada(loan, allPays, hoy);
+  var loQueFalta=function(s,p){ return s+Math.max(0, Math.round(p.cuotaTotal)-Math.round(p.partialPaid||0)); };
+  var mora=ctx.moraCuotas.reduce(loQueFalta,0);
+  var venceHoy=ctx.hoyCuotas.reduce(loQueFalta,0);
   // Techo del abono una vez saldada TODA la mora. La expresion es la misma en las
   // cuatro modalidades: al saldarse, el capital de la mora pasa al bucket "pagadas".
-  // En Capital + Intereses e Intereses el resultado coincide con `ctx.saldoAbonable`
+  // En Capital + Intereses e Intereses, sin una cuota que venza hoy, coincide con `ctx.saldoAbonable`
   // (invariante, porque el backend ya restaba ese capital); en Prestamo / Pago Unico
   // baja, porque alli la mora no se restaba.
-  var capPagDespues=ctx.capPagadas+ctx.moraCuotas.reduce(function(s,p){ return s+Math.round(p.abonoCapital); },0);
+  // La cuota que vence hoy se salda antes del abono: su capital ya va en `venceHoy`.
+  var capPagDespues=ctx.capPagadas+ctx.moraCuotas.concat(ctx.hoyCuotas).reduce(function(s,p){ return s+Math.round(p.abonoCapital); },0);
   var techo=Math.max(0, ctx.originalCOP-capPagDespues);
   // `interesMes` NO entra en `total`: es OPCIONAL (depende de un checkbox), asi que
   // sumarlo al techo por defecto anunciaria como cobrable algo que el usuario todavia
@@ -408,7 +440,7 @@ export function cobrableTotal(loan, allPays){
   // el plan rechazaria como sobrante. Solo suma donde el interes no depende del capital, o
   // donde no hay abono posible y la cuota no se regenera.
   var interesMesSumaTecho=!ctx.interesRecalculable||techo<=0;
-  return { mora:mora, abonable:techo, total:mora+techo, interesMes:ctx.interesMesPend,
+  return { mora:mora, venceHoy:venceHoy, abonable:techo, total:mora+venceHoy+techo, interesMes:ctx.interesMesPend,
            interesMesSumaTecho:interesMesSumaTecho, ctx:ctx };
 }
 
@@ -429,8 +461,9 @@ export function cobrableTotal(loan, allPays){
 // cifras coinciden por construccion.
 //
 //   `filas`     — las del preview (`filasPreview`), ya con su `cuota`.
-//   `pendOrden` — las cuotas Pendientes de HOY, en el mismo orden que `filas`: son las
-//                 que arrastran su abono a la fila proyectada correspondiente.
+//   `pendOrden` — las cuotas Pendientes que siguen por pagar (`pendientesTras`), en el mismo
+//                 orden que `filas`: son las que arrastran su abono a la fila proyectada
+//                 correspondiente.
 // ── EL CAPITAL ANTES Y DESPUES DEL COBRO (post-4.1.6, P.D. 4 de las pruebas del PO) ──
 // La propuesta y la ventana de cobro no decian cuanto bajaba el capital, y en un credito congelado
 // «Asi quedaria tu credito» salia vacio. La cifra tiene que ser EXACTAMENTE la que despues imprime el

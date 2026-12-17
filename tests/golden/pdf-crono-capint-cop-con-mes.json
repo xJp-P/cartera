@@ -35,7 +35,7 @@
     ]
   },
   "valores": {
-    "bytes": 11094,
+    "bytes": 11150,
     "nFilas": 18,
     "nCeldas": 126,
     "celdasPorTr": [
@@ -61,7 +61,7 @@
     "nMontos": 65,
     "hashMontos": "be1a3acf04e677ab4a72e83913ac69d243ca6a8c",
     "hashFname": "f3641af94b053bf16954594deb31ce951fb67233",
-    "hashTexto": "a9f12f53311824c3830643f6c0a84b9b8f6f92da",
+    "hashTexto": "63e1c227f8c496a2ed6d4f6b11a930e1d2e6d98a",
     "clases": [
       "abono",
       "badge badge-abono",

@@ -15,7 +15,7 @@
 // `computeLiquidacion`, que resta el parcial APARTE; migrarlo lo restaria dos veces.
 
 import { fmt, fmtUSD, fmtD, copToUsd } from '../core/format.js';
-import { esCondonada, condonadoDe, imputarCobros, computeLiquidacion, proximoVencimiento, periodoEnCursoDe, congelamientosDe, congeladoAbierto, cierreDeCuota, diasEntre } from '../core/dominio.js';
+import { esCondonada, condonadoDe, imputarCobros, computeLiquidacion, interesProxTxt, interesHoyTxt, congelamientosDe, congeladoAbierto, cierreDeCuota, diasEntre } from '../core/dominio.js';
 import { nowStr } from '../core/ui.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
@@ -217,10 +217,12 @@ export function generateCronogramaPDF(loan, payments, darkMode, opts) {
       // (un total que su desglose no explica fue el Bug #49).
       var detalle = 'Capital ' + fv(L.capitalPendiente) +
         (L.intMora > 0 ? ' + mora ' + fv(L.intMora) + ' (' + L.moraCount + ' cuota' + (L.moraCount>1?'s':'') + ' a ' + mesTxt + ')' : '') +
+        // La cuota que vence hoy ya esta en el total (2026-12-17): se nombra como las demas.
+        L.cuotasHoy.map(function(c){ return ' + ' + interesHoyTxt(c) + ' ' + fv(c.interes); }).join('') +
         (L.moraConsolidada > 0 ? ' + mora consolidada ' + fv(L.moraConsolidada) : '') +
         (L.cargaPendiente > 0 ? ' + intereses de la unificación ' + fv(L.cargaPendiente) : '') +
         (L.partialPend > 0 ? ' &minus; parciales ' + fv(L.partialPend) : '') +
-        (L.intExtra > 0 ? (L.periodoIrregular ? ' + interés de ' + L.diasCobrados + ' días del periodo en curso ' : ' + interés ' + periodoEnCursoDe(L.frecuencia) + ' ') + fv(L.intExtra) : '');
+        (L.intExtra > 0 ? ' + ' + interesProxTxt(L) + ' ' + fv(L.intExtra) : '');
       var bg = C.amberBg, bd = C.amberBd, cl = C.amber;
       // Vigencia SOLO cuando la cifra incluye el interes del mes: el deudor queda cubierto
       // hasta la proxima cuota, y sin la fecha podria pagar semanas despues creyendose al
@@ -229,11 +231,11 @@ export function generateCronogramaPDF(loan, payments, darkMode, opts) {
       var vig = '';
       if (L.incluyeProxMes) {
         var hoy = nowStr();
-        // 3.2.0 — en un periodo irregular, hasta donde cubren los dias cobrados.
-        var pv = L.periodoIrregular ? L.validoHasta : proximoVencimiento(loan, payments, hoy);
+        // Hasta que vence esa cuota; en un periodo irregular, hasta donde cubren los dias cobrados.
+        var pv = L.valeHasta;
         vig = '<div style="font-size:10px;color:'+cl+';margin-top:4px"><b>' +
-          (pv && L.periodoIrregular ? 'Válido hasta el ' + fmtD(pv) + '.</b> Incluye ' + L.diasCobrados + ' días de interés de este periodo; si el pago se hace después, se generan nuevos intereses.'
-          : pv ? 'Válido hasta el ' + fmtD(pv) + '.</b> Incluye el interés de este periodo; si el pago se hace después, se generan nuevos intereses.'
+          (pv && L.periodoIrregular ? 'Válido hasta el ' + fmtD(pv) + '.</b> Incluye ' + L.diasCobrados + ' días de interés de la cuota ' + L.prox.cuotaN + '; si el pago se hace después, se generan nuevos intereses.'
+          : pv ? 'Válido hasta el ' + fmtD(pv) + '.</b> Incluye por adelantado el ' + interesProxTxt(L) + '; si el pago se hace después, se generan nuevos intereses.'
               : 'Valor calculado al ' + fmtD(hoy) + '.</b> Si el pago se hace más adelante, solicita un valor actualizado.') +
           '</div>';
       }

@@ -20,7 +20,7 @@
     "etiquetas": []
   },
   "valores": {
-    "bytes": 9158,
+    "bytes": 9156,
     "nFilas": 6,
     "nCeldas": 48,
     "celdasPorTr": [
@@ -34,7 +34,7 @@
     "nMontos": 22,
     "hashMontos": "0076c21e33fd72c75b85cac1d08c5b3398fbb7c4",
     "hashFname": "e275de25483801128ae667a2c792cd601a739096",
-    "hashTexto": "b24851b65b42e4b58cb6319f32f8b73c88db2ab1",
+    "hashTexto": "5b62e1258a56301e76544e74d4535844d3251405",
     "clases": [
       "ab",
       "b",

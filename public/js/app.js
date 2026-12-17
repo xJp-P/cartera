@@ -28,9 +28,9 @@ import { CHANGELOGS } from './datos/changelogs.js';
 // de /vendor (ver core/react.js).
 import { h, useState, useEffect, useMemo, useCallback, createRoot } from './core/react.js';
 import { API, setErrorHandler } from './core/api.js';
-import { fmt } from './core/format.js';
+import { fmt, fmtD } from './core/format.js';
 import { properCase, nowStr, addDays } from './core/ui.js';
-import { cobrosDe, imputarCobros, pendCuota, computeLiquidacion, gananciaDe, ratioCapitalizado, preguntaInteresMes, periodoEnCursoDe, previoCobro, pasoDePago } from './core/dominio.js';
+import { cobrosDe, imputarCobros, pendCuota, computeLiquidacion, gananciaDe, ratioCapitalizado, preguntaInteresMes, rotuloInteresHoy, previoCobro, pasoDePago } from './core/dominio.js';
 import { Ico } from './componentes/iconos.js';
 import { generateCronogramaPDF } from './pdf/cronograma.js';
 import { generateReciboCorte } from './pdf/recibo-corte.js';
@@ -578,6 +578,11 @@ function App(){
     var cargaPend=(liquidar&&pre.liq)?Math.max(0,Math.round(pre.liq.cargaPendiente||0)):0;
     if(cargaPend>0) obs=obs+' + intereses trasladados de la unificación: $'+cargaPend.toLocaleString('es-CO');
     moraCons+=cargaPend;
+    // 2026-12-17 — el interes de la cuota que vence HOY: esta en el TOTAL que vio en la ventana y su fila
+    // (Pendiente) se borra al liquidar. Mismo canal, y tampoco se le pasa aparte al recibo: `pre.liq` lo trae.
+    var intHoy=(liquidar&&pre.liq)?Math.max(0,Math.round(pre.liq.interesHoy||0)):0;
+    if(intHoy>0) obs=obs+pre.liq.cuotasHoy.map(function(c){return ' + '+rotuloInteresHoy(c).toLowerCase()+' (vencía el '+fmtD(c.hasta)+'): $'+c.interes.toLocaleString('es-CO');}).join('');
+    moraCons+=intHoy;
     // v1.19.0 — intExtra (interes del proximo mes al liquidar, si el checkbox esta activo) viaja al
     // backend para registrarse como ingreso real; el backend lo ignora (0) fuera de la liquidacion.
     // v2.0.0 — montoCOPRecibido = CAJA REAL del abono (solo prestamos USD). NO toca el capital
@@ -639,7 +644,9 @@ function App(){
     var rc={modo:(ex.modo||'mantener'),valor:(ex.valor===undefined?null:ex.valor)};
     var necesitaPre=(rc.modo==='modificarPlazo'||rc.modo==='fijarCuota')&&
       plan.pasos.some(function(p){ return p.tipo==='abono'; });
-    var enRiesgo=necesitaPre?_cuotasEnRiesgo(pays,loanId):[];
+    // Una cuota que este mismo cobro salda (la que vence hoy, 2026-12-17) no esta en riesgo: no se pregunta.
+    var enRiesgo=necesitaPre?_cuotasEnRiesgo(pays,loanId).filter(function(p){
+      return !plan.pasos.some(function(x){ return x.payId===p.id&&x.salda; }); }):[];
     if(enRiesgo.length===0) return _ejecutarCascada(loanId,plan,fecha,obs,genRecibo,rc);
     var loanObj=loans.find(function(l){ return l.id===loanId; });
     setPreflightDlg({
@@ -1160,8 +1167,9 @@ function App(){
       onClose:function(){setCronoPdfModal(null);}}),
     liquidarModal&&h(LiquidarModal,{loan:liquidarModal.loan,pays:pays,datosPago:cfg.datos_pago,
       onClose:function(){setLiquidarModal(null);},
-      onConfirm:function(loanId,monto,intExtra,liqExtra){var fqLiq=liquidarModal.loan.frecuencia; // 3.3.0: semana o quincena en curso
-        var obs='Liquidación total'+(intExtra>0?' + intereses anticipados '+((fqLiq==='Semanal'||fqLiq==='Quincenal')?periodoEnCursoDe(fqLiq):'próximo mes')+': $'+Math.round(intExtra).toLocaleString('es-CO'):'');
+      onConfirm:function(loanId,monto,intExtra,liqExtra){
+        // La observacion dice de que cuota es el interes que se cobro por adelantado (2026-12-17).
+        var obs='Liquidación total'+(intExtra>0?' + '+((liqExtra&&liqExtra.interesDe)||'interés del periodo en curso')+' por adelantado: $'+Math.round(intExtra).toLocaleString('es-CO'):'');
         if(liqExtra&&liqExtra.condonacion) obs+=' — se condonaron $'+Math.round(liqExtra.condonacion.condonado).toLocaleString('es-CO')+' de intereses';
       // v1.18.1: se devuelve la promesa para que el modal de liquidacion libere su guarda (antes
       // la unica proteccion era accidental: el modal se desmontaba en el mismo click).

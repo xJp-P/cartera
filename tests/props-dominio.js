@@ -82,7 +82,13 @@ function main() {
     return pays.filter(function (p) { return String(p.prestamoId) === String(l.id); });
   };
 
-  const { simbolos, meta } = cargarFrontend({ silenciarConsola: true });
+  const { simbolos, meta, sandbox } = cargarFrontend({ silenciarConsola: true });
+  // El calendario, en la fecha de referencia del fixture (31-jul-2026), como las demas suites: desde
+  // 2026-12-17 la liquidacion suma la cuota que vence HOY, y con el reloj real las Pendientes de estos
+  // meses (que la app ya habria pasado a mora) entrarian todas.
+  sandbox.Date = class extends Date {
+    constructor(...args) { if (args.length === 0) super(2026, 6, 31, 12, 0, 0); else super(...args); }
+  };
   const H = {};
   const NECESARIOS = ['cobrosDe', 'imputarCobros', 'saldoConCaja', 'pendienteDeCuota',
                       'pendCuota', 'flujoCajaDe', 'computeLiquidacion',
@@ -842,7 +848,7 @@ function main() {
   const activos = loans.filter(function (l) { return l.estado === 'Activo'; });
   {
     const neg = [], formulaMal = [], proxMal = [], capMal = [], moraMal = [];
-    let evaluados = 0, conMora = 0, conProxMes = 0, conMoraYPendiente = 0;
+    let evaluados = 0, conMora = 0, conProxMes = 0, conMoraYPendiente = 0, conCuotaHoy = 0;
 
     activos.forEach(function (l) {
       const lp = paysDe(l);
@@ -887,7 +893,12 @@ function main() {
       // `moraConsolidada` es el termino de la Fase 4: la mora que "Cambiar fecha" metio
       // dentro de la cuota transitoria. No vive en ninguna fila En Mora --se borraron-- pero
       // se debe igual, asi que entra en el total sin depender del checkbox.
-      const esperado = Math.max(0, a.capitalPendiente + a.intMora + a.moraConsolidada + a.interesDevengado - a.partialPend);
+      // Y la cuota que vence HOY (2026-12-17): todavia 'Pendiente', su interes entra solo. Sacado de las
+      // filas, no del helper.
+      const deHoy = lp.filter(function (p) { return !esAbono(p) && p.estadoPago === 'Pendiente' && p.fechaPago <= '2026-07-31'; })
+        .reduce(function (s, p) { return s + Math.round(p.interesPeriodo); }, 0);
+      if (deHoy > 0) conCuotaHoy++;
+      const esperado = Math.max(0, a.capitalPendiente + a.intMora + deHoy + a.moraConsolidada + a.interesDevengado - a.partialPend);
       if (a.total !== esperado) {
         formulaMal.push({ id: l.id, nombre: l.nombre, total: a.total, esperado,
                           cap: a.capitalPendiente, intMora: a.intMora,
@@ -912,8 +923,9 @@ function main() {
     console.log(`   activos evaluados: ${evaluados} | con cuotas en mora: ${conMora} | con interes de proximo mes aplicable: ${conProxMes}`);
 
     R.check(`el total nunca es negativo (${evaluados} activos)`, neg.length === 0, muestra(neg));
-    R.check('total === capitalPendiente + intMora + moraConsolidada + interesDevengado - partialPend (parciales restados UNA vez)',
+    R.check('total === capitalPendiente + intMora + la cuota que vence hoy + moraConsolidada + interesDevengado - partialPend (parciales restados UNA vez)',
       formulaMal.length === 0, muestra(formulaMal));
+    R.check('ANTI-VACIO: hay activos con una cuota que vence hoy (' + conCuotaHoy + ')', conCuotaHoy >= 2);
     R.check('capitalPendiente = origCOP - capital de Pagadas (la mora no resta capital)',
       capMal.length === 0, muestra(capMal));
     R.check(`con incluyeProxMes el total sube exactamente intProxMes (${conProxMes} prestamos)`,
@@ -986,7 +998,7 @@ function main() {
       // transitoria, cargando la mora de las cuotas vencidas que el endpoint borro.
       const MORA_CONS = 191919;
       const trans = Object.assign({}, reg, {
-        id: String(base.id) + '-9101', cuotaN: 9101, estadoPago: 'Pendiente', partialPaid: 0,
+        id: String(base.id) + '-9101', cuotaN: 9101, estadoPago: 'Pendiente', partialPaid: 0, fechaPago: '2026-08-31',
       });
       const conTrans = Object.assign({}, base, { modalidad: 'Intereses', periodoIrregularN: 9101,
         periodoIrregularDesde: base.fechaInicio, periodoIrregularMora: MORA_CONS });

@@ -405,7 +405,7 @@ export function DeudorPanel(props){
              h('div', { key: 's', className: 'dp-fig-s' }, m.enMora.length + ' cuota' + (m.enMora.length > 1 ? 's' : '') + ' · la más vieja hace ' + m.moraDias + ' días')]
           : [h('div', { key: 'v', className: 'dp-fig-v', style: { color: 'var(--green)' } }, 'Al día'), h('div', { key: 's', className: 'dp-fig-s' }, 'ninguna cuota vencida')]),
       h('div', { className: 'dp-fig' }, h('div', { className: 'dp-fig-l' }, 'Liquidar hoy'), h('div', { className: 'dp-fig-v mono', style: { color: 'var(--yellow)' } }, fmt(L.total)), dpUsd(m, L.total),
-        h('div', { className: 'dp-fig-s' }, 'capital' + (L.intMora > 0 ? ' + intereses en mora' : '') + (L.moraConsolidada > 0 ? ' + mora consolidada' : '') + (L.cargaPendiente > 0 ? ' + intereses de la unificación' : '') + (m.dv ? ' + interés devengado' : '') + (L.partialPend > 0 ? ' − abonos parciales' : ''))));
+        h('div', { className: 'dp-fig-s' }, 'capital' + (L.intMora > 0 ? ' + intereses en mora' : '') + (L.interesHoy > 0 ? (L.cuotasHoy[0].ganancia ? ' + ganancia pactada' : ' + interés de la cuota ' + L.cuotasHoy[0].cuotaN) + ', que vence hoy' : '') + (L.moraConsolidada > 0 ? ' + mora consolidada' : '') + (L.cargaPendiente > 0 ? ' + intereses de la unificación' : '') + (m.dv ? ' + interés devengado' : '') + (L.partialPend > 0 ? ' − abonos parciales' : ''))));
   } else if (m){
     var meses = m.fechaFin ? Math.max(0, Math.round((new Date(m.fechaFin + 'T12:00:00') - new Date(l.fechaInicio + 'T12:00:00')) / (30.44 * 864e5))) : null;
     acciones = h('div', { className: 'dp-acc' },
@@ -450,7 +450,7 @@ export function DeudorPanel(props){
           M.ultimo && h('span', null, 'último pago ' + opCorta(M.ultimo.fecha) + ' · ' + fmt(M.ultimo.cop)))),
       h('div', { className: 'dp-head-acc' },
         // Del deudor, no de un prestamo: por eso va en la cabecera y no entre las acciones del credito.
-        // Lo abre App (`onReciboGeneral`): antes pregunta por el interes del periodo en curso.
+        // Lo abre App (`onReciboGeneral`): antes pregunta por el interes por adelantado.
         props.onReciboGeneral && puedeReciboGeneral(M.activos.map(function(x){ return x.loan; })) && h('button', { className: 'op-btn sm',
           title: 'Recibo de cobro general (PDF): lo vencido, lo que debe hoy y lo que le queda, y el estado de cada crédito',
           onClick: function(){ props.onReciboGeneral(d.nombre, M.activos.map(function(x){ return x.loan; })); } },

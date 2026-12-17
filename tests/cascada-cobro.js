@@ -91,6 +91,8 @@ function cargarCascada() {
   const pdfs = [];
   const sb = {
     console,
+    // El mismo reloj del servidor: desde 2026-12-17 la cascada mira que cuota vence HOY (Bug #106).
+    Date: global.Date,
     document: { documentElement: { getAttribute: () => 'light' } },
     window:   { electronAPI: { printPDF: (html, fname) => { pdfs.push({ html, fname }); } } },
   };
@@ -813,6 +815,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
 
     const { cargarFrontend } = require('./lib/load-frontend');
     const fe = cargarFrontend({ silenciarConsola: true });
+    fe.sandbox.Date = Date;   // el reloj congelado de esta suite
     const CobroModalReal   = fe.simbolos.CobroModal;
     const generateReciboH  = fe.simbolos.generateReciboCobro;
     const parseDecimalH    = fe.simbolos.parseDecimalInput;
@@ -1064,11 +1067,13 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
 
         // (b) incluirInteresMes: paso propio y rubro propio.
         const vMes = correrFusion(grande, 1500000, true, false);
-        const tieneMes = hayTexto(vMes.txts, /^Interés del mes · cuota #\d+$/);
+        // 2026-12-17: el paso, la casilla y el rubro nombran la cuota (antes "Interés del mes").
+        const cuotaMes = String((cobH.ctx.proximaCuota || {}).cuotaN);
+        const tieneMes = hayTexto(vMes.txts, new RegExp('^Interés de la cuota ' + cuotaMes + '$'));
         R.check('H (fusion) con `incluirInteresMes` aparece el paso del periodo en curso',
-          tieneMes, vMes.txts.filter(t => /Interés del mes/.test(t)).join(' | '));
+          tieneMes, vMes.txts.filter(t => /Interés de/.test(t)).join(' | '));
         if (tieneMes) {
-          const rMes = trasEtiqueta(vMes.txts, /^Interés del mes en curso$/);
+          const rMes = trasEtiqueta(vMes.txts, /^Interés de la cuota \d+, por adelantado$/);
           const rIntV = trasEtiqueta(vMes.txts, /^Intereses vencidos$/);
           const rTotV = trasEtiqueta(vMes.txts, /^Total aplicado$/);
           const rCapV = trasEtiqueta(vMes.txts, /^Capital de cuotas vencidas$/);
@@ -1081,7 +1086,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
         }
         // ANTI-TRIVIAL: sin el check, ese paso NO puede aparecer.
         R.check('H ANTI-TRIVIAL: sin el check no hay paso de interes del mes',
-          !hayTexto(correrFusion(grande, 1500000, false, false).txts, /^Interés del mes · cuota #\d+$/));
+          !hayTexto(correrFusion(grande, 1500000, false, false).txts, /^Interés de la cuota \d+$/));
 
         // (c) las opciones de recalculo dependen de que HAYA abono.
         const soloMora = r2H(cobH.mora / trmH).toFixed(2);
@@ -1939,6 +1944,181 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     srvO.close();
     R.check('O0 ANTI-VACIO: hay pagos que saldan la cuota y pagos que la dejan a medias', saldadas >= 2 && enParte >= 2, { saldadas, enParte });
     R.check('O1 el paso del recibo declara la deuda y el interes que el servidor registro, y el papel lo dice', malos.length === 0, malos.join('\n      '));
+  }
+
+  // ── P — LA CUOTA QUE VENCE HOY (2026-12-17, Bug #106) ──────────────────────
+  // La auto-mora la marca al dia siguiente: el dia del vencimiento sigue 'Pendiente' y la cascada no la veia,
+  // asi que lo que sobraba de las vencidas se iba a capital y la de hoy quedaba sin pagar. Ahora se cobra
+  // despues de las vencidas y antes del capital, sin marcarla en mora. El modal es el REAL, el servidor es el
+  // real, y lo que la ventana promete (pasos, cronograma, papeles) tiene que ser lo que queda guardado.
+  {
+    R.seccion('P — la cuota que vence hoy se cobra tras las vencidas y antes del capital (2026-12-17)');
+    const DB_P = copiaDeProduccion('cascada-cobro-p');
+    const PORT_P = 3983;
+    const srvP = http.createServer(require(path.join(REPO, 'backend', 'server.js'))(DB_P));
+    await new Promise(ok => srvP.listen(PORT_P, '127.0.0.1', ok));
+    const { cargarFrontend } = require('./lib/load-frontend');
+    const fe = cargarFrontend({ silenciarConsola: true }), X = fe.sandbox;
+    X.Date = Date;
+    const useOrig = X.useState;
+    const pintar = n => {
+      if (n === null || n === undefined || typeof n === 'boolean') return null;
+      if (typeof n === 'string' || typeof n === 'number') return String(n);
+      if (Array.isArray(n)) return n.map(pintar).filter(x => x !== null);
+      if (typeof n.type === 'function') return pintar(n.type(Object.assign({}, n.props, { children: n.children })));
+      return { tag: n.type, props: n.props, kids: (n.children || []).map(pintar).filter(x => x !== null) };
+    };
+    const txt = n => typeof n === 'string' ? n : Array.isArray(n) ? n.map(txt).join(' ') : n && n.kids ? n.kids.map(txt).join(' ') : '';
+    const nodos = (n, tag, out) => { out = out || []; if (Array.isArray(n)) n.forEach(x => nodos(x, tag, out)); else if (n && n.kids) { if (n.tag === tag) out.push(n); n.kids.forEach(x => nodos(x, tag, out)); } return out; };
+    const limpio = s => String(s).replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ');
+    const nombre = p => p.tipo === 'abono' ? 'abono' : p.esInteresMes ? 'interes' + p.cuotaN : (p.venceHoy ? 'hoy' : 'vencida') + p.cuotaN + (p.salda ? '' : '*');
+    const estadoP = async id => {
+      const pays = (await pedir('GET', '/api/payments', null, PORT_P)).json.filter(p => p.prestamoId === id);
+      return { loan: (await pedir('GET', '/api/loans', null, PORT_P)).json.find(l => l.id === id), pays };
+    };
+    let k = 0;
+    // Cuota 1 vencida (30-jun), cuota 2 que vence hoy (31-jul), y las demas por venir.
+    const nuevoP = async extra => {
+      const r = await pedir('POST', '/api/loans', Object.assign({ nombre: 'ZZ Hoy ' + (++k), cedula: '', telefono: '', moneda: 'COP', trmAcordada: 0,
+        montoOrigen: 3000000, montoCOP: 3000000, tasaMensual: 5, plazoMeses: 6, modalidad: 'Capital + Intereses', frecuencia: 'Mensual',
+        fechaInicio: '2026-05-31', diaPago: 31, estado: 'Activo', notas: '' }, extra), PORT_P);
+      return estadoP(r.json.id);
+    };
+    const USD_P = { moneda: 'USD', montoOrigen: 1600, trmAcordada: 3681, montoCOP: 1600 * 3681 };
+    // El modal real: lo que se teclea, las casillas y el arbol pintado.
+    const modal = (e, monto, o) => {
+      o = o || {};
+      const vals = [e.loan.moneda === 'USD' ? '' : String(monto), e.loan.moneda === 'USD' ? (+monto).toFixed(2) : '', e.loan.moneda === 'USD' ? String(Math.round(monto * 3600)) : '',
+        '2026-07-31', '', false, true, null, true, !!o.incluirInteresMes, !!o.omitirMora, o.modo || 'mantener', o.valor || ''];
+      let i = 0;
+      X.useState = init => { const v = i < vals.length && vals[i] !== undefined ? vals[i] : (typeof init === 'function' ? init() : init); i++; return [v, () => {}]; };
+      const arbol = pintar({ type: X.CobroModal, props: { loan: e.loan, pays: e.pays, onConfirm: () => Promise.resolve({ ok: true }), onClose: () => {} }, children: [] });
+      X.useState = useOrig;
+      return { arbol, t: limpio(txt(arbol)) };
+    };
+    const planDe = (e, monto, o) => planCascada(e.loan, e.pays, e.loan.moneda === 'USD'
+      ? { obligacionUSD: monto, cajaCOP: Math.round(monto * 3600), obligacionCOP: 0 } : { obligacionCOP: monto, obligacionUSD: 0, cajaCOP: monto }, o || {});
+    const fila = (e, n) => e.pays.find(p => p.cuotaN === n && !esAbono(p));
+
+    // P1 — el orden y el resultado guardado, contra el cronograma que la ventana promete.
+    for (const [etq, extra, adelante] of [['en pesos', {}, false], ['en dólares', USD_P, false], ['en pesos, con el interés de la cuota 3', {}, true]]) {
+      const e = await nuevoP(extra), esUSD = e.loan.moneda === 'USD', trm = +e.loan.trmAcordada;
+      const q1 = fila(e, 1), q2 = fila(e, 2);
+      R.check('P1 ' + etq + ' ANTI-VACIO: la cuota 1 en mora y la 2, que vence hoy, Pendiente',
+        q1.estadoPago === 'En Mora' && q2.estadoPago === 'Pendiente' && q2.fechaPago === hoy, [q1.estadoPago, q2.estadoPago, q2.fechaPago]);
+      const u = cop => esUSD ? Math.round(cop / trm * 100) / 100 : Math.round(cop);
+      const extraCap = esUSD ? 150 : 500000;
+      const monto = Math.round((u(q1.cuotaTotal) + u(q2.cuotaTotal) + extraCap) * 100) / 100;
+      const opts = { incluirInteresMes: adelante };
+      const plan = planDe(e, monto, opts);
+      R.eq('P1 ' + etq + ' el orden: la vencida, la de hoy' + (adelante ? ', el interés de la cuota 3' : '') + ' y lo que queda a capital',
+        plan.pasos.map(nombre).join(' > '), 'vencida1 > hoy2' + (adelante ? ' > interes3' : '') + ' > abono');
+      R.check('P1 ' + etq + ' ANTI-VACIO: antes ese dinero de la cuota 2 se iba a capital (cabía en el techo)', cobrableTotal(e.loan, e.pays).abonable > q2.cuotaTotal + plan.totales.abonoCapital);
+      const v = modal(e, monto, opts);
+      R.check('P1 ' + etq + ' la ventana la nombra «Cuota #2 · vence hoy» y no la llama vencida',
+        v.t.indexOf('Cuota #2 · vence hoy') !== -1 && !/Cuota #2 vencida/.test(v.t) && v.t.indexOf('Cuota #1 vencida') !== -1 && v.t.indexOf('Cuota 2 que vence hoy') !== -1, v.t.slice(0, 700));
+      // El cronograma de la ventana: filas de 6 celdas (#, vence, interes, capital, cuota, saldo).
+      const filasV = nodos(v.arbol, 'tr').map(tr => nodos(tr, 'td').map(td => limpio(txt(td)).trim())).filter(c => c.length === 6);
+      // La propuesta, desde su boton.
+      fe.captura.pdfs.length = 0;
+      const bot = nodos(v.arbol, 'button').filter(b => /Enviar propuesta al cliente/.test(txt(b)))[0];
+      if (bot) bot.props.onClick();
+      const prop = limpio(fe.captura.pdfs.length ? fe.captura.pdfs[0].html : '');
+      R.check('P1 ' + etq + ' la propuesta: «primero lo vencido y la cuota de hoy, luego el capital», y la cuota 2 «vence hoy»',
+        prop.indexOf('primero lo vencido y la cuota de hoy, luego el capital') !== -1 && /Cuota 2[^$]*vence hoy/.test(prop) && !/Cuota 2[^$]*venció/.test(prop), prop.slice(0, 900));
+
+      const est = await ejecutarPlan(e.loan.id, plan, hoy, 'cobro', PORT_P);
+      R.check('P1 ' + etq + ' el servidor acepta todos los pasos', est.ok && est.hechos.length === plan.pasos.length, est.error);
+      const d = await estadoP(e.loan.id);
+      R.check('P1 ' + etq + ' las cuotas 1 y 2 quedan Pagadas con su cuota de siempre',
+        [1, 2].every(n => fila(d, n).estadoPago === 'Pagado' && Math.round(fila(d, n).cuotaTotal) === Math.round(fila(e, n).cuotaTotal)), [1, 2].map(n => fila(d, n)));
+      const vivas = d.pays.filter(p => p.estadoPago === 'Pendiente').sort((a, b) => a.cuotaN - b.cuotaN);
+      const enV = cop => limpio(esUSD ? X.fmtUSD(Math.round(cop / trm * 100) / 100) : X.fmt(cop)).trim();
+      const uniV = cop => esUSD ? Math.round(cop / trm * 100) : Math.round(cop);
+      const fmtV = x => limpio(esUSD ? X.fmtUSD(x / 100) : X.fmt(x)).trim();
+      const esperadas = vivas.map(p => [String(p.cuotaN), enV(p.interesPeriodo), fmtV(uniV(p.cuotaTotal) - uniV(p.interesPeriodo)), enV(p.cuotaTotal), enV(p.saldoFinal)].join(' | '));
+      R.eq('P1 ' + etq + ' el cronograma que prometió la ventana es el que quedó guardado (' + vivas.length + ' cuotas, desde la 3)',
+        filasV.map(c => [c[0], c[2], c[3], c[4], c[5]].join(' | ')).join('\n'), esperadas.join('\n'));
+      R.check('P1 ' + etq + ' ANTI-VACIO: quedan 4 cuotas y la primera es la 3', vivas.length === 4 && vivas[0].cuotaN === 3 && filasV.length === 4, [vivas.length, filasV.length]);
+      // El recibo, con lo aplicado.
+      fe.captura.pdfs.length = 0;
+      X.generateReciboCobro(d.loan, d.pays, { fecha: hoy, pasos: est.hechos, pre: X.previoCobro(e.loan, e.pays), observaciones: '' });
+      const rec = limpio(fe.captura.pdfs[0].html);
+      R.check('P1 ' + etq + ' el recibo: la cuota 2 «saldada», vence (no «venció») el 31 de julio, y queda al día',
+        /Cuota 2 · saldada\s+vence el 31 de julio/.test(rec) && rec.indexOf('Quedaste al día') !== -1, rec.slice(0, 900));
+      if (adelante) R.check('P1 ' + etq + ' el recibo y la propuesta: «Interés de la cuota 3», por adelantado',
+        /Interés de la cuota 3\s+vence el 31 de agosto · por adelantado/.test(rec) && prop.indexOf('Interés de la cuota 3') !== -1 && v.t.indexOf('Interés de la cuota 3') !== -1, rec.slice(0, 900));
+      // El interes declarado en cada paso es el que la imputacion reconoce.
+      const difInt = est.hechos.filter(p => p.tipo === 'partial').filter(p => {
+        const desp = d.pays.find(x => x.id === p.payId), ant = e.pays.find(x => x.id === p.payId);
+        return Math.abs((imputarCobros(desp).totales.interes - imputarCobros(ant).totales.interes) - p.interes) > 1;
+      });
+      R.check('P1 ' + etq + ' el interés de cada paso es el que quedó registrado', difInt.length === 0, difInt);
+    }
+
+    // P2 — el dinero alcanza para la vencida y parte de la de hoy: no hay abono a capital.
+    {
+      const e = await nuevoP({}), q1 = fila(e, 1), q2 = fila(e, 2);
+      const plan = planDe(e, Math.round(q1.cuotaTotal) + 200000);
+      R.eq('P2 con lo justo para una parte de la de hoy, nada va a capital', plan.pasos.map(nombre).join(' > '), 'vencida1 > hoy2*');
+      R.eq('P2 y cubre primero su interés', plan.pasos[1].interes, Math.min(200000, Math.round(q2.interesPeriodo)));
+      const est = await ejecutarPlan(e.loan.id, plan, hoy, 'cobro', PORT_P), d = await estadoP(e.loan.id);
+      R.check('P2 la cuota 2 queda a medias, sin marcarse en mora', est.ok && fila(d, 2).estadoPago === 'Pendiente' && Math.round(fila(d, 2).partialPaid) === 200000, fila(d, 2));
+      // Y con ese abono encima, la ventana pide solo lo que falta de ella.
+      const cob = cobrableTotal(d.loan, d.pays);
+      R.eq('P2 lo que falta de la cuota de hoy', cob.venceHoy, Math.round(q2.cuotaTotal) - 200000);
+      R.eq('P2 el techo del cobro es capital + intereses exigibles: ni un peso más', cob.total,
+        3000000 - Math.round(q1.abonoCapital) + Math.round(q2.interesPeriodo) - 200000);
+    }
+
+    // P3 — saldar todo: el techo que anuncia la ventana es aceptado por el servidor y cierra el crédito.
+    for (const [etq, extra] of [['C+I', {}], ['solo intereses', { modalidad: 'Intereses', plazoMeses: 0 }], ['pago único', { modalidad: 'Pago Unico', tasaMensual: 0, plazoMeses: 1, gananciaFija: 240000, fechaDevolucion: '2026-07-31' }]]) {
+      const e = await nuevoP(extra), cob = cobrableTotal(e.loan, e.pays);
+      const plan = planDe(e, cob.total);
+      const est = await ejecutarPlan(e.loan.id, plan, hoy, 'cobro', PORT_P), d = await estadoP(e.loan.id);
+      const capRec = d.pays.filter(p => p.estadoPago === 'Pagado').reduce((s, p) => s + Math.round(p.abonoCapital), 0);
+      R.check('P3 ' + etq + ': pagar el total que se puede cobrar hoy cierra el crédito, capital exacto',
+        plan.ok && cob.venceHoy > 0 && est.ok && d.loan.estado === 'Finalizado' && capRec === 3000000 && d.pays.every(p => p.estadoPago === 'Pagado'),
+        { plan: plan.pasos.map(nombre), err: est.error, estado: d.loan.estado, capRec });
+      const L = X.computeLiquidacion(e.loan, e.pays, { hasta: hoy });
+      R.eq('P3 ' + etq + ': es el mismo total de Liquidar deuda', Math.round(cob.total), Math.round(L.total));
+      R.check('P3 ' + etq + ': un peso más no cabe', !planDe(e, cob.total + 1).ok);
+    }
+
+    // P4 — «destinar todo a capital»: ni las vencidas ni la de hoy, y la casilla del interés siguiente no aplica.
+    {
+      const e = await nuevoP({});
+      const plan = planDe(e, 500000, { omitirMora: true, incluirInteresMes: true });
+      R.eq('P4 todo a capital: ni la vencida, ni la de hoy, ni el interés de la siguiente', plan.pasos.map(nombre).join(' > '), 'abono');
+      const v = modal(e, 500000, { omitirMora: true });
+      R.check('P4 la ventana avisa que la de hoy queda sin pagar y esconde la casilla del interés siguiente',
+        v.t.indexOf('No cobrar las cuotas vencidas ni la que vence hoy — destinar todo a capital') !== -1 &&
+        v.t.indexOf('La que vence hoy queda sin pagar: mañana pasa a vencida.') !== -1 && v.t.indexOf('Cobrar el interés de la cuota 3') === -1, v.t.slice(-1200));
+      fe.captura.pdfs.length = 0;
+      nodos(v.arbol, 'button').filter(b => /Enviar propuesta al cliente/.test(txt(b)))[0].props.onClick();
+      const propT = limpio(fe.captura.pdfs.length ? fe.captura.pdfs[0].html : '');
+      R.check('P4 la propuesta: «Tus cuotas vencidas y la que vence hoy no se tocarían: se siguen debiendo»',
+        propT.indexOf('Tus cuotas vencidas y la que vence hoy no se tocarían: se siguen debiendo.') !== -1, propT.slice(0, 900));
+      const estT = await ejecutarPlan(e.loan.id, plan, hoy, 'cobro', PORT_P), dT = await estadoP(e.loan.id);
+      fe.captura.pdfs.length = 0;
+      X.generateReciboCobro(dT.loan, dT.pays, { fecha: hoy, pasos: estT.hechos, pre: X.previoCobro(e.loan, e.pays), observaciones: '' });
+      const recT = limpio(fe.captura.pdfs[0].html), LT = X.computeLiquidacion(dT.loan, dT.pays, { hasta: hoy });
+      R.check('P4 el recibo: «Para cancelar todo hoy» incluye el interés de la que vence hoy, lo dice, y vale hasta la víspera de la próxima',
+        estT.ok && LT.interesHoy > 0 && recT.indexOf('Para cancelar todo hoy ' + limpio(X.fmt(LT.total)).trim() + ' tu capital pendiente, lo vencido y el interés de la cuota que vence hoy') !== -1 &&
+        recT.indexOf('vale hasta el 30 ago') !== -1, recT.slice(0, 1800));
+      const n = modal(await nuevoP({}), 500000, {});
+      R.check('P4 ANTI-TRIVIAL: sin ella, la casilla está, con la cuota, sus fechas y que la de hoy no hay que marcarla',
+        n.t.indexOf('Cobrar el interés de la cuota 3') !== -1 && n.t.indexOf('Del 31 jul al 31 ago · empieza hoy (0 de 31 días)') !== -1 &&
+        n.t.indexOf('La cuota 2, que vence hoy, no hay que marcarla: se cobra antes, sola.') !== -1, n.t.slice(-1400));
+    }
+
+    // P5 — el aviso previo (cuotas por vencer que un recalculo absorberia) no pregunta por la que el cobro salda.
+    {
+      const appSrc = fs.readFileSync(path.join(REPO, 'public', 'js', 'app.js'), 'utf8');
+      R.check('P5 el pre-flight excluye las cuotas que este mismo cobro salda',
+        /_cuotasEnRiesgo\(pays,loanId\)\.filter\(function\(p\)\{\s*return !plan\.pasos\.some\(function\(x\)\{ return x\.payId===p\.id&&x\.salda; \}\); \}\)/.test(appSrc));
+    }
+    srvP.close();
   }
 
   srv.close();

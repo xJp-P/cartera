@@ -136,6 +136,11 @@ const pays  = db.prepare('SELECT * FROM payments').all();
 db.close();
 
 const FE  = cargarFrontend({ silenciarConsola: true });
+// El calendario del frontend, en la fecha de referencia del fixture (31-jul-2026): desde 2026-12-17 el cobro
+// y la liquidacion miran que cuota vence HOY, y los documentos no pueden depender del dia en que se corre.
+FE.sandbox.Date = class extends Date {
+  constructor(...args) { if (args.length === 0) super(2026, 6, 31, 12, 0, 0); else super(...args); }
+};
 const S   = FE.simbolos, CAP = FE.captura;
 const tema = t => FE.sandbox.document.documentElement.setAttribute('data-theme', t);
 const L = id => loans.find(x => x.id === id);

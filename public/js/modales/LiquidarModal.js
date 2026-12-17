@@ -7,8 +7,8 @@
 
 import { Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { computeLiquidacion, detalleInteresEnCurso, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre } from '../core/dominio.js';
-import { copToUsd, fmt, fmtD, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
+import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre } from '../core/dominio.js';
+import { copToUsd, fmt, fmtD, mayusIni, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
 import { opModalidad } from '../core/operacion.js';
 import { esAbono } from '../core/ids.js';
 import { generateEstadoLiquidacion } from '../pdf/estado-liquidacion.js';
@@ -101,11 +101,11 @@ export function LiquidarModal(props){
 
   var aplicaInteres=L.aplicaInteres;
   var mesTxt=fmt(L0.moraValorMes)+'/mes'+(L0.moraUniforme?'':' prom.');
-  // El rotulo del mes opcional depende de la modalidad (ver `etiquetaInteresMes`).
+  // El interes opcional se nombra por su cuota (ver `etiquetaInteresMes`).
   var lblExtra=etiquetaInteresMes(L);
   // Una fila con clase propia (la de lo condonado) toma su relleno de la hoja, no de la linea.
   function rowLine(label,sublabel,monto,color,cls){
-    return h('div',{className:cls,style:Object.assign({display:'flex',justifyContent:'space-between',alignItems:'flex-start',borderTop:'1px solid var(--bg3)'},cls?{}:{padding:'10px 0'})},
+    return h('div',{key:label,className:cls,style:Object.assign({display:'flex',justifyContent:'space-between',alignItems:'flex-start',borderTop:'1px solid var(--bg3)'},cls==='lqm-fila-cond'?{}:{padding:'10px 0'})},
       h('div',{style:{flex:1,paddingRight:8}},
         h('div',{style:{fontSize:12,color:'var(--text)',fontWeight:500}},label),
         sublabel&&h('div',{style:{fontSize:10,color:'var(--text3)',marginTop:2}},sublabel)),
@@ -191,6 +191,9 @@ export function LiquidarModal(props){
       L0.moraConsolidada>0&&rowLine('Intereses atrasados consolidados',
         'Vencidos antes del cambio de día de cobro · quedaron dentro de la cuota del '+fmtD(L0.moraConsolidadaFecha),
         L0.moraConsolidada,'var(--yellow)'),
+      // La cuota que vence HOY (2026-12-17): su interes entra solo, sin marcarla en mora ni depender de la
+      // casilla. Asi el total de hoy es el mismo de manana.
+      L0.cuotasHoy.map(function(c){ return rowLine(rotuloInteresHoy(c),mayusIni(detalleInteresHoy(c)),c.interes,'var(--yellow)','lqm-fila-hoy'); }),
       // Unificacion (post-4.0.0): los intereses de los prestamos viejos que este cobra en cuotas
       // aun no vencidas. Son deuda ya causada: se cobran siempre.
       L0.cargaPendiente>0&&rowLine('Intereses de la unificación',
@@ -204,11 +207,7 @@ export function LiquidarModal(props){
       // computeLiquidacion (antes y despues), asi que el desglose siempre suma el total.
       condonacion&&rowLine('Intereses condonados',subCond+(diario?' · por acuerdo con el cliente':' · por acuerdo'),-condonacion.condonado,'var(--purple)','lqm-fila-cond'),
       L0.partialPend>0&&rowLine('Abonos parciales','Ya recibidos',-Math.abs(L0.partialPend),'var(--blue)'),
-      L.incluyeProxMes&&rowLine(lblExtra,
-        L.periodoIrregular
-          ? L.diasCobrados+' de '+L.diasPeriodo+' días del periodo · '+cLoan.tasaMensual+'% mensual sobre el capital pendiente'
-          : detalleInteresEnCurso(L.frecuencia,cLoan.tasaMensual),
-        L.intProxMes,'var(--yellow)')),
+      L.incluyeProxMes&&rowLine(lblExtra,mayusIni(detalleInteresProx(L))+' · por adelantado',L.intProxMes,'var(--yellow)')),
     bloqueCond,
     // La casilla es compartida con CronogramaPdfModal (3.1.0): mismas palabras, misma cifra.
     // Con un periodo irregular en curso trae el campo de dias (3.2.0). Un credito abierto que se
@@ -244,7 +243,7 @@ export function LiquidarModal(props){
       : 'Al confirmar, las cuotas pendientes y en mora se marcarán como pagadas y el préstamo se cerrará.',
       condonacion?' Los '+money(condonacion.condonado)+' condonados quedan anotados en el préstamo y en el Historial; no cuentan como cobro.':''),
     h('button',{onClick:function(){_submitGuard(liqSending,setLiqSending,function(){
-        return onConfirm(cLoan.id,L.capitalPendiente,L.intExtra,{esperado:L.total,condonacion:condonacion,
+        return onConfirm(cLoan.id,L.capitalPendiente,L.intExtra,{esperado:L.total,interesDe:L.intExtra>0?interesProxTxt(L):'',condonacion:condonacion,
           condonar:condonacion?(diario?{monto:condonado}:{monto:condonado,cuotas:elegidas.map(function(p){return p.id;})}):null});});},
       disabled:liqSending||!!error,className:'btn-primary',style:{background:liqSending?'var(--bg3)':undefined,border:'1px solid '+(liqSending?'var(--border)':'transparent'),color:liqSending?'var(--text3)':undefined,cursor:liqSending?'not-allowed':'pointer',marginBottom:6}},
       liqSending?'Procesando...':'Confirmar liquidación · '+money(L.total)),
