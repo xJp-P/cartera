@@ -8,6 +8,8 @@
 // la frase cierra con las cifras que el mismo papel imprime.
 //
 //   A. Recibo de pago: de que esta hecho "Para cancelar todo hoy" y que cuotas se pagaron.
+//   B. Propuesta de abono: lo que promete de un prestamo CONGELADO (solo queda la cuota de cierre) y de
+//      uno de una sola cuota (con su ganancia pactada) es lo que el servidor deja tras ese cobro.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -116,6 +118,27 @@ const R = new Reporter('textos-pdf');
     return { id, pasos, loan: d.loan, pays: d.pays, html: emitir(() => S.generateReciboCobro(d.loan, d.pays, { fecha: HOY, pasos, pre, observaciones: '' })) };
   }
 
+  // La propuesta, desde la ventana REAL de cobro y su boton.
+  const pintar = n => {
+    if (n === null || n === undefined || typeof n === 'boolean') return null;
+    if (typeof n === 'string' || typeof n === 'number') return String(n);
+    if (Array.isArray(n)) return n.map(pintar).filter(x => x !== null);
+    if (typeof n.type === 'function') return pintar(n.type(Object.assign({}, n.props, { children: n.children })));
+    return { tag: n.type, props: n.props, kids: (n.children || []).map(pintar).filter(x => x !== null) };
+  };
+  const tx = n => typeof n === 'string' ? n : Array.isArray(n) ? n.map(tx).join(' ') : n && n.kids ? n.kids.map(tx).join(' ') : '';
+  const nodos = (n, t, o) => { o = o || []; if (Array.isArray(n)) n.forEach(x => nodos(x, t, o)); else if (n && n.kids) { if (n.tag === t) o.push(n); n.kids.forEach(x => nodos(x, t, o)); } return o; };
+  function proponer(id, monto, opts) {
+    const o = opts || {}, e = estado(id), usd = e.loan.moneda === 'USD', orig = X.useState;
+    const vals = [usd ? '' : String(monto), usd ? (+monto).toFixed(2) : '', usd ? String(Math.round(monto * 3600)) : '', HOY, '', false, true, null, true, !!o.incluirInteresMes, !!o.omitirMora, 'mantener', ''];
+    let i = 0, arbol;
+    X.useState = init => { const v = i < vals.length && vals[i] !== undefined ? vals[i] : (typeof init === 'function' ? init() : init); i++; return [v, () => {}]; };
+    try { arbol = pintar({ type: X.CobroModal, props: { loan: e.loan, pays: e.pays, onConfirm: () => Promise.resolve({ ok: true }), onClose: () => {} }, children: [] }); } finally { X.useState = orig; }
+    const b = nodos(arbol, 'button').filter(x => /Enviar propuesta/.test(tx(x)))[0];
+    return { ventana: sinEsp(tx(arbol)), html: emitir(() => { if (b) b.props.onClick(); }) };
+  }
+  const sinEsp = t => String(t).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+
   // ═══ A. EL RECIBO DE PAGO ════════════════════════════════════════════════════
   {
     R.seccion('A — recibo de pago: de qué está hecho «Para cancelar todo hoy» y qué cuotas se pagaron');
@@ -223,6 +246,64 @@ const R = new Reporter('textos-pdf');
       una.indexOf('Después sigue 1 cuota, que vence el 5 de abril de 2027.') !== -1 && docs.every(d => sinTags(d.html).indexOf('siguen 1 cuota') === -1) &&
       tx('al día, a ocho cuotas').indexOf('Después siguen 2 cuotas; la última vence el 5 de junio de 2027.') !== -1,
       [una.slice(una.indexOf('Después'), una.indexOf('Después') + 80), tx('al día, a ocho cuotas').match(/Después[^.]*\./)]);
+  }
+
+  // ═══ B. LA PROPUESTA DE ABONO ════════════════════════════════════════════════
+  {
+    R.seccion('B — propuesta de abono: congelado y de una sola cuota, contra lo que deja el servidor');
+    const congelado = async o => { const i = await alDia(o); await pedir('POST', '/api/loans/' + i + '/congelar', { desde: '2026-12-15', perdonar: false, observaciones: '' }); return i; };
+    const enMora = async o => { const i = await crear(Object.assign({}, MORA, o)); await pedir('POST', '/api/loans/' + i + '/congelar', { desde: '2026-12-15', perdonar: false, observaciones: '' }); return i; };
+    const PU = { modalidad: 'Pago Unico', tasaMensual: 0, montoOrigen: 2000000, gananciaFija: 300000, plazoMeses: 1, fechaInicio: '2026-11-20', fechaDevolucion: '2027-01-20' };
+    const PR = { modalidad: 'Prestamo', tasaMensual: 0, montoOrigen: 900000, plazoMeses: 1, fechaInicio: '2026-11-20', fechaDevolucion: '2027-01-20' };
+    const VENC = { fechaInicio: '2026-10-20', fechaDevolucion: '2026-12-10' };
+    const casos = [
+      ['congelado al día, todo a capital', congelado, {}, 500000],
+      ['congelado al día, con el interés de la de cierre', congelado, {}, 520000, { incluirInteresMes: true }],
+      ['congelado en dólares', congelado, USD, 120],
+      ['congelado con vencidas', enMora, {}, 1200000],
+      ['congelado con vencidas, todo a capital', enMora, {}, 400000, { omitirMora: true }],
+      ['pago único', crear, PU, 400000],
+      ['pago único en dólares', crear, Object.assign({}, PU, USD, { gananciaFija: 883440 }), 333.33],
+      ['pago único vencido', crear, Object.assign({}, PU, VENC), 400000],
+      ['pago único vencido, todo a capital', crear, Object.assign({}, PU, VENC), 400000, { omitirMora: true }],
+      ['préstamo sin interés', crear, PR, 100000],
+      ['préstamo sin interés vencido', crear, Object.assign({}, PR, VENC), 100000],
+    ];
+    const malas = []; let nC = 0, nU = 0, nG = 0, nCierre0 = 0;
+    for (const [nombre, hacer, o, monto, opts] of casos) {
+      const id = await hacer(o), antes = estado(id), pr = proponer(id, monto, opts), r = await cobrar(id, monto, opts);
+      const mon = S.rbMoneda(r.loan), T = tarjetas(pr.html), txt = sinTags(pr.html), quedan = r.pays.filter(p => !S.esAbono(p) && p.estadoPago !== 'Pagado');
+      const capReal = mon.uni(S.saldoConCaja(r.loan, r.pays)), muestraCap = Object.keys(T).some(k => T[k].v === capReal);
+      if (!muestraCap) malas.push(nombre + ': el capital que deja el servidor (' + capReal + ') no está en ' + JSON.stringify(T));
+      if (S.estaCongelado(antes.loan)) {
+        nC++;
+        if (!T.Capital) malas.push(nombre + ': sin la tarjeta Capital');
+        ['Quedaría un solo pago', 'Si sigues con tus cuotas', 'Así quedarían tus cuotas', 'Tu próxima cuota'].forEach(x => { if (txt.indexOf(x) !== -1) malas.push(nombre + ': dice «' + x + '»'); });
+        const cierre = quedan.filter(p => S.cierreDeCuota(r.loan, p.cuotaN) && p.estadoPago === 'Pendiente')[0], falta = cierre ? S.pendCuota(cierre) : 0;
+        if (falta > 0 ? !T['Tu cuota de cierre'] || T['Tu cuota de cierre'].v !== mon.uni(falta) : !!T['Tu cuota de cierre']) malas.push(nombre + ': la de cierre queda en ' + falta + ' y dice ' + JSON.stringify(T['Tu cuota de cierre']));
+        if (!falta) nCierre0++;
+        if (falta > 0 && T['Tu cuota de cierre'] && T['Tu cuota de cierre'].s.indexOf('10 días de interés antes de congelar') === -1) malas.push(nombre + ': no dice los días de la de cierre: ' + T['Tu cuota de cierre'].s);
+        if (txt.indexOf('tu capital se sigue debiendo') === -1) malas.push(nombre + ': no dice que el capital se sigue debiendo');
+      } else {
+        nU++;
+        const falta = quedan.reduce((a, p) => a + S.pendCuota(p), 0), c = T['Quedaría un solo pago'];
+        if (!c || c.v !== mon.uni(falta)) { malas.push(nombre + ': queda un pago de ' + falta + ' y dice ' + JSON.stringify(c)); continue; }
+        const g = new RegExp('capital ' + MONTO + ' \\+ ganancia pactada ' + MONTO).exec(c.s);
+        // Lo abonado a un pago vencido cubre primero su ganancia (art. 1653): puede no quedar ninguna.
+        const gan = mon.uni(falta) - capReal;
+        if (!!g !== gan > 0 || (g && (aU(g[1]) !== capReal || aU(g[1]) + aU(g[2]) !== c.v))) malas.push(nombre + ': ganancia por cobrar ' + gan + ' y dice: ' + c.s);
+        if (g) nG++;
+        const venc = quedan[0].estadoPago === 'En Mora';
+        if (c.s.indexOf(venc ? 'venció el 10 dic' : 'vence el 20 ene 2027') === -1) malas.push(nombre + ': sin su fecha: ' + c.s);
+        if (/cuotas? vencida|una cuota antes|Seguirían vencidos/.test(txt)) malas.push(nombre + ': habla de cuotas donde hay un solo pago: ' + txt.slice(0, 700));
+      }
+    }
+    R.check('B0 ANTI-VACIO: congelados (uno con la de cierre ya pagada) y de una sola cuota, con y sin ganancia', nC === 5 && nU === 6 && nG >= 3 && nCierre0 >= 1, { nC, nU, nG, nCierre0 });
+    R.check('B1 la propuesta dice lo que el servidor deja: la cuota de cierre y el capital (congelado) o el único pago, con su ganancia', malas.length === 0, malas.join('\n'));
+    // ANTI-TRIVIAL: en un prestamo de cuotas que corre, todo sigue igual.
+    const n = await alDia(), pn = tarjetas(proponer(n, 500000).html), tn = sinTags(proponer(n, 500000).html);
+    R.check('B2 ANTI-TRIVIAL: un préstamo de cuotas sin congelar conserva «Tu próxima cuota», «Si sigues con tus cuotas» y su tabla',
+      !!pn.Capital && !!pn['Tu próxima cuota'] && !!pn['Si sigues con tus cuotas'] && tn.indexOf('Así quedarían tus cuotas') !== -1 && tn.indexOf('no tienes cuotas vencidas') !== -1, pn);
   }
 
   await new Promise(ok => srv.close(() => ok()));

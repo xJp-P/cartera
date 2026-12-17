@@ -2710,7 +2710,7 @@ function loansDelCaso(caso) {
   R.check('V17 Capital $ 2.000.000 (antes $ 3.000.000), el interés de cada mes cuando se descongele y el congelamiento',
     /Capital\s*\$\s2\.000\.000\s*antes \$\s3\.000\.000/.test(tPB) &&
     /Interés de cada mes\s*\$\s200\.000\s*cuando se descongele · antes \$\s300\.000/.test(tPB) &&
-    /Tu crédito está\s*congelado\s*desde el 20 de julio de 2026: mientras siga así no corren intereses\./.test(tPB), tPB.slice(0, 900));
+    /Tu crédito está\s*congelado\s*desde el 20 de julio de 2026: mientras siga así no corren intereses ni se generan cuotas; tu capital se sigue debiendo\./.test(tPB), tPB.slice(0, 900));
   // Todo a capital PASANDO POR ALTO lo vencido (`omitirMora`, el acuerdo del art. 1653): la frase no puede
   // decir «no tienes cuotas vencidas», y la nota dice cuanto seguiria vencido.
   const planPC = S.planCascada(pP.loanN, lpP, { obligacionCOP: 1000000, cajaCOP: 1000000, obligacionUSD: 0 }, { omitirMora: true });

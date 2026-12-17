@@ -122,7 +122,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
   // exactas se puede leer como comprobante de algo ya pagado.
   var aviso = '<div class="pa-aviso"><b>Es una propuesta, no un comprobante.</b> No se ha registrado ningún pago: ' +
     'tu crédito sigue como está hasta que abones. Los valores corresponden al ' + rbLarga(fechaProp) +
-    (quedanPorVencer ? '; si vence una cuota antes de que abones, el reparto cambia.' : '.') + '</div>';
+    (!quedanPorVencer ? '.' : unico ? '; si tu pago vence antes de que abones, el reparto cambia.' : '; si vence una cuota antes de que abones, el reparto cambia.') + '</div>';
 
   // ── Como se aplicaria: primero lo vencido, luego el capital (art. 1653) ──
   var moraTras = Math.max(0, Math.round(+proy.moraTras || 0));
@@ -131,8 +131,9 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
   if (soloAbono) {
     // El monto ya esta arriba: aqui no se repite.
     aplicacion = '<div class="r-sec"><div class="r-sec-t">Cómo se aplicaría</div><div class="pa-frase">Todo iría a <b>abono de capital</b>' +
-      (moraTras > 0 ? '. Tus cuotas vencidas' + (hoyFuera ? ' y la que vence hoy' : '') + ' no se tocarían: se siguen debiendo.'
-        : hoyFuera ? '. Tu ' + (unico ? 'pago' : 'cuota ' + hoyFuera.cuotaN) + ', que vence hoy, no se tocaría: se sigue debiendo.' : ': no tienes cuotas vencidas.') + '</div></div>';
+      (unico && moraTras > 0 ? '. Lo que falte de tu préstamo sigue vencido.'
+        : moraTras > 0 ? '. Tus cuotas vencidas' + (hoyFuera ? ' y la que vence hoy' : '') + ' no se tocarían: se siguen debiendo.'
+        : hoyFuera ? '. Tu ' + (unico ? 'pago' : 'cuota ' + hoyFuera.cuotaN) + ', que vence hoy, no se tocaría: se sigue debiendo.' : unico ? ': tu pago aún no vence.' : ': no tienes cuotas vencidas.') + '</div></div>';
   } else {
     var fechaV = function(f){ return f ? (String(f).slice(0, 4) !== anio ? rbLarga(f) : rbMedia(f)) : ''; };
     var guion = '<span class="muted">—</span>';
@@ -184,7 +185,28 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
     if (r > 0) tar.push(rbTarjeta('', 'Interés de cada ' + cada, money(Math.round(capD * r)),
       (cong ? 'cuando se descongele · ' : '') + 'antes ' + money(Math.round(capA * r))));
   }
-  if (!saldado && esCI && filas.length) {
+  // CONGELADO (2026-12-17): lo unico por vencer es la cuota de CIERRE, los dias de interes de antes de
+  // congelar. El capital NO vive en ninguna cuota: "Quedaria un solo pago $34.931" bajo $3.691.685 de
+  // capital era falso, y "Si sigues con tus cuotas" anunciaria menos deuda de la que hay.
+  if (!saldado && esCI && cong) {
+    var cierreP = filas.length ? cierreDeCuota(loan, filas[0].cuotaN) : null;
+    if (aPagarProx > 0) tar.push(rbTarjeta('', 'Tu cuota de cierre', aPagarTxt, [
+      filas[0].fecha ? 'vence el ' + rbCorta(filas[0].fecha, anio) : '',
+      cierreP && cierreP.dias > 0 ? rbPlural(cierreP.dias, 'día', 'días') + ' de interés antes de congelar' : 'los días de interés antes de congelar',
+      abonadoProx > 0 ? 'ya con ' + money(abonadoProx) + ' abonados' : ''].filter(Boolean).join(' · ')));
+  }
+  // PRESTAMO DE UNA SOLA CUOTA: el motor no arma un cronograma, pero lo que queda es exacto: cada peso
+  // abonado baja un peso de ese pago (la ganancia pactada no cambia). `pendAntes` trae lo que falta hoy.
+  if (!saldado && unico && Array.isArray(proy.pendAntes) && tieneCap) {
+    var faltaA = proy.pendAntes.reduce(function(s, x){ return s + x; }, 0);
+    var faltaD = Math.max(0, faltaA - totalU), gan = Math.max(0, uni(faltaD) - uni(capD));
+    var suCuota = lp.filter(function(p){ return !esAbono(p) && p.estadoPago !== 'Pagado'; })[0] || null;
+    var venceU = suCuota ? (suCuota.estadoPago === 'En Mora' ? 'venció el ' : 'vence el ') + rbCorta(suCuota.fechaPago, anio) : '';
+    if (faltaD > 0) tar.push(rbTarjeta('', 'Quedaría un solo pago', money(faltaD), [
+      gan > 0 ? 'capital ' + money(capD) + ' + ganancia pactada ' + fmtUni(gan) : '', venceU,
+      uni(faltaA) !== uni(faltaD) ? 'antes ' + money(faltaA) : ''].filter(Boolean).join(' · ')));
+  }
+  if (!saldado && esCI && !cong && filas.length) {
     // Lo que habria que girar en la proxima cuota (si ya trae dinero encima, el neto), y lo que
     // hoy habria que girar en esa misma cuota.
     var proxHoy = pendHoy[0] ? Math.max(0, Math.round(pendHoy[0].cuotaTotal || 0) - Math.round(pendHoy[0].partialPaid || 0))
@@ -218,17 +240,18 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
   }
   var notas = '';
   if (saldado) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Con este abono tu crédito quedaría <b>totalmente pagado</b>.</span></div>';
-  else if (moraTras > 0) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Seguirían vencidos <b>' + money(moraTras) +
-    '</b>' + (pendHoy.length ? ': se cobran antes que tu próxima cuota.' : ': se siguen debiendo.') + '</span></div>';
+  else if (moraTras > 0 && !unico) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Seguirían vencidos <b>' + money(moraTras) +
+    '</b>' + (pendHoy.length ? ': se cobran antes que tu ' + (cong ? 'cuota de cierre' : 'próxima cuota') + '.' : ': se siguen debiendo.') + '</span></div>';
   if (cong) notas += '<div class="r-tip">' + RB_ICONO_TIP + '<span>Tu crédito está <b>congelado</b> desde el ' + rbLarga(cong.desde) +
-    ': mientras siga así no corren intereses.</span></div>';
+    ': mientras siga así no corren intereses ni se generan cuotas' + (capD > 0 ? '; tu capital se sigue debiendo' : '') + '.</span></div>';
   var queda = (tar.length || notas) ? '<div class="r-sec"><div class="r-sec-t">Así quedaría tu crédito</div>' +
     (tar.length ? rbRejilla(tar) : '') + notas + '</div>' : '';
 
   // ── Asi quedarian tus cuotas: el cronograma PROYECTADO ──
   // Las columnas de siempre, con el capital reconciliado en la moneda visible (Bug #31).
+  // Congelado no hay tabla: su unica fila es la cuota de cierre, que ya esta en su tarjeta.
   var crono = '';
-  if (filas.length) {
+  if (filas.length && !cong) {
     var conAnio = filas.some(function(f){ return f.fecha && String(f.fecha).slice(0, 4) !== anio; });
     var fechaFila = function(f){ return f ? (conAnio ? rbLarga(f) : rbMedia(f)) : '—'; };
     crono = '<div class="r-sec"><div class="r-sec-t">Así quedarían tus cuotas</div><table class="r-t"><thead><tr>' +
@@ -256,7 +279,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
            : (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') !== 'light');
   var C = rbPaleta(dark);
   var html = ['<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Propuesta de abono</title><style>']
-    .concat(rbCss(C)).concat(paCss(C, filas.length > 0 && abonadoProx > 0)).concat(['</style></head><body>' + RB_MARCO_ABRE,
+    .concat(rbCss(C)).concat(paCss(C, filas.length > 0 && !cong && abonadoProx > 0)).concat(['</style></head><body>' + RB_MARCO_ABRE,
       rbCabecera('Propuesta de abono', codigo, emision), hero, aviso, aplicacion, queda, crono, pie,
       RB_MARCO_CIERRA + '</body></html>']).join('');
 
