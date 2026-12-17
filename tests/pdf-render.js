@@ -773,9 +773,20 @@ const CASOS = [
     // Post-4.0.0 (punto 4 del PO): "Tu deuda hoy" con sus tres cifras (Vencido · Debes hoy · Si sigues
     // con tus cuotas) reemplaza a "Tus opciones de pago"; las cifras del prototipo no cambiaron.
     contiene: ['Recibo de cobro general', 'Para ponerte al día', '3 cuotas vencidas', 'Tu deuda hoy', 'Si sigues con tus cuotas',
-               '<b>Debes hoy</b> = capital', 'te ahorrarías', 'Para quedar al día y pagar también la próxima cuota', 'Lo que está vencido',
+               '<span>-</span><div><b>Debes hoy</b> = capital', 'te ahorrarías', 'Lo que está vencido',
                'de eso, intereses', 'válido hasta el', 'Así va tu crédito', 'abono a capital', 'Cómo pagar', 'no certifica ningún pago', 'CG-'],
-    noContiene: ['Crédito 1', 'Recibimos tu pago', 'Estás al día', 'Tus opciones de pago', 'LO MÍNIMO', 'periodo en curso', 'por adelantado'] },
+    // Sin la casilla no hay linea de "quedar al dia y..." (2026-12-17): lo vencido ya esta arriba.
+    noContiene: ['Crédito 1', 'Recibimos tu pago', 'Estás al día', 'Tus opciones de pago', 'LO MÍNIMO', 'periodo en curso', 'por adelantado',
+                 'Para quedar al día y', 'adelantar también', 'siguiente pago'] },
+
+  // El mismo recibo CON la casilla del interes por adelantado (2026-12-17): la linea de adelantar dice que
+  // cuota es, cuando vence, cuanto interes lleva y cuando seria el pago que sigue.
+  { nombre: 'general-un-credito-con-interes', gen: 'generateReciboGeneral', tema: 'light', celdas: 4,
+    entrada: () => ({ loanIds: ['1776205975507jkph'], hasta: '2026-11-02', interesMes: true, tema: 'light' }),
+    ejecutar: () => S.generateReciboGeneral([L('1776205975507jkph')], pays, config.datos_pago, { hasta: '2026-11-02', interesMes: true }),
+    contiene: ['<span>-</span><div>Para quedar al día y adelantar también la cuota ', ' del 14 nov (incluye $', ' de interés): <b>$',
+               '</b>; así tu siguiente pago sería el 14 dic.', 'por adelantado', 'válido hasta el 14 nov'],
+    noContiene: ['pagar también', 'lo siguiente vence', 'Crédito 1'] },
 
   // ── Unificacion de prestamos (post-4.0.0): los 3 de Bruno (pesos) y los 2 de Gabriela (dolares).
   { nombre: 'unif-propuesta-repartir', gen: 'generatePropuestaUnificacion', tema: 'light', celdas: [4, 6],
@@ -830,9 +841,9 @@ const CASOS = [
     entrada: () => ({ loanIds: ['1773657323435hkkb', '1782151590658w66y'], hasta: '2026-11-02', tema: 'dark' }),
     ejecutar: () => S.generateReciboGeneral([L('1773657323435hkkb'), L('1782151590658w66y')], pays, config.datos_pago, { hasta: '2026-11-02' }),
     // Rediseño v4: con la app en tema oscuro, el oscuro de la app (el #0d1117 viejo ya no aparece).
-    contiene: ['Crédito 1', 'Crédito 2', 'en 2 créditos', 'Tu deuda hoy', 'r-deuda', '<td>Total</td>', 'Para quedar al día y pagar también',
+    contiene: ['Crédito 1', 'Crédito 2', 'en 2 créditos', 'Tu deuda hoy', 'r-deuda', '<td>Total</td>',
                'USD $', '--r-bg:#000000', '-2C-'],
-    noContiene: ['Así va tu crédito', '#0d1117', 'Tus opciones de pago', 'Liquidar tus créditos'] },
+    noContiene: ['Así va tu crédito', '#0d1117', 'Tus opciones de pago', 'Liquidar tus créditos', 'Para quedar al día y'] },
 
   // `Intereses` con muchas cuotas vencidas: desde post-4.1.5 van TODAS cuota por cuota (hasta
   // entonces las mas viejas se resumian en una fila, "4 a 8 · 5 cuotas", que el cliente no sabia
@@ -1838,12 +1849,19 @@ function loansDelCaso(caso) {
   // la cifra ya es otra: se suma su interes. Ahora vale hasta la vispera y dice por que sube; con la casilla
   // marcada, hasta el vencimiento. Se comprueba contra el propio modelo, dia por dia, en todos los deudores.
   const diaMas = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-  const malasV = []; let nV = 0, nMarc = 0, nHoyV = 0;
+  const malasV = [], malasK = []; let nV = 0, nMarc = 0, nHoyV = 0;
   for (const ls of Object.values(porNombre)) for (const hasta of ['2026-07-31', '2026-08-01', '2026-11-02']) {
     const total = (dia, im) => { const t = S.modeloReciboGeneral(ls, pays, { hasta: dia, interesMes: im }).liqT; return t.cop + '|' + t.usd; };
     const Mo = S.modeloReciboGeneral(ls, pays, { hasta }), v = S.vigenciaGeneral(Mo);
     const etq = ls[0].nombre.slice(0, 2) + '… ' + hasta;
     if (Mo.liqHoyT.cop || Mo.liqHoyT.usd) nHoyV++;
+    // El detalle de "Debes hoy" cuadra con su total, y su "capital" es el capital pendiente: el interes de la
+    // cuota que vence hoy va en su propio renglon. En pesos, exacto; en dolares el capital absorbe el redondeo.
+    [undefined, true].forEach(im => S.modeloReciboGeneral(ls, pays, { hasta, interesMes: im }).mods.forEach(m => {
+      if (m.liqCapU + m.liqIntU + m.liqHoyU + m.liqMesU - m.liqParcU !== m.liqU) malasK.push(etq + ': el detalle no suma el total');
+      const cap = m.mon.uni(m.liq.capitalPendiente);
+      if (Math.abs(m.liqCapU - cap) > (m.mon.esUSD ? m.venc.length + 3 : 0)) malasK.push(etq + ': el capital del detalle (' + m.liqCapU + ') no es el pendiente (' + cap + ')');
+    }));
     if (!v) { if (Mo.mods.some(m => m.prox && m.prox.fechaPago > hasta)) malasV.push(etq + ': hay cuotas por vencer y no dice hasta cuándo vale'); continue; }
     nV++;
     if (total(v.fecha) !== total(hasta)) malasV.push(etq + ': el ' + v.fecha + ' ya no vale lo mismo (' + total(hasta) + ' -> ' + total(v.fecha) + ')');
@@ -1857,7 +1875,92 @@ function loansDelCaso(caso) {
     }
   }
   R.check('O3 ANTI-VACIO: deudores con vigencia, con la casilla marcada y con una cuota que vence hoy', nV >= 15 && nMarc >= 6 && nHoyV >= 1, { vigencias: nV, marcadas: nMarc, venceHoy: nHoyV });
+  R.check('O3 el detalle de «Debes hoy» suma su total y su capital es el capital pendiente, también el día en que vence una cuota', malasK.length === 0, malasK.slice(0, 8).join('\n      '));
   R.check('O3 «Debes hoy» vale lo mismo todos los días que promete, y sube justo después; marcada, es lo que se deberá ese día', malasV.length === 0, malasV.slice(0, 8).join('\n      '));
+
+  // O4 (2026-12-17, reglas del PO) — LAS NOTAS. Cada punto va con su guion, como una lista; y "quedar al dia
+  // y adelantar la cuota que sigue" solo se dice si se marco cobrar su interes por adelantado. Lo que esa
+  // linea promete se comprueba PAGANDO: con esas cuotas saldadas, el total es lo que se pago y la proxima
+  // cuota del deudor es la que la linea anuncia. Casillas: ninguna, todas y, con varios creditos, una sola.
+  const notasDe = html => ((/<div class="r-notas">([\s\S]*?)<\/div><\/div><\/div><\/div>/.exec(html) || [, ''])[1] + '</div></div>');
+  const itemsDe = html => (notasDe(html).match(/<div class="r-nota( r-orden)?"><span>-<\/span><div>[\s\S]*?<\/div><\/div>/g) || []);
+  const cortaO = (iso, ref) => S.rbCorta(iso, ref.slice(0, 4));
+  const malasN = []; let nSin = 0, nCon = 0, nParte = 0, nHoyN = 0, nFin = 0, nAbAd = 0, nSoloInt = 0;
+  const probarNotas = (ls, P, hasta, im, etq) => {
+    CAP.pdfs.length = 0;
+    S.generateReciboGeneral(ls, P, '', { hasta, interesMes: im });
+    const html = CAP.pdfs.length === 1 ? sinMarco(CAP.pdfs[0].html) : '';
+    const items = itemsDe(html);
+    // Nada fuera de la lista: quitar los puntos deja el bloque vacio.
+    const resto = items.reduce((t, x) => t.replace(x, ''), notasDe(html)).replace(/<\/div>/g, '').trim();
+    if (items.length < 2 || resto) malasN.push(etq + ': las notas no son una lista con guiones (' + items.length + ' puntos, fuera: ' + resto.slice(0, 80) + ')');
+    const vis = items.map(sinTags), ad = vis.filter(t => /adelantar (también )?la cuota/.test(t));
+    if (vis.some(t => /pagar también|lo siguiente vence/.test(t))) malasN.push(etq + ': vuelve la línea vieja');
+    const marcado = l => im === true || !!(im && im[l.id]);
+    const Mn = S.modeloReciboGeneral(ls, P, { hasta, interesMes: im });
+    const marcas = Mn.mods.filter(m => marcado(m.l) && m.liqMesU > 0);
+    if (!marcas.length) {
+      nSin++;
+      if (ad.length || vis.some(t => /Para quedar al día|siguiente pago/.test(t))) malasN.push(etq + ': sin la casilla no debe decir cuánto cuesta adelantar: ' + ad.join(' | '));
+      return;
+    }
+    nCon++;
+    if (marcas.length < Mn.mods.length) nParte++;
+    if (ad.length !== 1) { malasN.push(etq + ': con la casilla debe haber UNA línea de adelantar (' + ad.length + ')'); return; }
+    // Las cuotas que se pagan, buscadas en las filas: lo vencido, lo que vence hoy y la que se adelanta.
+    const ids = new Set(), tot = { cop: 0, usd: 0 };
+    const paga = (l, p) => { ids.add(p.id); tot[l.moneda === 'USD' ? 'usd' : 'cop'] += S.rbMoneda(l).uni(S.pendCuota(p)); };
+    ls.forEach(l => {
+      const vivas = P.filter(p => p.prestamoId === l.id && S.esCuotaRegular(p) && p.estadoPago !== 'Pagado' && S.pendCuota(p) > 0)
+        .sort((a, b) => a.fechaPago < b.fechaPago ? -1 : 1);
+      vivas.filter(p => p.fechaPago <= hasta || p.estadoPago === 'En Mora').forEach(p => { paga(l, p); if (p.fechaPago === hasta) { nHoyN++;
+        if (ad[0].indexOf('que vence hoy') === -1) malasN.push(etq + ': no nombra la cuota que vence hoy'); } });
+      const sig = vivas.filter(p => p.fechaPago > hasta && p.estadoPago !== 'En Mora')[0];
+      if (marcas.some(m => m.l === l)) {
+        paga(l, sig);
+        const M = S.rbMoneda(l).money, inter = S.pendienteDeCuota(sig).interes, ab = Math.round(sig.partialPaid || 0);
+        if (ab > 0) nAbAd++; else if (inter >= S.pendCuota(sig)) nSoloInt++;
+        const dice = 'la cuota ' + sig.cuotaN + (ls.length > 1 ? ' del crédito ' + (Mn.activos.indexOf(l) + 1) + ',' : '') + ' del ' + cortaO(sig.fechaPago, hasta) + ' (' +
+          (ab > 0 ? 'ya abonaste ' + sinTags(M(ab)) + (inter > 0 ? '; lo que falta incluye ' + sinTags(M(inter)) + ' de interés' : ' y su interés ya está pagado') : inter >= S.pendCuota(sig) ? 'solo interés: ' + sinTags(M(inter)) : 'incluye ' + sinTags(M(inter)) + ' de interés');
+        if (ad[0].indexOf(dice) === -1) malasN.push(etq + ': no dice «' + dice + '»: ' + ad[0]);
+      }
+    });
+    if (ad[0].indexOf(sinTags(Mn.monto(tot))) === -1) malasN.push(etq + ': el total no es ' + sinTags(Mn.monto(tot)) + ': ' + ad[0]);
+    // Se pagan: la proxima cuota del deudor es la que la linea anuncia (o no queda ninguna).
+    const P2 = P.map(p => ids.has(p.id) ? Object.assign({}, p, { estadoPago: 'Pagado', partialPaid: p.cuotaTotal }) : p);
+    const M2 = S.modeloReciboGeneral(ls, P2, { hasta });
+    if (M2.vencT.cop || M2.vencT.usd) malasN.push(etq + ': pagando eso no queda al día');
+    const prim = M2.mods.filter(m => m.prox).sort((a, b) => a.prox.fechaPago < b.prox.fechaPago ? -1 : a.prox.fechaPago > b.prox.fechaPago ? 1 : a.i - b.i)[0], sig2 = prim && prim.prox.fechaPago;
+    // Sin mas cuotas: se termina el credito, salvo en solo intereses (el capital se sigue debiendo; en la
+    // app siempre hay cuotas por delante, el fixture no las trae a esta fecha).
+    if (!sig2) { const queda = ls.some(l => l.modalidad === 'Intereses'); if (!queda) nFin++;
+      if ((ad[0].indexOf('con eso terminarías de pagar') !== -1) === queda || ad[0].indexOf('siguiente pago') !== -1) malasN.push(etq + ': no queda ninguna cuota: ' + ad[0]); }
+    else if (ad[0].indexOf('así tu siguiente pago sería el ' + cortaO(sig2, hasta) + (ls.length > 1 ? ' (crédito ' + (prim.i + 1) + ')' : '') + '.') === -1) malasN.push(etq + ': el siguiente pago es el ' + sig2 + ': ' + ad[0]);
+  };
+  for (const ls of Object.values(porNombre)) for (const P of (ls === multiCOP ? [pays, paysAb] : [pays])) for (const hasta of ['2026-07-31', '2026-08-01', '2026-11-02']) {
+    const etq = ls[0].nombre.slice(0, 2) + '… ' + hasta + (P === paysAb ? ' con abono' : '');
+    probarNotas(ls, P, hasta, undefined, etq + ' sin marcar');
+    probarNotas(ls, P, hasta, true, etq + ' marcado');
+    if (ls.length > 1) ls.forEach(l => probarNotas(ls, P, hasta, { [l.id]: true }, etq + ' marcado solo ' + l.id.slice(-3)));
+  }
+  // Los bordes que el fixture no trae: el dia en que vence una cuota, la ULTIMA cuota del credito y una
+  // cuota por adelantar que ya tiene un abono (menor y mayor que su interes).
+  {
+    const l = L('1776205975507jkph');
+    const reg = pays.filter(p => p.prestamoId === l.id && S.esCuotaRegular(p)).sort((a, b) => a.cuotaN - b.cuotaN);
+    const ult = reg[reg.length - 1], antes = reg[reg.length - 2];
+    probarNotas([l], pays, antes.fechaPago, true, 'la última cuota, y hoy vence la anterior');
+    const sig = reg.filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > '2026-11-02')[0];
+    [0.5, 1.2].forEach(k => { const ab = Math.round(sig.interesPeriodo * k);
+      probarNotas([l], pays.map(p => p === sig ? Object.assign({}, p, { partialPaid: ab, montoCOPRecibido: ab, recibos: JSON.stringify([{ fecha: '2026-10-20', cop: ab }]) }) : p),
+        '2026-11-02', true, 'por adelantar con un abono de ' + k + ' veces su interés'); });
+    R.check('O4 el caso de la última cuota existe', !!ult && ult.fechaPago > antes.fechaPago, [antes && antes.fechaPago, ult && ult.fechaPago]);
+  }
+  R.check('O4 ANTI-VACIO: sin marcar, marcados, marcado uno de varios, cuota que vence hoy, última cuota, con un abono encima y solo interés',
+          nSin >= 15 && nCon >= 15 && nParte >= 2 && nHoyN >= 2 && nFin >= 1 && nAbAd >= 2 && nSoloInt >= 1,
+          { sinMarcar: nSin, marcados: nCon, unoDeVarios: nParte, venceHoy: nHoyN, ultima: nFin, conAbono: nAbAd, soloInteres: nSoloInt });
+  R.check('O4 las notas son una lista con guiones; la línea de adelantar sale solo con la casilla, dice qué cuota, su fecha y su interés, y pagar ese total deja al día hasta la fecha que anuncia',
+          malasN.length === 0, malasN.slice(0, 8).join('\n      '));
 }
 
 {

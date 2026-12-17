@@ -18,14 +18,14 @@
     ]
   },
   "valores": {
-    "bytes": 10611,
+    "bytes": 10848,
     "nFilas": 0,
     "nCeldas": 0,
     "celdasPorTr": [],
     "nMontos": 11,
     "hashMontos": "99780069beac44c68e9d6003c3193668f5ec6dae",
     "hashFname": "320212e5ade392f433d1cd14b87931c6c4fbd023",
-    "hashTexto": "290818732c26a52090b1232e272d21f3dbe1cd11",
+    "hashTexto": "a6cc935f5ab952cb41db929fff1f588eaec454fc",
     "clases": [
       "",
       "pagada",
@@ -40,8 +40,9 @@
       "r-logo",
       "r-marca",
       "r-monto",
+      "r-nota",
+      "r-nota r-orden",
       "r-notas",
-      "r-orden",
       "r-pagar",
       "r-pie",
       "r-pie-d",

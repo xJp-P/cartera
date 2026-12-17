@@ -1668,6 +1668,20 @@ async function seccionJ() {
     R.eq('J0 LA PROPIEDAD: el valor de liquidacion no se mueve con el cambio de dia',
       X.computeLiquidacion(l0, filasDe(S, id0), { hasta: HOY }).total, A0.total);
 
+    // J0b (2026-12-17, Bug #107) — EL CAPITAL DE UNA CUOTA VENCIDA NO RINDE. En Capital + Intereses con mora,
+    // los dias de la transitoria se cobran sobre el saldo de ESA cuota, no sobre todo el capital pendiente:
+    // elegir el periodo completo tiene que dar EXACTAMENTE el interes que la cuota trae del motor.
+    const idC = await crear(S, { nombre: 'J0b', montoOrigen: 8000000, montoCOP: 8000000, tasaMensual: 5,
+      plazoMeses: 8, modalidad: 'Capital + Intereses', fechaInicio: '2026-04-10', diaPago: 10 });
+    await recalcular(S);
+    await pagar(S, idC, 1);
+    const cdC = await pedir(S, 'POST', '/api/loans/' + idC + '/cambiar-dia-pago', { nuevoDia: 5 });
+    const lC = loanDe(S, idC), fC = filaDe(S, idC, 4);
+    const LC = X.computeLiquidacion(lC, filasDe(S, idC), { hasta: HOY, incluyeProxMes: true, diasProxMes: 999 });
+    R.check('J0b ANTI-VACIO: 2 cuotas vencidas con capital y la transitoria en curso es la 4',
+      cdC.status === 200 && LC.moraCount === 2 && LC.periodoIrregular && LC.prox.cuotaN === 4 && fC.saldoInicial < LC.capitalPendiente, { st: cdC.status, mora: LC.moraCount, saldo: fC.saldoInicial, cap: LC.capitalPendiente });
+    R.eq('J0b el periodo completo cobra el interes de esa cuota, no el de todo el capital pendiente', LC.intExtra, fC.interesPeriodo);
+
     R.seccion('J1 — un prestamo que un cambio de dia ANTERIOR a 3.5.0 dejo con mora consolidada');
     // Desde 3.5.0 el endpoint ya no consolida, pero la columna y su lectura siguen vivas para los
     // prestamos que la traen. Se arma ese estado heredado escribiendo lo que dejaba el endpoint

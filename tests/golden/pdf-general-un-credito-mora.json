@@ -24,7 +24,7 @@
     ]
   },
   "valores": {
-    "bytes": 11627,
+    "bytes": 11710,
     "nFilas": 5,
     "nCeldas": 20,
     "celdasPorTr": [
@@ -34,10 +34,10 @@
       4,
       4
     ],
-    "nMontos": 17,
-    "hashMontos": "ac2ded02dfb55493966f193389ab7d4860c2b697",
+    "nMontos": 16,
+    "hashMontos": "6259eff8b902c54a257a5a5f7baef216831ac403",
     "hashFname": "da3c8a05885158da3e44b693b85c6aa776fa79bf",
-    "hashTexto": "8d9136f82e730444775837c317de729c36a69f95",
+    "hashTexto": "1ca26a1faeaeb015db2617d6964f5d66bb615084",
     "clases": [
       "",
       "chip venc",
@@ -54,8 +54,9 @@
       "r-logo",
       "r-marca",
       "r-monto",
+      "r-nota",
+      "r-nota r-orden",
       "r-notas",
-      "r-orden",
       "r-pagar",
       "r-pie",
       "r-pie-d",
