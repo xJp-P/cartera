@@ -27,7 +27,7 @@
     ]
   },
   "valores": {
-    "bytes": 13399,
+    "bytes": 13367,
     "nFilas": 13,
     "nCeldas": 61,
     "celdasPorTr": [
@@ -45,10 +45,10 @@
       5,
       5
     ],
-    "nMontos": 38,
-    "hashMontos": "aa788922f497c884535d23a54b700f5f371d86f2",
+    "nMontos": 37,
+    "hashMontos": "f0f7247ed591abccd64648c078ee9b03d41d3020",
     "hashFname": "da3c8a05885158da3e44b693b85c6aa776fa79bf",
-    "hashTexto": "2d202bd25ad644978904f3c2bcbd379dc2f68fa3",
+    "hashTexto": "449fbdcebc557c9d5ce6f8ea742f9f70a9cddee3",
     "clases": [
       "",
       "chip venc",

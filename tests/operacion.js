@@ -1958,7 +1958,11 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       R.check('U3 el papel sin marcar: «sin el interés de la cuota ' + qSig.cuotaN + ' (vence el 31 ago)», con la de hoy en el detalle y hasta el 30',
         g0.indexOf('si liquidas todo hoy, sin el interés de la cuota ' + qSig.cuotaN + ' (vence el 31 ago)') !== -1 &&
         g0.indexOf('interés de la cuota ' + qHoy.cuotaN + ', que vence hoy, ' + junto(iHoy)) !== -1 &&
-        g0.indexOf('válido hasta el 30 ago: el 31 ago vence la cuota ' + qSig.cuotaN + ' y se suma su interés (' + junto(iSig) + ')') !== -1, g0.slice(0, 2200));
+        g0.indexOf('válido hasta el 30 ago (el 31 ago vence la cuota ' + qSig.cuotaN + ').') !== -1, g0.slice(0, 2200));
+      // Sin la casilla solo se cobra lo vencido: la nota avisa que cuota vence, sin su interes (decision del PO).
+      R.check('U3 sin marcar, ni el papel ni la ventana anuncian el interés de la cuota ' + qSig.cuotaN + ' («se suma su interés»)',
+        g0.indexOf('se suma') === -1 && rg.todo.indexOf('se suma') === -1 && rg.todo.indexOf('(el 31 ago vence la cuota ' + qSig.cuotaN + ').') !== -1,
+        { papel: (g0.match(/válido hasta[^.]*\./) || ['(nada)'])[0], ventana: (rg.todo.match(/vale hasta[^.]*\./) || ['(nada)'])[0] });
       R.check('U3 el papel marcado: «con el interés de la cuota ' + qSig.cuotaN + ' por adelantado», sus fechas y hasta el 31',
         g1.indexOf('si liquidas todo hoy, con el interés de la cuota ' + qSig.cuotaN + ' por adelantado') !== -1 &&
         g1.indexOf('interés de la cuota ' + qSig.cuotaN + ' (del 31 jul al 31 ago) por adelantado ' + junto(iSig)) !== -1 &&

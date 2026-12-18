@@ -87,7 +87,7 @@ export function ReciboGeneralModal(props){
         h('span', { className: 'rg-corr-tot' }, '+ ' + Mo.monto(posT))),
       conMes.length > 1 && conMes.map(fila)),
     h('div', { className: 'rg-nota' }, h(Ico, { name: 'clipboard', size: 15, sw: 2.2 }),
-      h('span', null, 'El recibo es un aviso de cobro: no registra nada. Lo que debe hoy vale ' + (vig ? 'hasta el ' + fmtD(vig.fecha) + (vig.motivo ? ': ' + vig.motivo : '') + '.' : 'para el ' + fmtD(hoy) + '.') +
+      h('span', null, 'El recibo es un aviso de cobro: no registra nada. Lo que debe hoy vale ' + (vig ? 'hasta el ' + fmtD(vig.fecha) + (vig.motivo ? ' (' + vig.motivo + ')' : '') + '.' : 'para el ' + fmtD(hoy) + '.') +
         // Un credito sin casilla (su plazo termina hoy, o de pago unico) cuya cuota vence hoy.
         Mo.mods.filter(function(m){ return m.liqHoyU > 0 && conMes.indexOf(m) === -1; }).map(function(m){
           var c = m.liq.cuotasHoy[0];

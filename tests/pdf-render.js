@@ -1849,7 +1849,7 @@ function loansDelCaso(caso) {
           malasO.length === 0, malasO.slice(0, 8).join('\n      '));
 
   // O3 (2026-12-17) — HASTA CUANDO VALE "DEBES HOY". Prometia el dia en que vence la proxima cuota, y ese dia
-  // la cifra ya es otra: se suma su interes. Ahora vale hasta la vispera y dice por que sube; con la casilla
+  // la cifra ya es otra: se suma su interes. Ahora vale hasta la vispera y avisa que cuota vence; con la casilla
   // marcada, hasta el vencimiento. Se comprueba contra el propio modelo, dia por dia, en todos los deudores.
   const diaMas = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
   const malasV = [], malasK = []; let nV = 0, nMarc = 0, nHoyV = 0;

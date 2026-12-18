@@ -158,8 +158,9 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
 }
 
 // ── HASTA CUANDO VALE "DEBES HOY" (2026-12-17) ───────────────────────────────
-// El primer dia que la cifra cambia manda, y se dice por que: ese dia vence una cuota y su interes se
-// suma. Lo usan el papel y su ventana. `null`: ninguna fecha la mueve (sin cuotas por vencer).
+// El primer dia que la cifra cambia manda, y se avisa que cuota vence ese dia (sin su interes: la tarjeta ya
+// dice que "Debes hoy" no lo lleva, y si la casilla no se marco solo se esta cobrando lo vencido; decision del
+// PO, 2026-12-17). Lo usan el papel y su ventana. `null`: ninguna fecha la mueve (sin cuotas por vencer).
 export function vigenciaGeneral(Mo) {
   var m = Mo.mods.filter(function(x){ return x.validoHasta; })
     .sort(function(a, b){ return String(a.validoHasta).localeCompare(String(b.validoHasta)) || a.i - b.i; })[0];
@@ -167,7 +168,7 @@ export function vigenciaGeneral(Mo) {
   var p = m.liq.prox, anio = Mo.hasta.slice(0, 4);
   var cual = (p.cierre ? 'la cuota de cierre' : p.ganancia ? 'el pago único' : 'la cuota ' + p.cuotaN) + (Mo.varios ? ' del crédito ' + (m.i + 1) : '');
   return { fecha: m.validoHasta, motivo: m.inclMes || p.interes <= 0 ? '' :
-    'el ' + rbCorta(p.hasta, anio) + ' vence ' + cual + ' y se suma ' + (p.ganancia ? 'la ganancia pactada' : 'su interés') + ' (' + m.mon.money(p.interes) + ')' };
+    'el ' + rbCorta(p.hasta, anio) + ' vence ' + cual };
 }
 // El interes por adelantado de un credito, con su cuota y sus fechas: "interés de la cuota 9 (del 14 dic al 14 ene 2027)".
 function interesMesDe(m, anio) { return interesProxTxt(m.liq, anio); }
@@ -246,7 +247,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
     (hay(Mo.detMesT) ? ' + ' + mesTxt + ' ' + monto(Mo.detMesT) : '') +
     (hay(Mo.detAdelT) ? ' − los ' + monto(Mo.detAdelT) + ' que ya adelantaste' + adelCual : '');
   // Si la vigencia termina HOY (2026-12-17), "válido hasta el 17 dic" se leia como un plazo: es solo por hoy.
-  var vigTxt = vige ? (String(vige.fecha) === String(hasta) ? 'válido solo por hoy' : 'válido hasta el ' + rbCorta(vige.fecha, anio)) + (vige.motivo ? ': ' + vige.motivo : '') : 'calculado al ' + rbCorta(hasta, anio);
+  var vigTxt = vige ? (String(vige.fecha) === String(hasta) ? 'válido solo por hoy' : 'válido hasta el ' + rbCorta(vige.fecha, anio)) + (vige.motivo ? ' (' + vige.motivo + ')' : '') : 'calculado al ' + rbCorta(hasta, anio);
   // "interés de la cuota 9": el de la casilla, para decir si "Debes hoy" lo lleva o no.
   function interesDeProx(m){ return 'i' + rotuloInteresProx(m.liq).slice(1); }
   var plazoMods = mods.filter(function(m){ return !m.esIndef && !m.cong; });
