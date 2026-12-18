@@ -7,7 +7,7 @@
 
 import { Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre } from '../core/dominio.js';
+import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre, textoDevengo, DV_PESOS } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD, mayusIni, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
 import { opModalidad } from '../core/operacion.js';
 import { esAbono } from '../core/ids.js';
@@ -201,8 +201,7 @@ export function LiquidarModal(props){
         L0.cargaPendiente,'var(--yellow)'),
       // Credito abierto: su interes NO vive en ninguna fila (se deriva del tiempo), asi
       // que sin esta linea el TOTAL incluia un devengo que el desglose no explicaba.
-      L0.esDiario&&L0.interesDevengado>0&&rowLine('Interés acumulado',L0.diasDevengados+' día(s) a '+fmt(L0.interesDia)+'/día'+
-        (L0.diasCongeladosDiario>0?' · sin '+L0.diasCongeladosDiario+' día(s) congelados':''),L0.interesDevengado,'var(--yellow)'),
+      L0.esDiario&&L0.interesDevengado>0&&rowLine('Interés acumulado',textoDevengo(L0.devengoDet,DV_PESOS),L0.interesDevengado,'var(--yellow)'),
       // Lo que se perdona, restando. La cifra es la diferencia de los dos totales calculados con
       // computeLiquidacion (antes y despues), asi que el desglose siempre suma el total.
       condonacion&&rowLine('Intereses condonados',subCond+(diario?' · por acuerdo con el cliente':' · por acuerdo'),-condonacion.condonado,'var(--purple)','lqm-fila-cond'),

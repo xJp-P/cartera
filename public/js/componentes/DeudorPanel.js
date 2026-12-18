@@ -17,7 +17,7 @@ import { FlujoCajaPanel } from './FlujoCajaPanel.js';
 import { GananciaBimonetaria, notaCOPGanancia } from './GananciaBimonetaria.js';
 import { CronogramaPdfModal } from '../modales/CronogramaPdfModal.js';
 import { esCondonada, condonadoDe, preguntaInteresMes, esDiario, pendCuota, pendienteDeCuota, faltaUSD, imputarCobros, dolaresPorPago,
-  estaCongelado, congeladoAbierto, congelamientosDe, cierreDeCuota, diasEntre } from '../core/dominio.js';
+  estaCongelado, congeladoAbierto, congelamientosDe, cierreDeCuota, diasEntre, explicaDevengo, textoDevengo, DV_PESOS } from '../core/dominio.js';
 import { cgPuedeCongelar, cgPrimeraCongelada } from '../core/congelar.js';
 import { copToUsd, fmt, fmtN, fmtUSD } from '../core/format.js';
 import { esAbono } from '../core/ids.js';
@@ -303,8 +303,7 @@ function DpExtras(p){
   var m = p.m, l = m.loan, out = [];
   if (m.dv) out.push(h('div', { key: 'dv', className: 'dp-card' }, h('div', { className: 'dp-card-t' }, 'Interés por días'),
     dpFila('Devengado por cobrar', fmt(m.dv.interesPendiente), dpUsd(m, m.dv.interesPendiente), 'var(--blue)',
-      m.dv.diasActivosDesdeUltimoCorte + ' día' + (m.dv.diasActivosDesdeUltimoCorte === 1 ? '' : 's') + ' × ' + fmt(Math.round(m.dv.capitalVivo * (+l.tasaMensual || 0) / 100 / 30)) + '/día' +
-        (m.dv.diasCongeladosDesdeUltimoCorte > 0 ? ' · ' + m.dv.diasCongeladosDesdeUltimoCorte + ' congelados sin interés' : '')),
+      textoDevengo(explicaDevengo(l, m.dv), DV_PESOS)),
     estaCongelado(l) && dpFila('Ritmo', 'En pausa', null, 'var(--blue)', 'congelado desde el ' + opCorta(l.congeladoDesde) + ': no corre interés'),
     dpFila('Último corte', m.dv.fechaUltimoCorte ? opCortaAnio(m.dv.fechaUltimoCorte) : 'sin cortes aún')));
   if (m.lotes){

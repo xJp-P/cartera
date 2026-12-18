@@ -1778,7 +1778,7 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       /Lo devengado hasta ese día \(\$ 5\.000 por cobrar\) se sigue debiendo\./.test(tAvDi) && /Puedes registrar un corte/.test(tAvDi), tAvDi);
     R.check('R15 «Descongelar» y «Registrar corte» a la vista; la figura y la tarjeta del devengo dicen que está en pausa',
       botones(dpDi.arbol, /^Descongelar$/).length === 1 && botones(dpDi.arbol, /^Registrar corte$/).length === 1 &&
-      /Interés devengado \$ 5\.000 congelado desde el 21 jul: no corre/.test(tDi) && /5 días × \$ 1\.000\/día · 10 congelados sin interés/.test(tDi) && /Ritmo congelado desde el 21 jul: no corre interés En pausa/.test(tDi), tDi.slice(0, 300));
+      /Interés devengado \$ 5\.000 congelado desde el 21 jul: no corre/.test(tDi) && /5 días x \$ 1\.000\/día, sin 10 días congelados/.test(tDi) && /Ritmo congelado desde el 21 jul: no corre interés En pausa/.test(tDi), tDi.slice(0, 300));
     const filasDi = nodos(conClase(dpDi.arbol, 'dp-crono')[0], n => /\b(dp-hielo|dp-crono-f)\b/.test(String(n.props && n.props.className || '')))
       .map(n => /\bdp-hielo\b/.test(n.props.className) ? 'franja' : 'corte');
     R.eq('R16 el cronograma de cortes: el corte del 16-jul y despues la franja del congelamiento (abierto, al final)', filasDi, ['corte', 'franja']);
@@ -1798,10 +1798,10 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
     const cmDi = montar(X.CorteModal, { loan: lDiC, pays: paysDi, onSave: () => Promise.resolve(null), onClose: () => {} }, []);
     const tCmDi = cmDi.todo.replace(/\u00a0/g, ' ');
     R.check('R17 el corte congelado: lo devengado son 5 días (sin los 10 congelados) y el aviso del congelamiento',
-      /por cobrar 5 día\(s\) x \$ 1\.000\/día · 10 día\(s\) congelados sin interés/.test(tCmDi) && /❄ Congelado desde el 21 de jul de 2026\./.test(tCmDi) &&
+      /por cobrar 5 días x \$ 1\.000\/día, sin 10 días congelados · último corte/.test(tCmDi) && /❄ Congelado desde el 21 de jul de 2026\./.test(tCmDi) &&
       /puedes cobrar lo devengado hasta ese día o abonar a capital/.test(tCmDi), tCmDi.slice(0, 400));
     const cmDiN = montar(X.CorteModal, { loan: lDi, pays: paysDi, onSave: () => Promise.resolve(null), onClose: () => {} }, []);
-    R.check('R17 ANTI-TRIVIAL: sin congelar, 15 días y sin aviso', /por cobrar 15 día\(s\) x \$ 1\.000\/día · último corte/.test(cmDiN.todo.replace(/\u00a0/g, ' ')) && cmDiN.todo.indexOf('Congelado desde') === -1);
+    R.check('R17 ANTI-TRIVIAL: sin congelar, 15 días y sin aviso', /por cobrar 15 días x \$ 1\.000\/día · último corte/.test(cmDiN.todo.replace(/\u00a0/g, ' ')) && cmDiN.todo.indexOf('Congelado desde') === -1);
     // La liquidacion del congelado: sin interes que adelantar, con el aviso en vez de la casilla.
     const Ldi = X.computeLiquidacion(lDiC, paysDi, { hasta: HOY });
     const chk = montar(X.CheckInteresMes, { L: Ldi, checked: false, onChange: () => {} }, []);

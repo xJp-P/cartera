@@ -17,8 +17,8 @@
 
 import { fmt, fmtD, copToUsd } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { estadoDiario, congeladoAbierto } from '../core/dominio.js';
-import { rbPaleta, rbTokens, rbImpresionPapel, rbIniciales, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
+import { estadoDiario, congeladoAbierto, explicaDevengo, textoDevengo } from '../core/dominio.js';
+import { rbPaleta, rbTokens, rbImpresionPapel, rbIniciales, rbMoneda, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
 import { nombrePdf, prestamoArchivo } from './nombres.js';
 
 // Descarta ""/null/undefined/"0" — sin esto salia "C.C. 0" en los documentos.
@@ -41,6 +41,8 @@ export function generateEstadoCuentaDiario(loan, allPays, opts) {
   var trm = loan.trmAcordada || 1;
   // USD protagonista: una linea por rubro, no COP+USD (doctrina v1.16.0).
   function money(cop){ return esUSD ? copToUsd(cop, trm) : fmt(cop); }
+  // Lo que resta lleva su signo; un cero no ("−$ 0" se lee como un error).
+  function menos(cop){ return (cop > 0 ? '&minus;' : '') + money(cop); }
 
   var dev = estadoDiario(loan, allPays, hasta);
   var cortes = (allPays || [])
@@ -89,13 +91,15 @@ export function generateEstadoCuentaDiario(loan, allPays, opts) {
       if (Math.round(+c.abonoCapital || 0) > 0) det.push('abono a capital ' + money(Math.round(+c.abonoCapital)));
       filas.push('<tr class="ev"><td colspan="4">Corte #' + c.cuotaN + ' &nbsp;&middot;&nbsp; ' +
         fmtD(c.fechaPago) + ' &nbsp;&middot;&nbsp; ' + (det.join(' + ') || 'sin movimiento') + '</td>' +
-        '<td class="n">&minus;' + money(Math.round(+c.interesPeriodo || 0)) + '</td></tr>');
+        '<td class="n">' + menos(Math.round(+c.interesPeriodo || 0)) + '</td></tr>');
     }
   });
   filas.push('<tr class="tot"><td colspan="3">Total devengado</td><td class="n">' +
              (diasCongTot > 0 ? (dev.diasTotales - diasCongTot) + ' días con interés' : dev.diasTotales + ' días') + '</td>' +
              '<td class="n">' + money(dev.interesDevengado) + '</td></tr>');
-  filas.push('<tr class="tot"><td colspan="4">Total cobrado</td><td class="n">&minus;' + money(dev.interesCobrado) + '</td></tr>');
+  filas.push('<tr class="tot"><td colspan="4">Total cobrado</td><td class="n">' + menos(dev.interesCobrado) + '</td></tr>');
+  // Sin esta fila, devengado - cobrado no da el interes por cobrar de abajo.
+  if (dev.interesCondonado > 0) filas.push('<tr class="tot"><td colspan="4">Condonado por acuerdo</td><td class="n">' + menos(dev.interesCondonado) + '</td></tr>');
 
   var deudorMeta = [
     campoValido(loan.cedula) ? 'C.C. ' + esc(loan.cedula) : '',
@@ -164,11 +168,10 @@ export function generateEstadoCuentaDiario(loan, allPays, opts) {
 
     '<div class="ec-sec">Situación al ' + fmtD(hasta) + '</div>',
     row('Capital prestado', money(dev.origCOP)),
-    row('Capital devuelto', '&minus;' + money(dev.capitalAbonado), C.green),
+    row('Capital devuelto', menos(dev.capitalAbonado), C.green),
     row('Capital vivo', money(dev.capitalVivo)),
-    row('Interés devengado por cobrar<div class="ec-sm">' + dev.diasActivosDesdeUltimoCorte + ' día(s) x ' + money(interesDia) +
-        '/día desde ' + (dev.fechaUltimoCorte ? ('el último corte (' + fmtD(dev.fechaUltimoCorte) + ')') : ('el inicio (' + fmtD(loan.fechaInicio) + ')')) +
-        (dev.diasCongeladosDesdeUltimoCorte > 0 ? ', sin ' + dev.diasCongeladosDesdeUltimoCorte + ' día(s) congelados' : '') + '</div>',
+    row('Interés devengado por cobrar<div class="ec-sm">' + textoDevengo(explicaDevengo(loan, dev), rbMoneda(loan),
+        (dev.fechaUltimoCorte ? 'el último corte (' + fmtD(dev.fechaUltimoCorte) : 'el inicio (' + fmtD(loan.fechaInicio)) + ')') + '</div>',
         money(dev.interesPendiente), C.blue),
 
     '<div class="ec-caja"><span class="q">Valor para liquidar al ' + fmtD(hasta) + '</span>',

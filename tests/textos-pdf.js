@@ -10,6 +10,8 @@
 //   A. Recibo de pago: de que esta hecho "Para cancelar todo hoy" y que cuotas se pagaron.
 //   B. Propuesta de abono: lo que promete de un prestamo CONGELADO (solo queda la cuota de cierre) y de
 //      uno de una sola cuota (con su ganancia pactada) es lo que el servidor deja tras ese cobro.
+//   C. Interes diario: "N dias x $D/dia", mas lo que quedo de un corte anterior o menos lo condonado,
+//      suma la cifra que el papel imprime al lado.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -90,6 +92,7 @@ const R = new Reporter('textos-pdf');
   // Un importe impreso, en unidades visibles (pesos enteros o centavos de dolar).
   const aU = t => /USD/.test(t) ? Math.round(+t.replace(/[^\d.]/g, '') * 100) : +String(t).replace(/[^\d]/g, '');
   const MONTO = '((?:USD )?\\$ ?[\\d.,]*\\d)';
+  const pesos = n => '\\$ ?' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\\.');   // un importe en pesos, como expresion
   // Las tarjetas (`rbTarjeta`): rotulo, cifra y sub-linea.
   function tarjetas(html) {
     const o = {}, re = /<div class="r-tar-l">([\s\S]*?)<\/div><div class="r-tar-v">([\s\S]*?)<\/div>(?:<div class="r-tar-s">([\s\S]*?)<\/div>)?/g; let m;
@@ -304,6 +307,88 @@ const R = new Reporter('textos-pdf');
     const n = await alDia(), pn = tarjetas(proponer(n, 500000).html), tn = sinTags(proponer(n, 500000).html);
     R.check('B2 ANTI-TRIVIAL: un préstamo de cuotas sin congelar conserva «Tu próxima cuota», «Si sigues con tus cuotas» y su tabla',
       !!pn.Capital && !!pn['Tu próxima cuota'] && !!pn['Si sigues con tus cuotas'] && tn.indexOf('Así quedarían tus cuotas') !== -1 && tn.indexOf('no tienes cuotas vencidas') !== -1, pn);
+  }
+
+  // ═══ C. INTERES DIARIO ════════════════════════════════════════════════════════
+  {
+    R.seccion('C — interés diario: los días, lo que quedó de antes y lo condonado suman la cifra de al lado');
+    const DIARIO = { modalidad: 'Interes Diario', plazoMeses: 0, tasaMensual: 3, fechaInicio: '2026-11-10' };
+    const corte = (id, fecha, interesPagado, abonoCapital, usd) => pedir('POST', '/api/loans/' + id + '/corte', { fecha, interesPagado, abonoCapital: abonoCapital || 0,
+      observaciones: '', montoCOPRecibido: interesPagado + (abonoCapital || 0), montoUSDRecibido: usd || 0 });
+    const casos = [];
+    casos.push(['sin cortes', await crear(DIARIO)]);
+    const arr = await crear(DIARIO); await corte(arr, '2026-12-05', 100000); casos.push(['quedó interés de un corte', arr]);
+    const con = await crear(DIARIO); await pedir('POST', '/api/loans/' + con + '/condonar-intereses', { monto: 100000, observaciones: '' }); casos.push(['condonado', con]);
+    const cg = await crear(DIARIO); await pedir('POST', '/api/loans/' + cg + '/congelar', { desde: '2026-11-26', perdonar: false, observaciones: '' }); casos.push(['congelado', cg]);
+    const us = await crear(Object.assign({}, DIARIO, { moneda: 'USD', montoOrigen: 1600, trmAcordada: 3750 })); await corte(us, '2026-12-05', 120000, 0, 32);
+    casos.push(['en dólares, quedó interés', us]);
+    const mismoDia = await crear(DIARIO); await corte(mismoDia, HOY, 150000); casos.push(['corte hoy, quedó todo de antes', mismoDia]);
+    // Lee "N días x $D/día[, sin M días congelados] [= $A, más|menos $B …]" y la cifra que va al lado.
+    const RE_DEV = new RegExp('(\\d+) días? x ' + MONTO + '/día[^=$]*(?:= ' + MONTO + ', (más|menos) ' + MONTO + ' que (?:quedaron de antes|se condonaron))?');
+    const malas = []; let nNeto = 0, nMas = 0, nMenos = 0, nCong = 0, nDocs = 0;
+    for (const [nombre, id] of casos) {
+      const e = estado(id), mon = S.rbMoneda(e.loan), dev = S.estadoDiario(e.loan, e.pays, HOY), x = S.explicaDevengo(e.loan, dev);
+      const pendU = mon.uni(dev.interesPendiente);
+      if (x.abierto + x.neto !== dev.interesPendiente) malas.push(nombre + ': la cuenta no cierra en el modelo ' + JSON.stringify(x));
+      // Los dias x el interes de cada dia son el interes de los tramos abiertos (a un peso por dia del redondeo).
+      if (Math.abs(x.dias * x.interesDia - x.abierto) > x.dias) malas.push(nombre + ': ' + x.dias + ' días x ' + x.interesDia + ' no es ' + x.abierto);
+      if (x.neto) nNeto++;
+      const docs = [
+        ['estado de cuenta', emitir(() => S.generateEstadoCuentaDiario(e.loan, e.pays, { hasta: HOY })), /Interés devengado por cobrar([\s\S]*?)((?:USD ?)?\$ ?[\d.,]+)\s*Valor para liquidar/],
+        ['estado de liquidación', emitir(() => S.generateEstadoLiquidacion(e.loan, e.pays, '', { hasta: HOY, incluyeProxMes: false })), /Interés acumulado([\s\S]*?)((?:USD ?)?\$ ?[\d.,]+)\s*Total a liquidar/],
+      ];
+      for (const [doc, html, re] of docs) {
+        nDocs++;
+        const t = sinTags(html), m = re.exec(t);
+        if (!m) { if (dev.interesPendiente > 0) malas.push(nombre + ' / ' + doc + ': no encontré el interés acumulado: ' + t.slice(0, 900)); continue; }
+        const sub = m[1], cifra = aU(m[2]), d = RE_DEV.exec(sub);
+        if (cifra !== pendU) malas.push(nombre + ' / ' + doc + ': imprime ' + cifra + ' y lo pendiente es ' + pendU);
+        if (/día\(s\)|−\$ ?0\b/.test(t)) malas.push(nombre + ' / ' + doc + ': «día(s)» o «−$ 0»: ' + t.slice(0, 600));
+        if (x.abierto <= 0) { if (sub.indexOf(x.neto > 0 ? 'quedaron por pagar en el último corte' : 'sin días de interés') === -1) malas.push(nombre + ' / ' + doc + ': sin días y dice: ' + sub); continue; }
+        if (!d) { malas.push(nombre + ' / ' + doc + ': no dice los días: ' + sub); continue; }
+        if (+d[1] !== x.dias || aU(d[2]) !== mon.uni(x.interesDia)) malas.push(nombre + ' / ' + doc + ': ' + d[1] + ' días x ' + d[2] + ' y el motor dice ' + x.dias + ' x ' + x.interesDia);
+        if (x.congelados > 0) { nCong++; if (sub.indexOf('sin ' + x.congelados + ' días congelados') === -1) malas.push(nombre + ' / ' + doc + ': no descuenta los congelados: ' + sub); }
+        if (!x.neto) { if (d[3]) malas.push(nombre + ' / ' + doc + ': suma algo que no hay: ' + sub); continue; }
+        if (!d[3]) { malas.push(nombre + ' / ' + doc + ': no explica la diferencia: ' + sub); continue; }
+        const A = aU(d[3]), B = aU(d[5]);
+        if (A !== mon.uni(x.abierto) || (d[4] === 'más' ? A + B : A - B) !== cifra || (d[4] === 'más') !== (x.neto > 0)) malas.push(nombre + ' / ' + doc + ': ' + d[0] + ' no da ' + cifra);
+        if (d[4] === 'más') nMas++; else nMenos++;
+      }
+      // La tabla del estado de cuenta cierra: devengado - cobrado - condonado = lo que sigue por cobrar.
+      const tE = sinTags(docs[0][1]);
+      const tDv = new RegExp('Total devengado [^$]*?' + MONTO).exec(tE), tCb = new RegExp('Total cobrado −?' + MONTO).exec(tE), tCd = new RegExp('Condonado por acuerdo −' + MONTO).exec(tE);
+      if (!tDv || !tCb || aU(tDv[1]) - aU(tCb[1]) - (tCd ? aU(tCd[1]) : 0) !== pendU || !!tCd !== dev.interesCondonado > 0)
+        malas.push(nombre + ' / estado de cuenta: la tabla no da lo que sigue por cobrar: ' + [tDv && tDv[0], tCb && tCb[0], tCd && tCd[0], pendU].join(' | '));
+      // La factura: dias, interes de esos dias y lo que quedo / se condono, y el total a pagar.
+      const tF = sinTags(emitir(() => S.generateFacturaCobroDiario(e.loan, e.pays, '', { hasta: HOY })));
+      const tot = new RegExp('Total a pagar ' + MONTO).exec(tF), esos = new RegExp('Interés de esos días ' + MONTO).exec(tF);
+      const otro = new RegExp('(Quedó por pagar en el último corte|Condonado por acuerdo) −?' + MONTO).exec(tF);
+      if (!tot || aU(tot[1]) !== pendU) malas.push(nombre + ' / factura: total ' + (tot && tot[1]) + ' y lo pendiente es ' + pendU);
+      else if (x.neto) {
+        const suma = (esos ? aU(esos[1]) : 0) + (otro ? (otro[1][0] === 'Q' ? 1 : -1) * aU(otro[2]) : NaN);
+        if (suma !== pendU || !!esos !== x.abierto > 0) malas.push(nombre + ' / factura: el desglose no da el total: ' + tF.slice(0, 900));
+      } else if (esos || otro) malas.push(nombre + ' / factura: desglose de más: ' + tF.slice(0, 600));
+      if (/día\(s\)/.test(tF)) malas.push(nombre + ' / factura: «día(s)»');
+    }
+    R.check('C0 ANTI-VACIO: hay interés que quedó de antes (en pesos y en dólares), condonado, congelado y un corte de hoy', nNeto >= 4 && nMas >= 4 && nMenos >= 2 && nCong >= 2 && nDocs === 12,
+      { nNeto, nMas, nMenos, nCong, nDocs });
+    R.check('C1 estado de cuenta, estado de liquidación y factura: la cuenta que dicen da la cifra que imprimen', malas.length === 0, malas.join('\n'));
+
+    // El recibo de un corte que cobra PARTE de lo acumulado lo dice, con lo acumulado de antes del corte.
+    const rc = await crear(DIARIO); await corte(rc, '2026-12-05', 100000);
+    const antes = estado(rc), devA = S.estadoDiario(antes.loan, antes.pays, HOY);
+    const r1 = await corte(rc, HOY, 60000), e1 = estado(rc), c1 = e1.pays.find(p => p.id === r1.corte.id);
+    const tR = sinTags(emitir(() => S.generateReciboCorte(e1.loan, e1.pays, c1, {})));
+    const mR = new RegExp('Intereses parte de los ' + MONTO + ' acumulados: 12 días x ' + MONTO + '/día desde el 5 de diciembre = ' + MONTO + ', más ' + MONTO + ' que quedaron de antes ' + MONTO).exec(tR);
+    R.check('C2 recibo de un corte que cobra parte: «parte de los $X acumulados» con la cuenta de esos $X y lo cobrado al lado',
+      !!mR && aU(mR[1]) === devA.interesPendiente && aU(mR[3]) + aU(mR[4]) === aU(mR[1]) && aU(mR[5]) === 60000, tR.slice(0, 900));
+    const r2 = await corte(rc, HOY, 62000), e2 = estado(rc), c2 = e2.pays.find(p => p.id === r2.corte.id);
+    const tR2 = sinTags(emitir(() => S.generateReciboCorte(e2.loan, e2.pays, c2, {})));
+    const r3 = await corte(mismoDia, HOY, 30000), e3 = estado(mismoDia), c3 = e3.pays.find(p => p.id === r3.corte.id);
+    const tR3 = sinTags(emitir(() => S.generateReciboCorte(e3.loan, e3.pays, c3, {})));
+    R.check('C3 y el corte del mismo día que cobra lo que quedó: «quedaron por pagar en el último corte» (o «parte de los $X que…»), sin «0 días»',
+      new RegExp('Intereses quedaron por pagar en el último corte ' + MONTO).test(tR2) && !/0 días|día\(s\)/.test(tR2) &&
+      new RegExp('Intereses parte de los ' + pesos(72000) + ' que quedaron por pagar en el último corte ' + pesos(30000)).test(tR3) && !/0 días/.test(tR3), tR2.slice(0, 600) + '\n' + tR3.slice(0, 600));
   }
 
   await new Promise(ok => srv.close(() => ok()));

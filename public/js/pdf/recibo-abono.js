@@ -30,7 +30,7 @@
 
 import { fmt, fmtUSD, fmtD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy } from '../core/dominio.js';
+import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy, textoDevengo } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, prestamoArchivo } from './nombres.js';
@@ -92,7 +92,7 @@ export function generateReciboAbono(loan, allPays, opts) {
   if (uCarga > 0) filas.push({ c: 'Intereses de la unificación', cls: 'r-i', u: uCarga,
     sub: 'intereses de los préstamos unificados que aún no se habían cobrado' });
   if (uDev > 0) filas.push({ c: 'Interés acumulado cubierto', cls: 'r-i', u: uDev,
-    sub: liq.diasDevengados + ' día(s) de interés hasta el día del pago' + (CN ? ' · lo que quedó tras la condonación' : '') });
+    sub: textoDevengo(liq.devengoDet, mon) + ', hasta el día del pago' + (CN ? ' · lo que quedó tras la condonación' : '') });
   if (uPart > 0) filas.push({ c: 'Abonos parciales ya recibidos', cls: 'muted', u: -uPart, sub: 'ya los habías pagado: se descontaron del total' });
   if (uExtra > 0) filas.push({ cls: 'r-m', u: uExtra,
     // De que cuota es y de que dia a que dia corre (2026-12-17). En un periodo irregular, sus fechas (los

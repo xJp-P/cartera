@@ -16,7 +16,7 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { estadoDiario, congeladoAbierto } from '../core/dominio.js';
+import { estadoDiario, congeladoAbierto, explicaDevengo, textoDevengo } from '../core/dominio.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, montoArchivo, prestamoArchivo } from './nombres.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbEsc, rbCampoValido, rbPrimerNombre, rbIniciales, rbMoneda, rbTarjeta, rbRejilla,
@@ -53,10 +53,14 @@ export function generateReciboCorte(loan, allPays, corte, opts) {
   // ── COMO SE APLICO TU PAGO ─────────────────────────────────────────────────
   // Los intereses dicen DE DONDE salen (dias x interes de cada dia), no una cifra caida del cielo.
   var filas = [];
+  // Si el corte no los cobro todos, la cuenta explica lo que se habia acumulado, no lo que se pago.
   if (intCobrado > 0) filas.push({ c: 'Intereses', i: intCobrado, k: 0,
-    sub: devPre.diasActivosDesdeUltimoCorte + ' día(s) x ' + money(interesDiaAntes) + '/día desde el ' +
-      fechaV(devPre.fechaUltimoCorte || loan.fechaInicio) +
-      (devPre.diasCongeladosDesdeUltimoCorte > 0 ? ', sin ' + devPre.diasCongeladosDesdeUltimoCorte + ' día(s) congelados' : '') });
+    sub: (function(){
+      var x = explicaDevengo(loan, devPre), parte = intCobrado < devPre.interesPendiente;
+      if (x.abierto <= 0 && x.neto > 0) return parte ? 'parte de los ' + money(devPre.interesPendiente) + ' que quedaron por pagar en el último corte' : 'quedaron por pagar en el último corte';
+      return (parte ? 'parte de los ' + money(devPre.interesPendiente) + ' acumulados: ' : '') +
+        textoDevengo(x, mon, 'el ' + fechaV(devPre.fechaUltimoCorte || loan.fechaInicio));
+    })() });
   if (abonoCap > 0) filas.push({ c: 'Abono a capital', i: 0, k: abonoCap, sub: 'baja tu capital y el interés de cada día' });
   var conI = intCobrado > 0, conK = abonoCap > 0;
   function celda(v, cls){ return '<td class="n">' + (v > 0 ? '<span class="' + cls + '">' + money(v) + '</span>' : '<span class="muted">—</span>') + '</td>'; }

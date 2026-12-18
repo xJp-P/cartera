@@ -16,7 +16,7 @@
 
 import { Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { estadoDiario, congeladoAbierto } from '../core/dominio.js';
+import { estadoDiario, congeladoAbierto, explicaDevengo, textoDevengo, DV_PESOS } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD, fmtNumInput, parseNum } from '../core/format.js';
 import { h, useState } from '../core/react.js';
 import { _submitGuard, nowStr } from '../core/ui.js';
@@ -54,7 +54,6 @@ export function CorteModal(props){
   // Congelado (post-4.1.6, Fase 2): a la fecha del corte el interes no corre. Lo devengado hasta el
   // congelamiento se cobra igual; el abono baja el capital, pero no hay devengo que bajar.
   var cong=congeladoAbierto(loan), congAlCorte=!!(cong&&fecha>=cong.desde);
-  var diasConInteres=dev.diasActivosDesdeUltimoCorte, diasQuietos=dev.diasCongeladosDesdeUltimoCorte;
 
   // ── Validaciones, espejo exacto del backend ────────────────────────────────
   var err='';
@@ -100,7 +99,7 @@ export function CorteModal(props){
       fila('Capital vivo',dev.capitalVivo),
       h('div',{style:{borderTop:'1px solid var(--border)',margin:'4px 0'}}),
       fila('Interés devengado por cobrar',dev.interesPendiente,'var(--blue)',
-        diasConInteres+' día(s) x '+fmt(interesDia)+'/día'+(diasQuietos>0?' · '+diasQuietos+' día(s) congelados sin interés':'')+
+        textoDevengo(explicaDevengo(loan,dev),DV_PESOS)+
         ' · último corte '+(cortes.length?ultimaFecha:'sin cortes'))),
     congAlCorte&&h('div',{className:'v4m-caja-info',style:{borderRadius:10,padding:'9px 11px',marginBottom:12,fontSize:11.5,lineHeight:1.45}},
       h('b',null,'❄ Congelado desde el '+fmtD(cong.desde)+'.'),' El interés no corre: puedes cobrar lo devengado hasta ese día o abonar a capital.'),

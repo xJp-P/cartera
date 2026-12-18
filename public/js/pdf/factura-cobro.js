@@ -16,9 +16,9 @@
 
 import { fmt, fmtUSD, fmtD, copToUsd } from '../core/format.js';
 import { nowStr, facturaCode, fcCodigoDiario } from '../core/ui.js';
-import { saldoConCaja, pendienteDeCuota, estadoDiario, faltaUSD, congeladoAbierto } from '../core/dominio.js';
+import { saldoConCaja, pendienteDeCuota, estadoDiario, faltaUSD, congeladoAbierto, explicaDevengo } from '../core/dominio.js';
 import { opModalidad } from '../core/operacion.js';
-import { rbPaleta, rbTokens, rbImpresionPapel, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
+import { rbPaleta, rbTokens, rbImpresionPapel, rbMoneda, rbPlural, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
 import { nombrePdf } from './nombres.js';
 
 // ── Recibo de Cobro / Factura (v1.16.0) ──────────────────────────────────────
@@ -252,6 +252,10 @@ export function generateFacturaCobroDiario(loan, allPays, datosPago, opts) {
     return '<div class="fd-row"><span class="fd-lab">' + l + '</span><span class="fd-val"' +
       (color ? ' style="color:' + color + '"' : '') + '>' + v + '</span></div>';
   }
+  // Los dias y el interes por dia no dan el total si quedo interes de antes o se condono: se dice (2026-12-17).
+  var dx = explicaDevengo(loan, dev), mx = rbMoneda(loan), otroU = mx.uni(dx.pendiente) - mx.uni(dx.abierto);
+  var restoD = !dx.neto ? '' : (dx.abierto > 0 ? rowD('Interés de esos días', mx.fmtUni(mx.uni(dx.abierto))) + '\n' : '') +
+    (otroU >= 0 ? rowD('Quedó por pagar en el último corte', mx.fmtUni(otroU)) : rowD('Condonado por acuerdo', '&minus;' + mx.fmtUni(-otroU))) + '\n';
   var metaD = [okD(loan.cedula) ? 'C.C. ' + escD(loan.cedula) : '', okD(loan.telefono) ? 'Tel. ' + escD(loan.telefono) : '']
     .filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
 
@@ -307,9 +311,9 @@ export function generateFacturaCobroDiario(loan, allPays, datosPago, opts) {
     rowD('Interés por día', congD ? 'En pausa (congelado)' : money(interesDia)),
     rowD('Días desde el último movimiento<div class="fd-sm">' +
       (dev.fechaUltimoCorte ? ('Último corte: ' + fmtD(dev.fechaUltimoCorte)) : ('Inicio del crédito: ' + fmtD(loan.fechaInicio))) +
-      (dev.diasCongeladosDesdeUltimoCorte > 0 ? ' · sin ' + dev.diasCongeladosDesdeUltimoCorte + ' día(s) congelados' : '') + '</div>',
+      (dev.diasCongeladosDesdeUltimoCorte > 0 ? ' · sin ' + rbPlural(dev.diasCongeladosDesdeUltimoCorte, 'día congelado', 'días congelados') : '') + '</div>',
       String(dev.diasActivosDesdeUltimoCorte)),
-    rowD('<b>Total a pagar</b>', '<b>' + money(dev.interesPendiente) + '</b>', K.text),
+    restoD + rowD('<b>Total a pagar</b>', '<b>' + money(dev.interesPendiente) + '</b>', K.text),
     '<div class="fd-caja"><span class="q">Si prefieres liquidar todo hoy</span><span class="v">' +
       money(dev.capitalVivo + dev.interesPendiente) + '</span></div>',
     (datosPago && String(datosPago).trim()

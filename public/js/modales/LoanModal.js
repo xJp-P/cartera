@@ -601,7 +601,7 @@ export function LoanModal(props){
       esDiarioF&&h('div',{style:{fontSize:11,color:'var(--blue)',marginTop:6,lineHeight:1.5}},
         'Sin cuotas ni plazo: el interés se devenga cada día sobre el capital vivo. El cliente paga intereses o abona capital cuando quiera, y cada movimiento se registra como un CORTE.',
         f.fechaInicio&&f.fechaInicio<nowStr()&&h('div',{style:{marginTop:4,color:'var(--yellow)',fontWeight:600}},
-          'Fecha de inicio en el pasado: al crearlo ya traerá '+diasEntre(f.fechaInicio,nowStr())+' día(s) de interés devengado ('+fmt(Math.round(montoCOP*(+f.tasaMensual||0)/100/30*diasEntre(f.fechaInicio,nowStr())))+').')),
+          'Fecha de inicio en el pasado: al crearlo ya traerá '+diasEntre(f.fechaInicio,nowStr())+(diasEntre(f.fechaInicio,nowStr())===1?' día':' días')+' de interés devengado ('+fmt(Math.round(montoCOP*(+f.tasaMensual||0)/100/30*diasEntre(f.fechaInicio,nowStr())))+').')),
       f.modalidad==='Prestamo'&&f.fechaDevolucion&&h('div',{style:{fontSize:11,color:'var(--yellow)',marginTop:6}},'Sin intereses - devolución: '+fmtD(f.fechaDevolucion)),
       f.modalidad==='Pago Unico'&&f.fechaDevolucion&&h('div',{style:{fontSize:11,color:'var(--green)',marginTop:6}},'Vence el '+fmtD(f.fechaDevolucion)+' \u2014 capital '+fmt(montoCOP)+' + ganancia '+fmt(gananciaCOPCalc)),
       preview.rows&&preview.rows.length>0&&h('button',{onClick:function(){setShowCronoLoan(!showCronoLoan);},style:{marginTop:10,background:'none',border:'none',cursor:'pointer',color:'var(--green)',fontSize:12,fontWeight:600,display:'flex',alignItems:'center',gap:4,padding:0}},

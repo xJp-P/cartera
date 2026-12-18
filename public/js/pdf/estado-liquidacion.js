@@ -29,10 +29,10 @@
 
 import { fmt, fmtD, copToUsd, fmtUSD, mayusIni } from '../core/format.js';
 import { nowStr, properCase } from '../core/ui.js';
-import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila } from '../core/dominio.js';
+import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, textoDevengo } from '../core/dominio.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
-import { rbPaleta, rbTokens, rbImpresionPapel, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
+import { rbPaleta, rbTokens, rbImpresionPapel, rbMoneda, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
 import { nombrePdf, prestamoArchivo } from './nombres.js';
 
 // Descarta ""/null/undefined/"0" — sin esto salia "C.C. 0" en los documentos.
@@ -115,11 +115,7 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     money(LA.capitalPendiente)));
 
   if (diario) {
-    var porDia = LA.interesDia;
-    desglose.push(dsg('Interés acumulado',
-      LA.diasDevengados + ' día(s) x ' + money(porDia) + ' por día' +
-        (LA.diasCongeladosDiario > 0 ? ', sin ' + LA.diasCongeladosDiario + ' día(s) congelados' : ''),
-      money(LA.interesDevengado), C.amber));
+    desglose.push(dsg('Interés acumulado', textoDevengo(LA.devengoDet, rbMoneda(loan)), money(LA.interesDevengado), C.amber));
   } else if (LA.moraCount > 0) {
     desglose.push(dsg('Intereses atrasados',
       LA.moraCount + ' cuota' + (LA.moraCount > 1 ? 's' : '') + ' vencida' + (LA.moraCount > 1 ? 's' : '') +

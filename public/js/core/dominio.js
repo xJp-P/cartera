@@ -47,6 +47,7 @@
 // unico evento en fechaRecaudo por (montoCOPRecibido||cuotaTotal). metrics.recibido y la curva del
 // Resumen (3.4.0) usan ESTA funcion -> la cifra y el grafico cuadran por construccion, sin doble conteo.
 import { esAbono, esCorte, esCuotaRegular } from './ids.js';
+import { fmt } from './format.js';
 
 export function cobrosDe(p){
   if(!p) return [];
@@ -671,6 +672,31 @@ export function estadoDiario(loan, loanPays, hastaISO) {
   return devengoDiario(loan, cortesDe(loan, loanPays), hastaISO);
 }
 
+// De que esta hecho el interes por cobrar de un credito abierto (2026-12-17). "12 días x $6.000" junto a
+// $122.000 no explicaba la cifra: faltaba lo que quedo por pagar en el ultimo corte, o sobraba lo
+// condonado. `abierto` es lo que corrio desde el ultimo corte y `neto` lo que se suma (quedo de antes) o se
+// resta (se condono): abierto + neto === lo pendiente, exacto.
+export function explicaDevengo(loan, dev) {
+  var desde = dev.fechaUltimoCorte || loan.fechaInicio;
+  var abierto = dev.tramos.reduce(function (s, t) { return s + (String(t.desde) >= String(desde) ? t.interes : 0); }, 0);
+  return { desde: desde, porCorte: !!dev.fechaUltimoCorte, capital: dev.capitalVivo,
+    dias: dev.diasActivosDesdeUltimoCorte, congelados: dev.diasCongeladosDesdeUltimoCorte,
+    interesDia: Math.round(dev.capitalVivo * (+loan.tasaMensual || 0) / 100 / 30),
+    abierto: abierto, neto: dev.interesPendiente - abierto, pendiente: dev.interesPendiente };
+}
+// La misma cuenta en una frase. `M` = { uni, fmtUni, money } de la moneda visible (rbMoneda, o DV_PESOS en las
+// ventanas, que hablan en pesos); `desde` = de cuando corren esos dias, ya rotulado ('' para no decirlo).
+export var DV_PESOS = { uni: Math.round, fmtUni: fmt, money: fmt };
+export function textoDevengo(x, M, desde) {
+  var n = function (c, uno, varios) { return c + ' ' + (c === 1 ? uno : varios); };
+  var cola = (desde ? ' desde ' + desde : '') + (x.congelados > 0 ? ', sin ' + n(x.congelados, 'día congelado', 'días congelados') : '');
+  if (x.abierto <= 0) return x.neto > 0 ? 'quedaron por pagar en el último corte' : x.capital > 0 ? 'sin días de interés' + cola : 'el capital ya se devolvió: no corre interés';
+  var base = n(x.dias, 'día', 'días') + ' x ' + M.money(x.interesDia) + '/día' + cola;
+  if (!x.neto) return base;
+  var ab = M.uni(x.abierto), otro = M.uni(x.pendiente) - ab;
+  return base + ' = ' + M.fmtUni(ab) + (otro >= 0 ? ', más ' + M.fmtUni(otro) + ' que quedaron de antes' : ', menos ' + M.fmtUni(-otro) + ' que se condonaron');
+}
+
 // ── CONDONACION: el monto escrito y el estado «Condonada» (post-4.1.5) ────────────
 // Aprobado por el PO sobre un prototipo con un caso real. `payments.interesCondonado` guarda
 // cuanto interes se le condono a cada cuota (acumulado); lo escribe /condonar-intereses.
@@ -998,7 +1024,7 @@ export function computeLiquidacion(loan, loanPays, opts){
   // `capitalPendiente` NO necesita rama: los cortes son 'Pagado' y llevan su
   // `abonoCapital`, asi que la formula canonica ya devuelve el capital vivo exacto.
   var diario = esDiario(loan);
-  var devengo = 0, diasDevengados = 0, interesDia = 0, diasCongeladosDiario = 0;
+  var devengo = 0, devengoDet = null, diasDevengados = 0, interesDia = 0, diasCongeladosDiario = 0;
   if (diario) {
     // `hasta` es un PARAMETRO y no `new Date()` por dentro: el valor de liquidacion
     // depende del dia, y dejar que la funcion lo decida sola la volveria imposible
@@ -1009,6 +1035,7 @@ export function computeLiquidacion(loan, loanPays, opts){
     })();
     var dev = estadoDiario(loan, pays, hasta);
     devengo = dev.interesPendiente;
+    devengoDet = explicaDevengo(loan, dev);
     // Los dias que explican el devengo son los que corrieron (sin los congelados): "N dias a $X".
     diasDevengados = dev.diasActivosDesdeUltimoCorte;
     diasCongeladosDiario = dev.diasCongeladosDesdeUltimoCorte;
@@ -1046,7 +1073,7 @@ export function computeLiquidacion(loan, loanPays, opts){
     plazoTerminado: plazoTerminado,
     // Campos propios del credito abierto. En las otras 4 modalidades valen 0, asi
     // que las superficies pueden leerlos sin ramificar.
-    esDiario: diario, interesDevengado: devengo,
+    esDiario: diario, interesDevengado: devengo, devengoDet: devengoDet,
     diasDevengados: diasDevengados, interesDia: Math.round(interesDia),
     diasCongeladosDiario: diasCongeladosDiario,
     // Periodo irregular en curso (3.2.0). Fuera de el valen false/0/null.

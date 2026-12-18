@@ -17,7 +17,7 @@
     "etiquetas": []
   },
   "valores": {
-    "bytes": 7812,
+    "bytes": 7811,
     "nFilas": 8,
     "nCeldas": 40,
     "celdasPorTr": [
@@ -30,10 +30,10 @@
       5,
       5
     ],
-    "nMontos": 19,
-    "hashMontos": "2f7d76592443d6d6e9865a0bd9fcb801008d344b",
+    "nMontos": 18,
+    "hashMontos": "3afb2e21991b32bc5a9e13ef1cf0d6211ff21417",
     "hashFname": "d01ce3604eaaa2b621b1d23e31e947e9d12e2040",
-    "hashTexto": "d5293b1fe0546cc3668be4b0d12300a4d2d0ffd9",
+    "hashTexto": "2d907de3ef18d93d5e66f8cde313b4fb8d157057",
     "clases": [
       "ec-brand",
       "ec-caja",
