@@ -867,5 +867,15 @@ export const CHANGELOGS = {
   '4.3.4': [
     'Cuotas condonadas aparte en el recibo de pago: las cuotas cuyos intereses se perdonaron por acuerdo ya no se cuentan como pagadas. El avance dice, por ejemplo, «Llevas 7 cuotas pagadas y 5 condonadas por acuerdo», muestra los intereses condonados y la barra las pinta en gris.',
     'Recibo de pago de un préstamo congelado con el diseño actual: bajo la cifra, una franja dice desde cuándo está congelado y, en un préstamo de solo intereses, cuánto vuelve a costar cada mes al descongelarlo. La barra de avance vuelve, con las cuotas en pausa rayadas, y la cuota de cierre dice sus días de interés.'
+  ],
+  '4.3.5': [
+    'Interés de la próxima cuota en Liquidar deuda: la casilla dice de qué cuota es, de qué fecha a qué fecha y cuántos días van, y cobra el interés exacto de esa cuota (antes lo calculaba sobre todo el capital, también el de las cuotas vencidas, y cobraba de más). El día en que vence una cuota, su interés ya está en el total sin marcarla en mora, y «Registrar cobro» lo cubre antes de abonar a capital.',
+    'Recibo de cobro general más claro: «Debes hoy» dice si lleva el interés de la próxima cuota y hasta qué día vale, y explica su cuenta con el mismo capital que el papel muestra abajo. Las notas van en lista, la línea para adelantar la próxima cuota solo sale si incluyes su interés, y un pago único, un préstamo sin interés o uno congelado se nombran como son.',
+    'Recibo de pago: «Para cancelar todo hoy» explica de qué está hecho, también cuando ya se adelantó interés de la cuota siguiente, y dice cuánto pagarías menos que si sigues con tus cuotas. Bajo la cifra, las cuotas saldadas y la que quedó a medias se nombran por separado.',
+    'Propuesta de abono de un préstamo congelado o de pago único: dice lo que de verdad quedaría (la cuota de cierre con sus días, o el pago único con su capital y su ganancia pactada) en vez de anunciar un solo pago menor que el capital.',
+    'Interés diario: en el estado de cuenta, la factura, el estado de liquidación y el recibo de corte, la cuenta de días por interés diario da la cifra impresa, y suma lo que quedó de un corte anterior o resta lo condonado.',
+    'Constancia de condonación: una cuota que quedó saldada porque ya traía un abono dice «Saldada», y si ese abono pasa a capital, la constancia muestra cuánto baja el capital.',
+    'Cada valor con su periodo: en préstamos quincenales y semanales, lo atrasado se dice por quincena o por semana y el plazo en quincenas o semanas. Un pago único ya no muestra «0% mensual».',
+    'Textos más limpios en los documentos: sin «(s)», una vigencia que termina hoy dice «válido solo por hoy», y la factura de una cuota vencida ya no habla de intereses de mora, que la app no cobra.'
   ]
 };
