@@ -877,5 +877,8 @@ export const CHANGELOGS = {
     'Constancia de condonación: una cuota que quedó saldada porque ya traía un abono dice «Saldada», y si ese abono pasa a capital, la constancia muestra cuánto baja el capital.',
     'Cada valor con su periodo: en préstamos quincenales y semanales, lo atrasado se dice por quincena o por semana y el plazo en quincenas o semanas. Un pago único ya no muestra «0% mensual».',
     'Textos más limpios en los documentos: sin «(s)», una vigencia que termina hoy dice «válido solo por hoy», y la factura de una cuota vencida ya no habla de intereses de mora, que la app no cobra.'
+  ],
+  '4.3.6': [
+    'Recibo de cobro general más directo: si no incluyes el interés de la próxima cuota, la nota de «Debes hoy» solo dice hasta qué día vale y qué cuota vence ese día, sin anunciar su interés. La ventana previa dice lo mismo.'
   ]
 };
