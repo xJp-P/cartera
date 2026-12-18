@@ -233,8 +233,8 @@ export function generateCronogramaPDF(loan, payments, darkMode, opts) {
         // Hasta que vence esa cuota; en un periodo irregular, hasta donde cubren los dias cobrados.
         var pv = L.valeHasta;
         vig = '<div style="font-size:10px;color:'+cl+';margin-top:4px"><b>' +
-          (pv && L.periodoIrregular ? 'Válido hasta el ' + fmtD(pv) + '.</b> Incluye ' + L.diasCobrados + ' días de interés de la cuota ' + L.prox.cuotaN + '; si el pago se hace después, se generan nuevos intereses.'
-          : pv ? 'Válido hasta el ' + fmtD(pv) + '.</b> Incluye por adelantado el ' + interesProxTxt(L) + '; si el pago se hace después, se generan nuevos intereses.'
+          (pv && L.periodoIrregular ? (String(pv) === String(hoy) ? 'Válido solo por hoy, ' : 'Válido hasta el ') + fmtD(pv) + '.</b> Incluye ' + L.diasCobrados + ' días de interés de la cuota ' + L.prox.cuotaN + '; si el pago se hace después, se generan nuevos intereses.'
+          : pv ? (String(pv) === String(hoy) ? 'Válido solo por hoy, ' : 'Válido hasta el ') + fmtD(pv) + '.</b> Incluye por adelantado el ' + interesProxTxt(L) + '; si el pago se hace después, se generan nuevos intereses.'
               : 'Valor calculado al ' + fmtD(hoy) + '.</b> Si el pago se hace más adelante, solicita un valor actualizado.') +
           '</div>';
       }

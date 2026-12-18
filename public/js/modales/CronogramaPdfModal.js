@@ -78,7 +78,7 @@ export function CronogramaPdfModal(props){
           h('div',{className:'mono v4m-total-v',style:{fontSize:20,fontWeight:700}},fmt(L.total)),
           esUSD&&usdLinea(copToUsd(L.total,loan.trmAcordada),{fontSize:11,fontWeight:500}))),
       L.incluyeProxMes&&h('div',{style:{fontSize:11,color:'var(--text2)',marginTop:8,lineHeight:1.45}},
-        pv ? 'El PDF dirá que este valor es válido hasta el '+fmtD(pv)+(L.periodoIrregular?', hasta donde cubren los '+L.diasCobrados+' días.':', cuando vence esa cuota.')
+        pv ? 'El PDF dirá que este valor es '+(String(pv)===String(hoy)?'válido solo por hoy, ':'válido hasta el ')+fmtD(pv)+(L.periodoIrregular?', hasta donde cubren los '+L.diasCobrados+' días.':', cuando vence esa cuota.')
            : 'El PDF dirá que este valor está calculado al día de hoy.')),
     h('button',{onClick:descargar,disabled:busy,className:'btn-primary',style:{marginBottom:6,display:'flex',alignItems:'center',justifyContent:'center',gap:8,cursor:busy?'wait':'pointer'}},
       h(Ico,{name:'download',size:15,color:'#fff',sw:2.2}),props.okLabel||'Descargar PDF'),

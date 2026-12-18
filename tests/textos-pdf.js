@@ -18,6 +18,8 @@
 //      pago unico), el plazo en cuotas de su frecuencia y la tasa de un prestamo de una sola cuota.
 //   F. Recibo de cobro general: "Debes hoy = capital ... " parte del MISMO capital de "de eso, capital" y suma
 //      la cifra; un pago unico, un congelado y la cuota que vence hoy se dicen como son.
+//   G. Detalles: singular y plural sin "(s)" (papel y servidor) y una vigencia que termina hoy dice
+//      "solo por hoy".
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -547,6 +549,42 @@ const R = new Reporter('textos-pdf');
       malas.length === 0, { vh2: (cuenta(gvh2.t) || {}).texto, malas, vh: (gvh.t.match(/Hoy vence[^]{0,80}/) || ['(nada)'])[0], vh0: (gvh0.t.match(/Tu próxima[^]{0,60}/) || [''])[0] });
     R.check('F0 ANTI-VACIO: hubo adelantos, abonos a vencidas, dólares, pagos únicos y congelados (11 recibos revisados)',
       cuenta(g1.t).terms.length === 3 && cuenta(g4.t).terms.length === 3 && /USD/.test(cuenta(g3b.t).texto) && malas.length === 0);
+  }
+
+  // ═══ G. DETALLES DE REDACCION ═════════════════════════════════════════════════
+  {
+    R.seccion('G — detalles: sin «(s)» y la vigencia de hoy');
+    // 1) Estado de liquidación con UNA cuota por vencer (congelado con mora: solo queda la de cierre) y con varias.
+    const c1 = await crear(MORA); await pedir('POST', '/api/loans/' + c1 + '/congelar', { desde: '2026-12-10', perdonar: false, observaciones: '' });
+    const e1 = estado(c1), liq1 = sinTags(emitir(() => S.generateEstadoLiquidacion(e1.loan, e1.pays, '', { hasta: HOY, incluyeProxMes: false })));
+    const c2 = await alDia(), e2 = estado(c2), liq2 = sinTags(emitir(() => S.generateEstadoLiquidacion(e2.loan, e2.pays, '', { hasta: HOY, incluyeProxMes: false })));
+    R.check('G1 el estado de liquidación dice «No se lista 1 cuota … queda cancelada» o «No se listan N cuotas … quedan canceladas»',
+      /No se lista 1 cuota de vencimiento posterior al [^:]+: queda cancelada con esta liquidación/.test(liq1) &&
+      /No se listan [2-9] cuotas de vencimiento posterior al [^:]+: quedan canceladas con esta liquidación/.test(liq2) && !/\(s\)/.test(liq1 + liq2),
+      { liq1: (liq1.match(/No se list[^.]*\./) || [''])[0], liq2: (liq2.match(/No se list[^.]*\./) || [''])[0] });
+    // 2) El mensaje del servidor cuando un cronograma nuevo dejaria sin lugar un pago parcial.
+    const { abortarSiHuerfanos } = require('../backend/core/cobros.js');
+    const msg = mapa => { try { abortarSiHuerfanos([], mapa); return ''; } catch (e) { return e.message; } };
+    const uno = msg({ 3: { partialPaid: 100000 } });
+    const dos = msg({ 3: { partialPaid: 100000 }, 4: { partialPaid: 50000 } });
+    R.check('G2 el aviso del servidor por un pago parcial sin lugar va en singular o plural, sin «(s)»',
+      /de un pago parcial ya recibido: cuota 3/.test(uno) && /no incluye esa cuota,/.test(uno) && /revierte ese pago parcial/.test(uno) &&
+      /de pagos parciales ya recibidos: cuota 3 .*cuota 4/.test(dos) && /no incluye esas cuotas,/.test(dos) && /revierte esos pagos parciales/.test(dos) &&
+      !/\(s\)/.test(uno + dos), { uno, dos });
+    // 3) Un periodo irregular cuyos dias cobrados terminan hoy: «válido solo por hoy», no «hasta el [hoy]».
+    const t1 = await crear({ fechaInicio: '2026-12-01', primerPago: '2027-02-15', primerPeriodo: 'proporcional', diaPago: 15 });
+    const et = estado(t1), gT = sinTags(emitir(() => S.generateReciboGeneral([et.loan], et.pays, '', { hasta: HOY, interesMes: true })));
+    const lT = sinTags(emitir(() => S.generateEstadoLiquidacion(et.loan, et.pays, '', { hasta: HOY, incluyeProxMes: true })));
+    const cT = sinTags(emitir(() => S.generateCronogramaPDF(et.loan, et.pays, false, { incluyeProxMes: true })));
+    // Recibo de pago de un credito cuya proxima cuota vence MANANA: lo de liquidar vale solo hoy.
+    const m1 = await alDia({ fechaInicio: '2026-09-18', diaPago: 18 }), rc = await cobrar(m1, 100000), tR = sinTags(rc.html);
+    const fHoy = S.fmtD(HOY);
+    R.check('G3 una vigencia que termina hoy dice «solo por hoy» (recibo general, estado de liquidación, cronograma y recibo de pago)',
+      /· válido solo por hoy\./.test(gT) && lT.indexOf('es válido solo por hoy, ' + fHoy + '.') !== -1 &&
+      cT.indexOf('Válido solo por hoy, ' + fHoy + '.') !== -1 && /vale solo por hoy/.test(tR) && !/vale hasta el 17 dic/.test(tR) &&
+      gT.indexOf('válido hasta el ' + S.rbCorta(HOY, '2026')) === -1 && lT.indexOf('válido hasta el ' + fHoy) === -1,
+      { gT: (gT.match(/Debes hoy = [^\n]*?(?:válido|calculado)[^.]*\./) || [''])[0], lT: (lT.match(/Este valor[^.]*\./) || [''])[0],
+        cT: (cT.match(/Válido[^.]*\./) || ['(nada)'])[0], tR: (tR.match(/Para cancelar todo hoy[^]{0,260}/) || ['(nada)'])[0] });
   }
 
   await new Promise(ok => srv.close(() => ok()));

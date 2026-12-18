@@ -68,9 +68,9 @@ function abortarSiHuerfanos(schedule, map) {
   if (h.length === 0) return;
   const det = h.map(x => 'cuota ' + x.cuotaN + ' ($' + Math.round(x.partialPaid).toLocaleString('es-CO') + ')').join(', ');
   throw new ClientError(
-    'La operación eliminaría el registro de un pago parcial ya recibido: ' + det + '. ' +
-    'El nuevo cronograma no incluye esa(s) cuota(s), así que el dinero quedaría sin dónde figurar. ' +
-    'Completa o revierte ese pago parcial antes de continuar.'
+    'La operación eliminaría el registro de ' + (h.length === 1 ? 'un pago parcial ya recibido: ' : 'pagos parciales ya recibidos: ') + det + '. ' +
+    'El nuevo cronograma no incluye ' + (h.length === 1 ? 'esa cuota' : 'esas cuotas') + ', así que el dinero quedaría sin dónde figurar. ' +
+    'Completa o revierte ' + (h.length === 1 ? 'ese pago parcial' : 'esos pagos parciales') + ' antes de continuar.'
   );
 }
 

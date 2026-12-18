@@ -259,8 +259,8 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     // Post-4.1.6: la frase de las filas azules solo si hay alguna (se imprimia siempre).
     notaRespaldo = [hayAbonoFila ? 'Las filas azules son abonos a capital, no cuotas del cronograma.' : '',
       L.partialPend > 0 ? 'Los abonos parciales ya están descontados del total a liquidar.' : '',
-      omitidas > 0 ? 'No se listan ' + omitidas + ' cuota(s) de vencimiento posterior al ' +
-        fmtD(hasta) + ': quedan canceladas con esta liquidación.' : ''].filter(Boolean).join(' ');
+      omitidas > 0 ? (omitidas === 1 ? 'No se lista 1 cuota' : 'No se listan ' + omitidas + ' cuotas') + ' de vencimiento posterior al ' +
+        fmtD(hasta) + ': ' + (omitidas === 1 ? 'queda cancelada' : 'quedan canceladas') + ' con esta liquidación.' : ''].filter(Boolean).join(' ');
   }
 
   var deudorMeta = [
@@ -288,6 +288,8 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   // vispera de que venza —ese dia su interes entra solo al total—; CON el, hasta que vence. Antes decia
   // el dia del vencimiento en los dos casos, y ese dia la app ya pedia mas.
   var vale = L.valeHasta, proxVenc = L.prox ? L.prox.hasta : null;
+  // Una vigencia que termina HOY se dice asi (2026-12-17): "válido hasta el 17 de dic" se leia como un plazo.
+  function validoTxt(f){ return String(f) === String(hasta) ? 'válido solo por hoy, ' + fmtD(f) : 'válido hasta el ' + fmtD(f); }
   var pagoUnico = loan.modalidad === 'Prestamo' || loan.modalidad === 'Pago Unico';
   var laCuota = pagoUnico ? 'el pago único' : L.prox ? 'la cuota ' + L.prox.cuotaN : '';
 
@@ -313,21 +315,21 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   } else if (L.periodoIrregular && L.incluyeProxMes) {
     // 3.2.0 — se cobran DIAS de un periodo irregular: el interes cubre hasta donde llegan
     // esos dias (o solo hoy, si se cobraron menos de los ya corridos).
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(L.validoHasta) + '.</b> ' +
+    vigencia = '<b>Este valor de liquidación es ' + validoTxt(L.validoHasta) + '.</b> ' +
       'Incluye ' + L.diasCobrados + ' días de interés de ' + laCuota + '. ' +
       'Si el pago se realiza después, se generarán nuevos intereses.';
   } else if (L.enGracia) {
     // 3.3.0 — se liquida dentro de los dias perdonados: todavia no corre interes, asi que no
     // se cobra nada por adelantado y el valor (el capital) no cambia hasta el primer pago.
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(vale || L.graciaHasta) + '.</b> ' +
+    vigencia = '<b>Este valor de liquidación es ' + validoTxt(vale || L.graciaHasta) + '.</b> ' +
       'El crédito está en sus días de gracia: el interés empieza a correr el ' + fmtD(L.graciaHasta) +
       ', así que si liquida antes no se cobra interés por adelantado.';
   } else if (vale && L.incluyeProxMes) {
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(vale) + '.</b> ' +
+    vigencia = '<b>Este valor de liquidación es ' + validoTxt(vale) + '.</b> ' +
       'Incluye por adelantado el ' + interesProxTxt(L, hasta.slice(0, 4)) + ', de modo que el monto no cambia hasta esa fecha. ' +
       'Si el pago se realiza después, se generarán nuevos intereses.';
   } else if (vale) {
-    vigencia = '<b>Este valor de liquidación es válido hasta el ' + fmtD(vale) + '.</b> ' +
+    vigencia = '<b>Este valor de liquidación es ' + validoTxt(vale) + '.</b> ' +
       (L.prox.interes > 0
         ? 'El ' + fmtD(proxVenc) + ' vence ' + laCuota + ' y ' + (pagoUnico ? 'la ganancia pactada' : 'su interés') + ' se suma, con lo que el monto a pagar aumenta.'
         : 'Ese día vence ' + laCuota + '.');

@@ -245,7 +245,8 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
     (hay(Mo.detHoyT) ? ' + ' + hoyTxt + ' ' + monto(Mo.detHoyT) : '') +
     (hay(Mo.detMesT) ? ' + ' + mesTxt + ' ' + monto(Mo.detMesT) : '') +
     (hay(Mo.detAdelT) ? ' − los ' + monto(Mo.detAdelT) + ' que ya adelantaste' + adelCual : '');
-  var vigTxt = vige ? 'válido hasta el ' + rbCorta(vige.fecha, anio) + (vige.motivo ? ': ' + vige.motivo : '') : 'calculado al ' + rbCorta(hasta, anio);
+  // Si la vigencia termina HOY (2026-12-17), "válido hasta el 17 dic" se leia como un plazo: es solo por hoy.
+  var vigTxt = vige ? (String(vige.fecha) === String(hasta) ? 'válido solo por hoy' : 'válido hasta el ' + rbCorta(vige.fecha, anio)) + (vige.motivo ? ': ' + vige.motivo : '') : 'calculado al ' + rbCorta(hasta, anio);
   // "interés de la cuota 9": el de la casilla, para decir si "Debes hoy" lo lleva o no.
   function interesDeProx(m){ return 'i' + rotuloInteresProx(m.liq).slice(1); }
   var plazoMods = mods.filter(function(m){ return !m.esIndef && !m.cong; });

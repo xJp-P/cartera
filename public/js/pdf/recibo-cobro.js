@@ -304,7 +304,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       if (adelU > 0) cssExtra = cssExtra.concat(['.r-tres{grid-template-columns:1fr 1.05fr 1.35fr}', '.rc-av-cif{margin-top:6px;padding-top:5px}']);
       if (liqU > 0) cardLiq = { l: 'Para cancelar todo hoy', v: fmtUni(liqU),
         s: [queEs, ahorroU > 0 ? 'pagarías ' + fmtUni(ahorroU) + ' menos que si sigues con tus cuotas' : '',
-            vale ? 'vale hasta el ' + rbCorta(vale, anio) : ''].filter(Boolean).join(' · ') };
+            !vale ? '' : String(vale) === String(nowStr()) ? 'vale solo por hoy' : 'vale hasta el ' + rbCorta(vale, anio)].filter(Boolean).join(' · ') };
     }
     if (cardProx && cardTotal && cardProx.v === cardTotal.v && vencidas.length === 0) {
       // Una sola cuota y nada vencido: el total y el proximo pago son el MISMO numero, una tarjeta.
