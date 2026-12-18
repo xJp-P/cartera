@@ -89,7 +89,7 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
   }
   // Proxima accion: exige el pago para la FECHA DE VENCIMIENTO REAL (sin dias de gracia)
   var proxAccion = dr > 0
-    ? '<b>Acción requerida:</b> el plazo de pago venció el <b>' + fmtD(pay.fechaPago) + '</b>. Regulariza ' + estePago + ' de inmediato para evitar mayores intereses de mora.'
+    ? '<b>Acción requerida:</b> el plazo de pago venció el <b>' + fmtD(pay.fechaPago) + '</b>. Regulariza ' + estePago + ' de inmediato.'
     : dr === 0
     ? '<b>Acción requerida:</b> ' + (unaCuota ? 'este pago' : 'el pago de esta cuota') + ' vence <b>hoy, ' + fmtD(pay.fechaPago) + '</b>. Realiza el pago durante el día.'
     : '<b>Próxima acción:</b> ' + (unaCuota ? 'ten listo este pago' : 'ten lista esta cuota para su pago') + ' a más tardar el <b>' + fmtD(pay.fechaPago) + '</b>.';

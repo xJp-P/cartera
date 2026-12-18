@@ -18,8 +18,8 @@
 //      pago unico), el plazo en cuotas de su frecuencia y la tasa de un prestamo de una sola cuota.
 //   F. Recibo de cobro general: "Debes hoy = capital ... " parte del MISMO capital de "de eso, capital" y suma
 //      la cifra; un pago unico, un congelado y la cuota que vence hoy se dicen como son.
-//   G. Detalles: singular y plural sin "(s)" (papel y servidor) y una vigencia que termina hoy dice
-//      "solo por hoy".
+//   G. Detalles: singular y plural sin "(s)" (papel y servidor), una vigencia que termina hoy dice
+//      "solo por hoy" y la factura de una cuota vencida no amenaza con intereses de mora (la app no los cobra).
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -585,6 +585,12 @@ const R = new Reporter('textos-pdf');
       gT.indexOf('válido hasta el ' + S.rbCorta(HOY, '2026')) === -1 && lT.indexOf('válido hasta el ' + fHoy) === -1,
       { gT: (gT.match(/Debes hoy = [^\n]*?(?:válido|calculado)[^.]*\./) || [''])[0], lT: (lT.match(/Este valor[^.]*\./) || [''])[0],
         cT: (cT.match(/Válido[^.]*\./) || ['(nada)'])[0], tR: (tR.match(/Para cancelar todo hoy[^]{0,260}/) || ['(nada)'])[0] });
+    // 4) La factura de una cuota vencida: la app no cobra interes de mora, asi que no lo anuncia (decision del PO).
+    const fv = await crear(MORA), ef = estado(fv), cv1 = ef.pays.find(p => p.prestamoId === fv && p.cuotaN === 1);
+    const tF = sinTags(emitir(() => S.generateFacturaCobro(cv1, ef.loan, ef.pays, '', {})));
+    R.check('G4 la factura de una cuota vencida pide regularizarla sin anunciar «intereses de mora»',
+      /el plazo de pago venció el [^.]+\. Regulariza esta cuota de inmediato\./.test(tF) && !/intereses de mora/i.test(tF),
+      (tF.match(/Acción requerida:[^]{0,200}/) || ['(nada)'])[0]);
   }
 
   await new Promise(ok => srv.close(() => ok()));

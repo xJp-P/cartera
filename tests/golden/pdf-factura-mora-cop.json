@@ -27,14 +27,14 @@
     ]
   },
   "valores": {
-    "bytes": 8545,
+    "bytes": 8507,
     "nFilas": 0,
     "nCeldas": 0,
     "celdasPorTr": [],
     "nMontos": 5,
     "hashMontos": "1493f2a9a7c0867d8c3e6954088ea2fb20e011d7",
     "hashFname": "3aa3ffc889862ed8cd04507eacd5b48aae81c27c",
-    "hashTexto": "5cd70281532408e48c73109171d995940b687c1a",
+    "hashTexto": "5bb387203235d05adb0722aeda9d5543bd75d56b",
     "clases": [
       "rc-brand",
       "rc-brand-sub",
