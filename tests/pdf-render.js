@@ -812,7 +812,7 @@ const CASOS = [
   { nombre: 'condonacion-intereses-parte', gen: 'generateConstanciaCondonacion', tema: 'light', celdas: 6,
     entrada: () => ({ loanIds: [CONDONAR_INT], hasta: '2026-07-31', opc: 'monto 1.000.000 (3 completas y 1 en parte)', tema: 'light' }),
     ejecutar: () => { const c = condonarEnMemoria(CONDONAR_INT, 1000000, '2026-07-31', 'Acuerdo de pago'); return S.generateConstanciaCondonacion(c.loan, c.pays, c.cond); },
-    contiene: ['Constancia de condonación', 'Intereses condonados', 'No es un pago', 'Qué se condonó', 'cuotas completas', 'En parte',
+    contiene: ['Constancia de condonación', 'Intereses condonados', 'No es un pago', 'Qué se condonó', 'todo el interés de 3 cuotas y parte del de 1 cuota', 'En parte',
                'Así queda tu crédito', 'Lo vencido', 'Debes hoy', 'sin cambios', 'Motivo del acuerdo', 'CD-El-017-3107'],
     noContiene: ['Recibimos', 'Cómo pagar', 'NaN', 'undefined'] },
   { nombre: 'condonacion-capint-usd', gen: 'generateConstanciaCondonacion', tema: 'dark', celdas: 6,

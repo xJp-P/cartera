@@ -12,6 +12,8 @@
 //      uno de una sola cuota (con su ganancia pactada) es lo que el servidor deja tras ese cobro.
 //   C. Interes diario: "N dias x $D/dia", mas lo que quedo de un corte anterior o menos lo condonado,
 //      suma la cifra que el papel imprime al lado.
+//   D. Constancia de condonacion: una cuota que ya traia un abono queda "Saldada" (no "en parte") y, si
+//      ese abono pasa a capital, el capital baja como en los demas papeles (no "sin cambios").
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -389,6 +391,41 @@ const R = new Reporter('textos-pdf');
     R.check('C3 y el corte del mismo día que cobra lo que quedó: «quedaron por pagar en el último corte» (o «parte de los $X que…»), sin «0 días»',
       new RegExp('Intereses quedaron por pagar en el último corte ' + MONTO).test(tR2) && !/0 días|día\(s\)/.test(tR2) &&
       new RegExp('Intereses parte de los ' + pesos(72000) + ' que quedaron por pagar en el último corte ' + pesos(30000)).test(tR3) && !/0 días/.test(tR3), tR2.slice(0, 600) + '\n' + tR3.slice(0, 600));
+  }
+
+  // ═══ D. CONSTANCIA DE CONDONACION ═════════════════════════════════════════════
+  {
+    R.seccion('D — constancia de condonación: cuotas con un abono previo');
+    const constancia = async (id, cuerpo) => {
+      const pre = estado(id), r = await pedir('POST', '/api/loans/' + id + '/condonar-intereses', Object.assign({ observaciones: '' }, cuerpo)), e = estado(id);
+      return { pre, e, r, t: sinTags(S.htmlConstanciaCondonacion(e.loan, e.pays, { fecha: HOY, condonado: r.condonado, cuotas: r.cuotas, observaciones: '', pre: pre }, {}).html) };
+    };
+    const abonar = (id, n, monto) => pedir('POST', '/api/payments/' + cuota(id, n).id + '/partial', { monto, fecha: HOY, observaciones: '' });
+    // Capital + intereses: la cuota 1 traia $300.000 abonados (sus intereses); al condonarlos, pasan a capital.
+    const ci = await crear(MORA); await abonar(ci, 1, 300000);
+    const a = await constancia(ci, { monto: 555895 });
+    const capA = S.saldoConCaja(a.pre.loan, a.pre.pays), capD = S.saldoConCaja(a.e.loan, a.e.pays);
+    const capT = new RegExp('Capital ' + MONTO + ' antes ' + MONTO + ' · lo que ya habías abonado pasa a capital').exec(a.t);
+    const tG = sinTags(emitir(() => S.generateReciboGeneral([a.e.loan], a.e.pays, '', { hasta: HOY })));
+    const capG = new RegExp('de eso, capital ' + MONTO).exec(tG);
+    R.check('D0 ANTI-VACIO: el abono pasa a capital (el capital mostrado baja $300.000)', capA - capD === 300000, { capA, capD });
+    R.check('D1 C+I: «Capital» con lo que dejan los demás papeles y su «antes», el aviso y el pie no dicen que no cambia',
+      !!capT && aU(capT[1]) === capD && aU(capT[2]) === capA && !!capG && aU(capG[1]) === capD &&
+      a.t.indexOf('El capital no cambia') === -1 && a.t.indexOf('no cambia el capital') === -1 && a.t.indexOf('ahora cuenta como capital') !== -1 &&
+      /1 5 de septiembre \$ ?300\.000 \$ ?300\.000 \$ ?582\.105 Queda el capital ya habías abonado \$ ?300\.000/.test(a.t), a.t.slice(0, 1600));
+    // Solo intereses: la cuota 1 traia $100.000; el perdon cubre los otros $200.000 y la deja saldada.
+    const si = await crear(Object.assign({}, MORA, INTERESES)); await abonar(si, 1, 100000);
+    const b = await constancia(si, { monto: 700000 });
+    R.check('D2 solo intereses: la cuota que el perdón saldó con un abono previo dice «Saldada · ya habías abonado», y el capital «sin cambios»',
+      b.e.pays.find(p => p.cuotaN === 1).estadoPago === 'Pagado' &&
+      /1 5 de septiembre \$ ?300\.000 \$ ?200\.000 — Saldada ya habías abonado \$ ?100\.000/.test(b.t) &&
+      /3 5 de noviembre \$ ?300\.000 \$ ?200\.000 \$ ?100\.000 En parte/.test(b.t) &&
+      new RegExp('Capital ' + pesos(6000000) + ' sin cambios').test(b.t) && b.t.indexOf('no cambia el capital') !== -1 &&
+      b.t.indexOf('todo el interés de 1 cuota y parte del de 2 cuotas') !== -1, b.t.slice(0, 1600));
+    // ANTI-TRIVIAL: sin abonos, todo como antes («Condonada», sin «ya habías abonado»).
+    const c0 = await constancia(await crear(Object.assign({}, MORA, INTERESES)), {});
+    R.check('D3 ANTI-TRIVIAL: sin abonos, «Condonada», sin «ya habías abonado» y el capital «sin cambios»',
+      (c0.t.match(/Condonada/g) || []).length === 4 && c0.t.indexOf('ya habías abonado') === -1 && c0.t.indexOf('Saldada') === -1 && /Capital \$ ?6\.000\.000 sin cambios/.test(c0.t), c0.t.slice(0, 900));
   }
 
   await new Promise(ok => srv.close(() => ok()));

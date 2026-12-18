@@ -17,7 +17,7 @@
 
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbMedia, rbEsc, rbPlural, rbIniciales, rbMoneda,
   rbTarjeta, rbRejilla, rbEmitir, RB_ICONO_OK, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
-import { computeLiquidacion, esDiario, estadoDiario, pendCuota } from '../core/dominio.js';
+import { computeLiquidacion, esDiario, estadoDiario, pendCuota, saldoConCaja } from '../core/dominio.js';
 import { esCuotaRegular } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nowStr } from '../core/ui.js';
@@ -40,6 +40,7 @@ var CD_CSS = [
   '.r-t tr.r-tot td{border-bottom:0;font-weight:600;padding-top:7px}',
   '.chip.cond{color:var(--r-text-2);background:var(--r-soft-2)}',
   '.chip.parte{color:var(--r-red);background:var(--r-red-bg)}',
+  '.r-t .cd-sub{display:block;font-size:11px;color:var(--r-muted);font-weight:400;white-space:nowrap}',
   '.cd-motivo{margin-top:8px;font-size:12px;color:var(--r-text-2)}',
   '.cd-motivo b{color:var(--r-text)}'
 ];
@@ -67,8 +68,13 @@ export function htmlConstanciaCondonacion(loan, pays, cond, opts){
     '<div class="r-monto">' + m(condonado) + '</div>' +
     '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· préstamo de ' + montoPrest + ' · ' + opModalidad(loan.modalidad) +
     ' · condonados el ' + rbLarga(fecha) + '</span></div></div><div class="r-sello">' + RB_ICONO_OK + '</div></div>';
+  // El capital que se MUESTRA es el de los demas papeles (`saldoConCaja`): si una cuota condonada ya traia un
+  // abono, ese dinero deja de cubrir intereses y pasa a capital, que baja (2026-12-17: decia "sin cambios").
+  var capA = diario ? 0 : saldoConCaja(pre.loan || loan, lpPre), capD = diario ? 0 : saldoConCaja(loan, lp);
+  var capCambia = !diario && M.uni(capA) !== M.uni(capD);
   var aviso = '<div class="cd-aviso"><b>No es un pago.</b> Estos intereses se perdonan por acuerdo y dejan de cobrarse: no entró dinero. ' +
-    'El capital no cambia y se sigue debiendo.</div>';
+    (capCambia ? 'Lo que ya habías abonado a esas cuotas ahora cuenta como capital; el resto del capital se sigue debiendo.</div>'
+      : 'El capital no cambia y se sigue debiendo.</div>');
 
   // ── Que se condono ──
   var detalle;
@@ -86,23 +92,28 @@ export function htmlConstanciaCondonacion(loan, pays, cond, opts){
       var a = preId[String(c.id)] || {}, d = posId[String(c.id)] || {};
       var queda = !d.id || d.estadoPago === 'Pagado' ? 0 : pendCuota(d);
       return { n: c.cuotaN, fecha: d.fechaPago || a.fechaPago, interes: Math.round(+a.interesPeriodo || 0), cond: Math.round(+c.condonado),
-        queda: queda, parcial: !!c.parcial, saldada: d.estadoPago === 'Pagado' };
+        queda: queda, parcial: !!c.parcial, saldada: d.estadoPago === 'Pagado', abonado: Math.round(+(d.partialPaid || a.partialPaid) || 0) };
     }).sort(function(x, y){ return String(x.fecha).localeCompare(String(y.fecha)) || (x.n - y.n); });
     var anio = fecha.slice(0, 4);
     var otroAnio = items.some(function(it){ return String(it.fecha).slice(0, 4) !== anio; });
     var fechaV = function(f){ return f ? (otroAnio ? rbLarga(f) : rbMedia(f)) : '—'; };
     var filas = items.map(function(it){
-      var chip = it.parcial ? '<span class="chip parte">En parte</span>'
-        : it.saldada ? '<span class="chip cond">Condonada</span>' : '<span class="chip cond">Queda el capital</span>';
+      // Saldada con un abono previo: el perdon cubrio lo que el abono no alcanzaba (no es "en parte").
+      var chip = it.saldada ? (it.abonado > 0 ? '<span class="chip cond">Saldada</span>' : '<span class="chip cond">Condonada</span>')
+        : it.parcial ? '<span class="chip parte">En parte</span>' : '<span class="chip cond">Queda el capital</span>';
+      var sub = it.abonado > 0 ? '<span class="cd-sub">ya habías abonado ' + m(it.abonado) + '</span>' : '';
       return '<tr><td>' + it.n + '</td><td>' + fechaV(it.fecha) + '</td><td class="n">' + m(it.interes) + '</td>' +
-        '<td class="n"><b>' + m(it.cond) + '</b></td><td class="n">' + (it.queda > 0 ? m(it.queda) : '—') + '</td><td>' + chip + '</td></tr>';
+        '<td class="n"><b>' + m(it.cond) + '</b></td><td class="n">' + (it.queda > 0 ? m(it.queda) : '—') + '</td><td>' + chip + sub + '</td></tr>';
     }).join('');
     var tot = '<tr class="r-tot"><td colspan="2">Total</td><td class="n">' + M.fmtUni(M.sumaU(items.map(function(it){ return it.interes; }))) + '</td>' +
       '<td class="n">' + M.fmtUni(M.sumaU(items.map(function(it){ return it.cond; }))) + '</td>' +
       '<td class="n">' + M.fmtUni(M.sumaU(items.map(function(it){ return it.queda; }))) + '</td><td></td></tr>';
     var nComp = items.filter(function(it){ return !it.parcial; }).length, nParte = items.length - nComp;
+    // Habla del INTERES, como el Historial ("todo el interés de 3 cuotas y parte del de 1"): una cuota puede
+    // quedar saldada aunque solo se le condono una parte (el resto ya lo habia abonado).
     detalle = '<div class="r-sec cd-cuotas"><div class="r-sec-t">Qué se condonó · ' +
-      (nComp ? rbPlural(nComp, 'cuota completa', 'cuotas completas') : '') + (nComp && nParte ? ' y ' : '') + (nParte ? rbPlural(nParte, 'en parte', 'en parte') : '') + '</div>' +
+      (nComp ? 'todo el interés de ' + rbPlural(nComp, 'cuota', 'cuotas') : '') + (nComp && nParte ? ' y ' : '') +
+      (nParte ? 'parte del de ' + rbPlural(nParte, 'cuota', 'cuotas') : '') + '</div>' +
       '<table class="r-t"><thead><tr><th>Cuota</th><th>Venció</th><th class="n">Interés</th><th class="n">Se condonó</th><th class="n">Queda debiendo</th><th>Estado</th></tr></thead>' +
       '<tbody>' + filas + tot + '</tbody></table></div>';
   }
@@ -120,7 +131,8 @@ export function htmlConstanciaCondonacion(loan, pays, cond, opts){
     tarjetas = [
       rbTarjeta('', 'Lo vencido', m(cdSuma(vD)), vD.length ? rbPlural(vD.length, 'cuota', 'cuotas') + ' · antes ' + m(cdSuma(vA)) : 'nada vencido · antes ' + m(cdSuma(vA))),
       rbTarjeta('', 'Debes hoy', m(liqD.total), 'si liquidas todo · antes ' + m(liqA.total)),
-      rbTarjeta('', 'Capital', m(liqD.capitalPendiente), 'sin cambios')
+      capCambia ? rbTarjeta('', 'Capital', m(capD), 'antes ' + m(capA) + ' · lo que ya habías abonado pasa a capital')
+        : rbTarjeta('', 'Capital', m(capD), 'sin cambios')
     ];
   }
   var queda = '<div class="r-sec"><div class="r-sec-t">Así queda tu crédito</div>' + rbRejilla(tarjetas) +
@@ -128,7 +140,7 @@ export function htmlConstanciaCondonacion(loan, pays, cond, opts){
 
   var codigo = 'CD-' + rbIniciales(nombre) + '-' + String(loan.id || '').slice(-3) + '-' + fecha.slice(8, 10) + fecha.slice(5, 7);
   var pie = '<div class="r-pie"><div><b>Constancia de condonación</b>Certifica que se condonaron ' + m(condonado) + ' de intereses de este préstamo. ' +
-    'No registra ningún pago y no cambia el capital.</div><div class="r-pie-d">' + codigo + '<br>' + rbLarga(fecha) + '</div></div>';
+    (capCambia ? 'No registra ningún pago.' : 'No registra ningún pago y no cambia el capital.') + '</div><div class="r-pie-d">' + codigo + '<br>' + rbLarga(fecha) + '</div></div>';
 
   var html = ['<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Constancia de condonación</title><style>']
     .concat(rbCss(C)).concat(CD_CSS).concat(['</style></head><body>' + RB_MARCO_ABRE,

@@ -16,7 +16,7 @@
       "Estado"
     ],
     "etiquetas": [
-      "Qué se condonó · # cuotas completas y # en parte",
+      "Qué se condonó · todo el interés de # cuotas y parte del de # cuota",
       "Así queda tu crédito",
       "Lo vencido",
       "Debes hoy",
@@ -24,7 +24,7 @@
     ]
   },
   "valores": {
-    "bytes": 10067,
+    "bytes": 10184,
     "nFilas": 6,
     "nCeldas": 36,
     "celdasPorTr": [
@@ -38,7 +38,7 @@
     "nMontos": 20,
     "hashMontos": "67e484d3f03442214c22ec7aedfe90aef9e4f34b",
     "hashFname": "5501ed69f34289aa0255863b6696de97c4f889d8",
-    "hashTexto": "93a26003ba9657f1529fad689f33cebf48048831",
+    "hashTexto": "093fd7e17d70053c5c28fb8d34064249286c9fa1",
     "clases": [
       "cd-aviso",
       "cd-motivo",
