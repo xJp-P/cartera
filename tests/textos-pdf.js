@@ -16,6 +16,8 @@
 //      ese abono pasa a capital, el capital baja como en los demas papeles (no "sin cambios").
 //   E. Periodo segun la frecuencia: lo atrasado "por semana / quincena / mes" (o la ganancia pactada de un
 //      pago unico), el plazo en cuotas de su frecuencia y la tasa de un prestamo de una sola cuota.
+//   F. Recibo de cobro general: "Debes hoy = capital ... " parte del MISMO capital de "de eso, capital" y suma
+//      la cifra; un pago unico, un congelado y la cuota que vence hoy se dicen como son.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -471,6 +473,80 @@ const R = new Reporter('textos-pdf');
     R.check('E3 préstamo sin interés: «Tasa Sin interés», plazo y frecuencia «Pago único», y ningún «0% mensual»',
       /Tasa Sin interés/.test(pr.liq) && /Plazo Pago único/.test(pr.liq) && /Frecuencia Pago único/.test(pr.crono) &&
       !/0% mensual|Mensual/.test(pr.liq + pr.crono + pr.fact), { liq: pr.liq.slice(pr.liq.indexOf('Condiciones'), pr.liq.indexOf('Condiciones') + 300), crono: (pr.crono.match(/Frecuencia \S+ \S+/) || [''])[0] });
+  }
+
+  // ═══ F. RECIBO DE COBRO GENERAL ═══════════════════════════════════════════════
+  {
+    R.seccion('F — recibo general: de qué está hecho «Debes hoy» y lo que dice de cada préstamo');
+    const general = (id, mes) => { const e = estado(id); const h = emitir(() => S.generateReciboGeneral([e.loan], e.pays, '', { hasta: HOY, interesMes: !!mes }));
+      return { e, h, t: sinTags(h), T: tarjetas(h) }; };
+    // La nota "Debes hoy = capital X + ... − los Z que ya adelantaste ..." en sus terminos, con su signo.
+    const cuenta = t => {
+      const m = /Debes hoy = (.*?) · (?:válido|calculado)/.exec(t); if (!m) return null;
+      const terms = [], re = /(^|[+−]) ?([^+−$]*?)((?:USD )?\$ ?[\d.,]*\d)/g; let x;
+      while ((x = re.exec(m[1])) !== null) terms.push({ signo: x[1] === '−' ? -1 : 1, nombre: x[2].trim(), v: aU(x[3]) });
+      return { texto: m[1], terms, suma: terms.reduce((s, q) => s + q.signo * q.v, 0) };
+    };
+    const capBarra = t => { const m = /de eso, capital ((?:USD )?\$ ?[\d.,]*\d)/.exec(t); return m ? aU(m[1]) : null; };
+    const malas = [];
+    const revisar = (nombre, g) => {
+      const c = cuenta(g.t), debes = g.T['Debes hoy'];
+      if (!c || !debes) return malas.push(nombre + ': sin nota o sin tarjeta');
+      if (c.suma !== debes.v) malas.push(nombre + ': la cuenta suma ' + c.suma + ' y «Debes hoy» es ' + debes.v + ' (' + c.texto + ')');
+      if (c.terms[0].nombre !== 'capital' || c.terms[0].v !== capBarra(g.t)) malas.push(nombre + ': el capital de la nota no es el de la barra (' + c.texto + ' / ' + capBarra(g.t) + ')');
+      if (/lo ya abonado/.test(g.t)) malas.push(nombre + ': dice «lo ya abonado»');
+    };
+    // 1) Vencidas y un abono que adelanto los intereses de la cuota 3 (que no ha vencido).
+    const a1 = await crear({ fechaInicio: '2026-10-05' }); await pagar(a1, 3, 300000); const g1 = general(a1); revisar('vencidas + adelanto', g1);
+    const int3 = cuota(a1, 3).interesPeriodo;
+    // 2) Un abono a una cuota vencida cuyo interes se condono: todo es capital.
+    const a2 = await crear(MORA); await pagar(a2, 1, 300000); await pedir('POST', '/api/loans/' + a2 + '/condonar-intereses', { monto: 555895, observaciones: '' });
+    const g2 = general(a2); revisar('abono a vencida + condonación', g2);
+    // 3) En dolares, con el interes de la cuota 3 adelantado, con y sin la casilla.
+    const a3 = await alDia(USD); await pagar(a3, 3, 30); revisar('dólares', general(a3)); const g3b = general(a3, true); revisar('dólares, con la casilla', g3b);
+    // 4) Al dia, con la casilla y la cuota 3 ya adelantada: los dos terminos a la vista.
+    const a4 = await alDia(); await pagar(a4, 3, int3); const g4 = general(a4, true); revisar('casilla + adelanto', g4);
+    R.check('F1 «Debes hoy = capital …» suma la cifra, parte del capital de «de eso, capital» y no dice «lo ya abonado» (5 recibos)', malas.length === 0, malas);
+    R.check('F2 lo adelantado se nombra con su cuota, y con la casilla van los dos términos',
+      new RegExp('− los ' + pesos(int3) + ' que ya adelantaste de la cuota 3').test(g1.t) && /intereses vencidos/.test(g1.t) &&
+      new RegExp('por adelantado ' + pesos(int3) + ' − los ' + pesos(int3) + ' que ya adelantaste de la cuota 3').test(g4.t) &&
+      !/adelantaste/.test(g2.t), { g1: (cuenta(g1.t) || {}).texto, g2: (cuenta(g2.t) || {}).texto, g4: (cuenta(g4.t) || {}).texto });
+    // 5) Pago unico al dia con un abono que cubrio la ganancia, y vencido; prestamo sin interes.
+    const pu = await crear({ modalidad: 'Pago Unico', tasaMensual: 0, montoOrigen: 2000000, gananciaFija: 300000, fechaInicio: '2026-11-20', fechaDevolucion: '2027-01-20', plazoMeses: 1 });
+    await pagar(pu, 1, 500000); const gpu = general(pu); revisar('pago único', gpu);
+    const puv = await crear({ modalidad: 'Pago Unico', tasaMensual: 0, montoOrigen: 2000000, gananciaFija: 300000, fechaInicio: '2026-09-20', fechaDevolucion: '2026-11-20', plazoMeses: 1 });
+    await pagar(puv, 1, 100000); const gpuv = general(puv); revisar('pago único vencido', gpuv);
+    const pr = await crear({ modalidad: 'Prestamo', tasaMensual: 0, montoOrigen: 800000, fechaInicio: '2026-11-20', fechaDevolucion: '2027-01-20', plazoMeses: 1 });
+    await pagar(pr, 1, 200000); const gpr = general(pr); revisar('préstamo sin interés', gpr);
+    const todos1 = gpu.t + gpuv.t + gpr.t;
+    R.check('F3 un préstamo de una sola cuota no habla de cuotas ni de «intereses que traen tus cuotas»',
+      /Estás al día · tu pago único/.test(gpu.t) && /Te falta por pagar/.test(gpu.t) && /la ganancia pactada ya está pagada/.test(gpu.t) &&
+      /que ya adelantaste de la ganancia pactada/.test(gpu.t) && /te ahorrarías \$ ?300\.000 de la ganancia pactada/.test(gpu.t) && /Así va tu préstamo/.test(gpu.t) &&
+      /tu pago único venció el 20 de noviembre/.test(gpuv.t) && /Pago único 20 de noviembre/.test(gpuv.t) && /ganancia pactada vencida \$ ?200\.000/.test(gpuv.t) &&
+      /se aplica primero a la ganancia pactada y después al capital/.test(gpuv.t) && /para terminar tu préstamo, sin intereses/.test(gpr.t) &&
+      !/cuota 1 de 1|1 de 1|cuotas que te quedan|intereses que traen tus cuotas|baja los intereses|pagadas|por venir|Si sigues con tus cuotas/.test(todos1),
+      { pu: gpu.t.slice(0, 900), puv: gpuv.t.slice(0, 900), pr: gpr.t.slice(0, 700) });
+    // 6) Congelado al dia (solo queda la cuota de cierre) y congelado con vencidas.
+    const cg = await alDia(); await pedir('POST', '/api/loans/' + cg + '/congelar', { desde: '2026-12-10', perdonar: false, observaciones: '' });
+    const gcg = general(cg); revisar('congelado al día', gcg);
+    const cgv = await crear(MORA); await pedir('POST', '/api/loans/' + cgv + '/congelar', { desde: '2026-12-10', perdonar: false, observaciones: '' });
+    const gcgv = general(cgv); revisar('congelado con vencidas', gcgv);
+    R.check('F4 congelado: la cuota de cierre se nombra, «lo vencido» solo si lo hay y sin «baja los intereses que vienen»',
+      /\(cuota de cierre\)/.test(gcg.t) && /Tu cuota de cierre: /.test(gcg.t) && /Tu capital \(\$ ?[\d.]+\) se sigue debiendo/.test(gcg.t) &&
+      !/Lo vencido y el capital|baja los intereses|cuota 3 de 3/.test(gcg.t) && /Lo vencido y el capital \(\$ ?[\d.]+\) se siguen debiendo/.test(gcgv.t),
+      { cg: gcg.t.slice(0, 1200), cgv: (gcgv.t.match(/congelado desde[^]{0,160}/) || [''])[0] });
+    // 7) Cuotas vencidas y otra que vence HOY; sin vencidas, la que vence hoy es "tu próxima cuota".
+    const vh = await crear(VENCE_HOY), gvh = general(vh), falta3 = S.pendCuota(cuota(vh, 3));
+    const vh0 = await alDia(VENCE_HOY), gvh0 = general(vh0);
+    // Con un abono a la cuota que vence hoy: su interes entra neto de lo abonado.
+    const vh2 = await crear(VENCE_HOY); await pagar(vh2, 3, 100000); const gvh2 = general(vh2); revisar('cuota de hoy con abono', gvh2);
+    const int3h = cuota(vh2, 3).interesPeriodo;
+    R.check('F5 con vencidas, la cuota que vence hoy se avisa con lo que falta; al día, sigue siendo la próxima',
+      new RegExp('Hoy vence además la cuota 3: ' + pesos(falta3) + ' \\.').test(gvh.t) && gvh0.t.indexOf('Hoy vence además') === -1 &&
+      /Tu próxima cuota: \$ ?[\d.]+ , vence hoy/.test(gvh0.t) && new RegExp('que vence hoy, ' + pesos(int3h - 100000) + ' ·').test(gvh2.t) &&
+      malas.length === 0, { vh2: (cuenta(gvh2.t) || {}).texto, malas, vh: (gvh.t.match(/Hoy vence[^]{0,80}/) || ['(nada)'])[0], vh0: (gvh0.t.match(/Tu próxima[^]{0,60}/) || [''])[0] });
+    R.check('F0 ANTI-VACIO: hubo adelantos, abonos a vencidas, dólares, pagos únicos y congelados (11 recibos revisados)',
+      cuenta(g1.t).terms.length === 3 && cuenta(g4.t).terms.length === 3 && /USD/.test(cuenta(g3b.t).texto) && malas.length === 0);
   }
 
   await new Promise(ok => srv.close(() => ok()));

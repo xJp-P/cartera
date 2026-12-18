@@ -36,7 +36,7 @@
 
 import { fmt, fmtUSD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { esCondonada, condonadoDe, computeLiquidacion, diasEntre, esDiario, pendCuota, pendienteDeCuota, interesProxTxt, rotuloInteresProx, interesHoyTxt, saldoConCaja, estaCongelado, cierreDeCuota } from '../core/dominio.js';
+import { esCondonada, condonadoDe, computeLiquidacion, diasEntre, esDiario, pendCuota, pendienteDeCuota, imputarCobros, interesProxTxt, rotuloInteresProx, interesHoyTxt, saldoConCaja, estaCongelado, cierreDeCuota } from '../core/dominio.js';
 import { esAbono, esCuotaRegular } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf } from './nombres.js';
@@ -106,6 +106,36 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
       abonos: lp.filter(function(p){ return esAbono(p) && p.estadoPago === 'Pagado'; })
     };
     m.liqCapU = m.liqU - m.liqIntU - m.liqHoyU - m.liqMesU + m.liqParcU;
+    // DE QUE ESTA HECHO "Debes hoy" (2026-12-17): decia "capital $X - lo ya abonado $Y" con un capital que no
+    // era el de "de eso, capital" del mismo papel (dos cifras de capital). Ahora parte de ESE capital
+    // (`capU`, que ya descuenta lo abonado a capital), suma los intereses que faltan de lo vencido y de la
+    // cuota que vence hoy, y resta lo que se adelanto de intereses de cuotas que aun no vencen: al
+    // liquidar esos intereses no se cobran, asi que ese dinero cuenta como capital.
+    m.unico = l.modalidad === 'Prestamo' || l.modalidad === 'Pago Unico';
+    var intAb = function(ps){ return ps.reduce(function(s, p){ return s + (Math.round(+p.partialPaid || 0) > 0 ? imputarCobros(p).totales.interes : 0); }, 0); };
+    var hoyR = pend.filter(function(p){ return String(p.fechaPago) <= hasta; });
+    var futR = pend.filter(function(p){ return String(p.fechaPago) > hasta; });
+    // El interes por adelantado (la casilla) va completo y lo ya adelantado de esa misma cuota se resta aparte:
+    // los dos a la vista. Compensarlos escondia la cuenta cuando lo adelantado era mas que ese interes.
+    var adelR = futR;
+    m.detMesU = m.liqMesU;
+    m.hoyR = hoyR;
+    m.adelR = adelR.filter(function(p){ return intAb([p]) > 0; });
+    m.detCapU = m.capU;
+    m.detIntU = Math.max(0, m.liqIntU - mon.uni(intAb(venc)));
+    m.detHoyU = Math.max(0, m.liqHoyU - mon.uni(intAb(hoyR)));
+    m.detAdelU = mon.uni(intAb(adelR));
+    // El redondeo a la moneda visible (un centavo de dolar por cuota; en pesos, el residuo legacy del Bug #43)
+    // lo absorbe un interes, no el capital: el capital tiene que ser el mismo de "de eso, capital". Solo el
+    // REDONDEO: una diferencia mayor es un error y no se esconde (la nota dejaria de sumar y la prueba lo ve).
+    var resto = m.liqU - (m.detCapU + m.detIntU + m.detHoyU + m.detMesU - m.detAdelU);
+    if (resto && Math.abs(resto) <= (mon.esUSD ? venc.length + pend.length + 2 : 5)) {
+      if (m.detIntU + resto >= 0 && m.detIntU > 0) m.detIntU += resto;
+      else if (m.detHoyU > 0 && m.detHoyU + resto >= 0) m.detHoyU += resto;
+      else if (m.detMesU > 0 && m.detMesU + resto >= 0) m.detMesU += resto;
+      else if (m.detAdelU > 0 && m.detAdelU - resto >= 0) m.detAdelU -= resto;
+      else m.detCapU += resto;
+    }
     return m;
   });
   function suma(campo, filtro){
@@ -117,6 +147,7 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
   return {
     hasta: hasta, activos: activos, diarios: diarios, mods: mods, varios: activos.length > 1, soloUSD: soloUSD,
     vencT: suma('vencU'), intVencT: suma('intVencU'), proxT: suma('proxU'), liqT: suma('liqU'), liqCapT: suma('liqCapU'),
+    detCapT: suma('detCapU'), detIntT: suma('detIntU'), detHoyT: suma('detHoyU'), detMesT: suma('detMesU'), detAdelT: suma('detAdelU'),
     liqIntT: suma('liqIntU'), liqHoyT: suma('liqHoyU'), liqParcT: suma('liqParcU'), liqMesT: suma('liqMesU'), faltaT: suma('faltaU'),
     hayIndef: mods.some(function(m){ return m.esIndef && !m.cong; }), capIndefT: suma('capU', function(m){ return m.esIndef && !m.cong; }),
     hayCong: mods.some(function(m){ return m.cong; }), capCongT: suma('capU', function(m){ return m.cong; }),
@@ -166,19 +197,30 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   function rotulo(m){ return 'Crédito ' + (m.i + 1); }
   function montoPrestamo(m){ return m.mon.esUSD ? fmtUSD(+m.l.montoOrigen || 0) : fmt(m.l.montoOrigen); }
   var mixto = vencT.cop && vencT.usd;
+  // Un prestamo de una sola cuota (Prestamo, Pago Unico) no tiene "cuotas" ni "intereses que traen tus
+  // cuotas": su papel habla de su pago unico y de su ganancia pactada (2026-12-17).
+  var soloPU = mods.every(function(m){ return m.l.modalidad === 'Pago Unico'; });
+  var soloSinInt = mods.every(function(m){ return m.l.modalidad === 'Prestamo'; });
+  var unico1 = !varios && mods[0].unico;
+  function lista(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]; }
+  // "la cuota 3", "la cuota de cierre", "tu pago único" (+ el credito, con varios).
+  function nombreCuota(m, p){ return (m.unico ? 'tu pago único' : cierreDeCuota(m.l, p.cuotaN) ? 'la cuota de cierre' : 'la cuota ' + p.cuotaN) + (varios ? ' del crédito ' + (m.i + 1) : ''); }
 
   // ── 1. HERO ────────────────────────────────────────────────────────────────
   var hero;
   if (hayVenc) {
     var dias = diasEntre(masVieja.fechaPago, hasta);
     hero = '<div class="r-hero ambar"><div class="r-hero-l"><small>Para ponerte al día</small><div class="r-monto' + (mixto ? ' mixto' : '') + '">' + monto(vencT) + '</div>' +
-      '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· ' + rbPlural(nVenc, 'cuota vencida', 'cuotas vencidas') +
-      (conVenc.length > 1 ? ' en ' + conVenc.length + ' créditos' : '') + (nVenc > 1 ? ', la más antigua del ' : ', del ') +
+      '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· ' + (unico1 ? 'tu pago único venció el ' : rbPlural(nVenc, 'cuota vencida', 'cuotas vencidas') +
+      (conVenc.length > 1 ? ' en ' + conVenc.length + ' créditos' : '') + (nVenc > 1 ? ', la más antigua del ' : ', del ')) +
       (String(masVieja.fechaPago).slice(0, 4) !== anio ? rbLarga(masVieja.fechaPago) : rbMedia(masVieja.fechaPago)) + ' (' + rbPlural(dias, 'día', 'días') + ')</span></div></div><div class="r-sello">' + RB_ICONO_RELOJ + '</div></div>';
   } else if (proxima) {
     var pm = proxima.m;
-    hero = '<div class="r-hero"><div class="r-hero-l"><small>Estás al día · tu próxima cuota</small><div class="r-monto">' + pm.mon.fmtUni(pm.proxU) + '</div>' +
-      '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· vence ' + (String(proxima.p.fechaPago) === hasta ? 'hoy, ' : 'el ') + rbLarga(proxima.p.fechaPago) + ' (cuota ' + proxima.p.cuotaN + pm.deN + (varios ? ', ' + rotulo(pm).toLowerCase() : '') + ')</span></div></div>' +
+    // La cuota de cierre de un congelado no es "la cuota 3 de 3" (2026-12-17): se nombra; y un pago unico no es "1 de 1".
+    var cualH = pm.unico ? (varios ? ' (' + rotulo(pm).toLowerCase() + ')' : '')
+      : ' (' + (cierreDeCuota(pm.l, proxima.p.cuotaN) ? 'cuota de cierre' : 'cuota ' + proxima.p.cuotaN + pm.deN) + (varios ? ', ' + rotulo(pm).toLowerCase() : '') + ')';
+    hero = '<div class="r-hero"><div class="r-hero-l"><small>Estás al día · ' + (pm.unico && !varios ? 'tu pago único' : 'tu próxima cuota') + '</small><div class="r-monto">' + pm.mon.fmtUni(pm.proxU) + '</div>' +
+      '<div class="r-quien"><b>' + rbEsc(nombre) + '</b> <span>· vence ' + (String(proxima.p.fechaPago) === hasta ? 'hoy, ' : 'el ') + rbLarga(proxima.p.fechaPago) + cualH + '</span></div></div>' +
       '<div class="r-sello">' + RB_ICONO_OK + '</div></div>';
   } else {
     hero = '<div class="r-hero"><div class="r-hero-l"><small>Estás al día</small><div class="r-monto' + (liqT.cop && liqT.usd ? ' mixto' : '') + '">' + monto(liqT) + '</div>' +
@@ -191,12 +233,18 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   // Cada interes con su cuota (2026-12-17): "el interés del periodo en curso" no decia de cual, y el dia
   // en que vence una cuota no se sabia si era el que terminaba o el que empezaba. Con varios creditos el
   // total va aqui y cada credito dice el suyo en su fila.
-  var conMesH = mods.filter(function(m){ return m.liqMesU > 0; }), conHoyH = mods.filter(function(m){ return m.liqHoyU > 0; });
+  var conMesH = mods.filter(function(m){ return m.detMesU > 0; }), conHoyH = mods.filter(function(m){ return m.detHoyU > 0; });
   var hoyTxt = !conHoyH.length ? '' : varios ? 'el interés de ' + (conHoyH.length > 1 ? 'las cuotas que vencen hoy' : 'la cuota que vence hoy') : conHoyH[0].liq.cuotasHoy.map(interesHoyTxt).join(' + ');
   var mesTxt = !conMesH.length ? '' : varios ? 'interés por adelantado' : interesMesDe(conMesH[0], anio) + ' por adelantado';
-  var detLiq = 'capital ' + monto(liqCapT) + (hay(liqIntT) ? ' + intereses vencidos ' + monto(liqIntT) : '') +
-    (hay(liqHoyT) ? ' + ' + hoyTxt + ' ' + monto(liqHoyT) : '') +
-    (hay(liqMesT) ? ' + ' + mesTxt + ' ' + monto(liqMesT) : '') + (hay(liqParcT) ? ' − lo ya abonado ' + monto(liqParcT) : '');
+  // De que esta hecho "Debes hoy", con el MISMO capital de "de eso, capital" (ver el modelo).
+  var adelM = mods.filter(function(m){ return m.detAdelU > 0; });
+  var adelCual = adelM.length === 1 && adelM[0].adelR.length === 1
+    ? (adelM[0].unico ? ' de la ganancia pactada' : ' de ' + nombreCuota(adelM[0], adelM[0].adelR[0]).replace(/^la cuota de cierre/, 'tu cuota de cierre'))
+    : ' de cuotas que aún no vencen';
+  var detLiq = 'capital ' + monto(Mo.detCapT) + (hay(Mo.detIntT) ? (soloPU ? ' + ganancia pactada vencida ' : ' + intereses vencidos ') + monto(Mo.detIntT) : '') +
+    (hay(Mo.detHoyT) ? ' + ' + hoyTxt + ' ' + monto(Mo.detHoyT) : '') +
+    (hay(Mo.detMesT) ? ' + ' + mesTxt + ' ' + monto(Mo.detMesT) : '') +
+    (hay(Mo.detAdelT) ? ' − los ' + monto(Mo.detAdelT) + ' que ya adelantaste' + adelCual : '');
   var vigTxt = vige ? 'válido hasta el ' + rbCorta(vige.fecha, anio) + (vige.motivo ? ': ' + vige.motivo : '') : 'calculado al ' + rbCorta(hasta, anio);
   // "interés de la cuota 9": el de la casilla, para decir si "Debes hoy" lo lleva o no.
   function interesDeProx(m){ return 'i' + rotuloInteresProx(m.liq).slice(1); }
@@ -225,6 +273,9 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
         ? rbTarjeta('', 'Si sigues con tus cuotas', 'Congelado', 'desde el ' + rbCorta(m1.l.congeladoDesde, anio) + ' no corren intereses ni se generan cuotas; el capital (' + m1.mon.fmtUni(m1.capU) + ') se sigue debiendo')
       : m1.esIndef
         ? rbTarjeta('', 'Si sigues con tus cuotas', 'Sin plazo fijo', 'cada mes pagas los intereses; el capital (' + m1.mon.fmtUni(m1.capU) + ') cuando quieras')
+      : m1.unico
+        ? rbTarjeta('', 'Te falta por pagar', monto(faltaT), 'para terminar tu préstamo' + (m1.l.modalidad === 'Prestamo' ? ', sin intereses'
+            : m1.regs.some(function(p){ return p.estadoPago !== 'Pagado' && pendienteDeCuota(p).interes > 0; }) ? ', con la ganancia pactada' : '; la ganancia pactada ya está pagada'))
         : rbTarjeta('', 'Si sigues con tus cuotas', monto(faltaT), 'todas las cuotas que te quedan, con sus intereses')
     ]);
   }
@@ -248,18 +299,31 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   // Congelado (post-4.1.6): se dice en el papel, con su fecha, y que el capital sigue debiendose.
   mods.filter(function(m){ return m.cong; }).forEach(function(m){
     notas.push((varios ? rotulo(m) + ': congelado' : 'Tu crédito está congelado') + ' desde el ' + rbCorta(m.l.congeladoDesde, anio) +
-      ': no corren intereses ni se generan cuotas. Lo vencido y el capital (' + m.mon.fmtUni(m.capU) + ') se siguen debiendo.');
+      ': no corren intereses ni se generan cuotas. ' + (m.venc.length ? 'Lo vencido y el capital (' + m.mon.fmtUni(m.capU) + ') se siguen debiendo.'
+        : (varios ? 'Su' : 'Tu') + ' capital (' + m.mon.fmtUni(m.capU) + ') se sigue debiendo.'));
   });
   if (Mo.hayCong && plazoMods.length) notas.push('"Si sigues con tus cuotas" no incluye ' + (mods.filter(function(m){ return m.cong; }).length > 1 ? 'tus créditos congelados' : 'tu crédito congelado') + ' (capital ' + monto(Mo.capCongT) + ').');
   if (Mo.hayIndef && plazoMods.length) notas.push('"Si sigues con tus cuotas" no incluye el capital de tu crédito de solo intereses (' + monto(Mo.capIndefT) + '), que pagas cuando quieras.');
-  if (ahorro && (ahorro.cop > 0 || ahorro.usd > 0)) notas.push('Liquidando hoy te ahorrarías <b>' + monto(ahorro) + '</b> de los intereses que traen tus cuotas.');
+  if (ahorro && (ahorro.cop > 0 || ahorro.usd > 0)) notas.push('Liquidando hoy te ahorrarías <b>' + monto(ahorro) + '</b> de ' + (soloPU ? 'la ganancia pactada.' : 'los intereses que traen tus cuotas.'));
   var adelantar = lineaAdelantar();
   if (adelantar) notas.push(adelantar);
-  else if (!hayVenc && proxN) notas.push((proxN > 1 ? 'Tus próximas cuotas: <b>' : 'Tu próxima cuota: <b>') + monto(proxT) + '</b>, ' +
+  else if (!hayVenc && proxN) notas.push((proxN > 1 ? 'Tus próximas cuotas: <b>' : unico1 ? 'Tu pago único: <b>'
+      : cierreDeCuota(proxima.m.l, proxima.p.cuotaN) ? 'Tu cuota de cierre: <b>' : 'Tu próxima cuota: <b>') + monto(proxT) + '</b>, ' +
     (proxN > 1 ? 'la primera vence ' : 'vence ') + (String(proxima.p.fechaPago) === hasta ? 'hoy' : 'el ' + rbCorta(proxima.p.fechaPago, anio)) + '.');
+  else if (hayVenc) {
+    // Con cuotas vencidas, la que vence HOY no estaba en ninguna parte (2026-12-17): manana tambien estara vencida.
+    var hoyX = [], hoyS = { cop: 0, usd: 0 };
+    mods.forEach(function(m){ m.hoyR.forEach(function(p){ hoyX.push(nombreCuota(m, p)); hoyS[m.mon.esUSD ? 'usd' : 'cop'] += m.mon.uni(pendCuota(p)); }); });
+    if (hoyX.length) notas.push('Hoy ' + (hoyX.length > 1 ? 'vencen' : 'vence') + ' además ' + lista(hoyX) + ': <b>' + monto(hoyS) + '</b>.');
+  }
+  // "baja los intereses que vienen" solo donde vienen intereses: no en un congelado ni en un pago unico.
+  var conIntFuturo = mods.some(function(m){ return !m.cong && !m.unico && (+m.l.tasaMensual || 0) > 0; });
   notas.push(hayVenc
-    ? 'Puedes pagar cualquier valor: se aplica primero a los intereses vencidos, después al capital vencido, y lo que sobre abona a tu crédito.'
-    : 'Puedes adelantar cualquier valor: lo que pagues de más abona a tu crédito y baja los intereses que vienen.');
+    ? (soloSinInt ? 'Puedes pagar cualquier valor: todo abona a tu préstamo.'
+      : soloPU ? 'Puedes pagar cualquier valor: se aplica primero a la ganancia pactada y después al capital.'
+      : 'Puedes pagar cualquier valor: se aplica primero a los intereses vencidos, después al capital vencido, y lo que sobre abona a tu crédito.')
+    : conIntFuturo ? 'Puedes adelantar cualquier valor: lo que pagues de más abona a tu crédito y baja los intereses que vienen.'
+    : 'Puedes adelantar cualquier valor: lo que pagues de más abona a tu ' + (varios ? 'deuda.' : soloPU || soloSinInt ? 'préstamo.' : 'crédito.'));
   var tuDeuda = '<div class="r-sec"><div class="r-sec-t">Tu deuda hoy</div>' + deuda + '<div class="r-notas">' + notas.map(function(t, i){
     return '<div class="r-nota' + (i === notas.length - 1 ? ' r-orden' : '') + '"><span>-</span><div>' + t + '</div></div>';
   }).join('') + '</div></div>';
@@ -288,7 +352,6 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
       if (ab > 0) return 'ya abonaste ' + M(ab) + (inter > 0 ? '; lo que falta incluye ' + M(inter) + ' de interés' : ' y su interés ya está pagado');
       return inter >= pendCuota(x.p) ? 'solo interés: ' + M(inter) : 'incluye ' + M(inter) + ' de interés';
     }
-    function lista(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]; }
     luego.sort(function(a, b){ return String(a.p.fechaPago).localeCompare(String(b.p.fechaPago)) || a.m.i - b.m.i; });
     var pasos = [];
     if (hayVenc) pasos.push('quedar al día');
@@ -317,12 +380,12 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
       var col = varios ? '<td>' + rotulo(m) + '</td>' : '';
       m.venc.forEach(function(p){
         var d = diasEntre(p.fechaPago, hasta), ab = Math.round(p.partialPaid || 0), cond = condonadoDe(p);
-        filas += '<tr>' + col + '<td>' + p.cuotaN + m.deN + '</td><td>' + fechaV(p.fechaPago) + '</td><td>' + chip('venc', rbPlural(d, 'día', 'días')) + '</td>' +
+        filas += '<tr>' + col + '<td>' + (m.unico ? 'Pago único' : p.cuotaN + m.deN) + '</td><td>' + fechaV(p.fechaPago) + '</td><td>' + chip('venc', rbPlural(d, 'día', 'días')) + '</td>' +
           '<td class="n">' + (cond > 0 ? '<span class="sub">se condonó ' + m.mon.money(cond) + '</span>' : '') +
           (ab > 0 ? '<span class="sub">ya abonaste ' + m.mon.money(ab) + ' de ' + m.mon.money(p.cuotaTotal) + '</span>' : '') + '<b>' + m.mon.money(pendCuota(p)) + '</b></td></tr>';
       });
     });
-    var intTxt = hay(intVencT) ? ' <span class="sub">· de eso, intereses ' + monto(intVencT) + '</span>' : '';
+    var intTxt = hay(intVencT) ? ' <span class="sub">· de eso, ' + (soloPU ? 'ganancia pactada ' : 'intereses ') + monto(intVencT) + '</span>' : '';
     tablaVenc = '<div class="r-sec r-venc"><div class="r-sec-t">Lo que está vencido</div><table class="r-t"><thead><tr>' + (varios ? '<th>Crédito</th>' : '') +
       '<th>Cuota</th><th>Venció</th><th>Mora</th><th class="n">Te falta</th></tr></thead><tbody>' + filas +
       '<tr class="r-tot"><td colspan="' + (varios ? 4 : 3) + '">Total vencido' + intTxt + '</td><td class="n">' + monto(vencT) + '</td></tr></tbody></table></div>';
@@ -335,6 +398,16 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
     var porVenir = m.pend.length - (m.prox ? 1 : 0);
     var abonos = m.abonos.slice(0, 2).map(function(a){ return m.mon.money(a.abonoCapital) + ' el ' + rbCorta(a.fechaRecaudo || a.fechaPago, anio); }).join(', ') +
       (m.abonos.length > 2 ? ' y ' + (m.abonos.length - 2) + ' más' : '');
+    // Un pago unico no tiene barra de cuotas ("0 pagadas · la próxima · 0 por venir"): su fecha y su estado.
+    if (m.unico) {
+      var ley1 = '<div class="r-av-ley">' + (m.venc.length ? rbLeyenda('red', 'vencido desde el ' + rbCorta(m.venc[0].fechaPago, anio))
+        : m.prox ? '<span>pago único · vence el ' + rbCorta(m.prox.fechaPago, anio) + '</span>' : '') +
+        (abonos ? '<span>· abono a capital: ' + abonos + '</span>' : '') +
+        '<span class="r-linea">de eso, capital <b>' + m.mon.fmtUni(m.capU) + '</b></span></div>';
+      return '<div class="r-sec r-credito"><div class="r-sec-t">' + (varios
+        ? rotulo(m) + ' · ' + montoPrestamo(m) + ' · ' + opModalidad(m.l.modalidad) + ' · desde el ' + rbLarga(m.l.fechaInicio)
+        : 'Así va tu préstamo · ' + montoPrestamo(m) + ' desde el ' + rbLarga(m.l.fechaInicio)) + '</div>' + ley1 + '</div>';
+    }
     var ley = '<div class="r-av-ley">' + rbLeyenda('green-2', rbPlural(nPag, 'pagada', 'pagadas')) +
       (nCond ? rbLeyenda('muted', rbPlural(nCond, 'condonada', 'condonadas')) : '') +
       (m.venc.length ? rbLeyenda('red', rbPlural(m.venc.length, 'vencida', 'vencidas')) : '') +

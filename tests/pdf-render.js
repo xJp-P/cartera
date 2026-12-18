@@ -850,13 +850,16 @@ const CASOS = [
   // leer), y no hay "lo que falta por pagar" (el capital vence fuera de las cuotas).
   // Corre sobre `paysParcial`, con un abono de 120.000 encima de una cuota vencida: liquidar
   // RESTA lo ya abonado (`computeLiquidacion`), y la tarjeta tiene que explicarlo sin tocar el
-  // capital. Sin un parcial, omitir esa resta pasaba la suite en verde (verificado).
+  // capital. Sin un parcial, omitir esa resta pasaba la suite en verde (verificado). Desde el 2026-12-17
+  // el abono (todo interes, en esta modalidad) baja los "intereses vencidos": la nota parte del capital
+  // que imprime el papel y ya no dice "lo ya abonado".
   { nombre: 'general-intereses-resumen', gen: 'generateReciboGeneral', tema: 'light', celdas: 4,
     entrada: () => ({ loanIds: ['1773655076017'], hasta: '2026-11-02', tema: 'light', parcial: true }),
     ejecutar: () => S.generateReciboGeneral([L('1773655076017')], paysParcial, '', { hasta: '2026-11-02' }),
     contiene: ['8 cuotas vencidas', 'Sin plazo fijo', 'cuando quieras', 'plazo indefinido', '<tr class="r-tot">',
-               'capital ' + S.fmt(S.computeLiquidacion(L('1773655076017'), paysParcial, { hasta: '2026-11-02' }).capitalPendiente) + ' + intereses vencidos',
-               ' − lo ya abonado ' + S.fmt(120000)],
+               'capital ' + S.fmt(S.computeLiquidacion(L('1773655076017'), paysParcial, { hasta: '2026-11-02' }).capitalPendiente) + ' + intereses vencidos ' +
+                 // La mora bruta del modelo (con las Pendientes ya vencidas a esa fecha) menos el abono.
+                 S.fmt(S.modeloReciboGeneral([L('1773655076017')], paysParcial, { hasta: '2026-11-02' }).mods[0].liq.intMora - 120000) + ' ·'],
     noContiene: ['Te falta por pagar', 'Cómo pagar', ' cuotas</span>', '>hasta ', '<tfoot><tr><td colspan="3">Total vencido'] },
 
   // Un deudor con un credito en pesos y otro en dolares: los totales no se suman entre si, se
@@ -2499,7 +2502,9 @@ function loansDelCaso(caso) {
   const hG = emitir(() => S.generateReciboGeneral([pC.loanN], paysV, '', { hasta: HOYV }));
   const tG = vis(hG);
   R.check('V5 recibo general: «Si sigues con tus cuotas» dice «Congelado» (no la suma de la cuota de cierre) y la nota lo explica',
-    /Si sigues con tus cuotas\s*Congelado/.test(tG) && tG.indexOf('Tu crédito está congelado desde el') !== -1 && tG.indexOf('se siguen debiendo') !== -1, tG.slice(0, 700));
+    /Si sigues con tus cuotas\s*Congelado/.test(tG) && tG.indexOf('Tu crédito está congelado desde el') !== -1 &&
+    // Sin cuotas vencidas, no habla de "lo vencido" (2026-12-17).
+    /Tu capital \(\$ ?[\d.]+\) se sigue debiendo/.test(tG) && tG.indexOf('Lo vencido y el capital') === -1, tG.slice(0, 700));
   // Con varios creditos (Bruno, tres de capital + intereses, uno congelado): el total de «Si sigues con
   // tus cuotas» suma solo los que siguen corriendo, y la nota dice que el congelado no esta.
   const IDB = '1773656401497';
