@@ -29,7 +29,7 @@
 
 import { fmt, fmtD, copToUsd, fmtUSD, mayusIni } from '../core/format.js';
 import { nowStr, properCase } from '../core/ui.js';
-import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, textoDevengo } from '../core/dominio.js';
+import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, textoDevengo, moraDetalle } from '../core/dominio.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { rbPaleta, rbTokens, rbImpresionPapel, rbMoneda, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
@@ -116,11 +116,9 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
 
   if (diario) {
     desglose.push(dsg('Interés acumulado', textoDevengo(LA.devengoDet, rbMoneda(loan)), money(LA.interesDevengado), C.amber));
-  } else if (LA.moraCount > 0) {
-    desglose.push(dsg('Intereses atrasados',
-      LA.moraCount + ' cuota' + (LA.moraCount > 1 ? 's' : '') + ' vencida' + (LA.moraCount > 1 ? 's' : '') +
-      ' &nbsp;&middot;&nbsp; ' + money(LA.moraValorMes) + ' por mes' + (LA.moraUniforme ? '' : ' (promedio)'),
-      money(LA.intMora), C.amber));
+  } else if (LA.moraCount > 0 && LA.intMora > 0) {
+    var mdA = moraDetalle(loan, LA, money);
+    desglose.push(dsg('Intereses atrasados', mdA.cuotas + ' &nbsp;&middot;&nbsp; ' + mdA.valor, money(LA.intMora), C.amber));
   }
   // 3.2.0 (Fase 4) — la mora que el cambio de dia de cobro consolido dentro de la cuota
   // transitoria. No tiene fila `En Mora` que la respalde (se borraron), pero se debe igual,
@@ -338,9 +336,13 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
       'Si el pago se realiza más adelante, solicita un documento actualizado.';
   }
 
+  // Un prestamo de una sola cuota no tiene tasa mensual (2026-12-17: decia "0% mensual"): el Pago Unico, su
+  // ganancia pactada (como el cronograma); el Prestamo, que no lleva interes.
   var tasaTxt = diario
     ? (L.tasaMensual + '% mensual &nbsp;&middot;&nbsp; ' + money(L.interesDia) + ' por día')
-    : (L.tasaMensual + '% mensual');
+    : loan.modalidad === 'Pago Unico'
+      ? (origCOP > 0 && +loan.gananciaFija > 0 ? (Math.round(loan.gananciaFija / origCOP * 1000) / 10) + '% &nbsp;&middot;&nbsp; ganancia pactada de ' + money(+loan.gananciaFija) : 'sin ganancia pactada')
+      : !(+L.tasaMensual > 0) ? 'Sin interés' : (L.tasaMensual + '% mensual');
 
   var html = [
     '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Estado de Liquidación - ' + esc(loan.nombre) + '</title><style>',
@@ -421,7 +423,9 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
     row('Tasa', tasaTxt),
     row('Fecha de inicio', fmtD(loan.fechaInicio)),
     (diario ? '' : row('Plazo', (loan.modalidad === 'Intereses' ? 'Indefinido'
-              : (loan.plazoMeses || 0) + ' cuota' + ((loan.plazoMeses || 0) === 1 ? '' : 's')))) +
+              : loan.modalidad === 'Prestamo' || loan.modalidad === 'Pago Unico' ? 'Pago único'
+              : (loan.plazoMeses || 0) + ' cuota' + ((loan.plazoMeses || 0) === 1 ? '' : 's') +
+                (loan.frecuencia === 'Semanal' ? ' semanales' : loan.frecuencia === 'Quincenal' ? ' quincenales' : ' mensuales')))) +
       (L.congelado ? '\n' + row('Congelado', 'desde el ' + fmtD(L.congeladoDesde), C.blue) : ''),
 
     '<div class="lq-sec">Desglose de la liquidación</div>',

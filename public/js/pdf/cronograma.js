@@ -15,7 +15,7 @@
 // `computeLiquidacion`, que resta el parcial APARTE; migrarlo lo restaria dos veces.
 
 import { fmt, fmtUSD, fmtD, copToUsd } from '../core/format.js';
-import { esCondonada, condonadoDe, imputarCobros, computeLiquidacion, interesProxTxt, interesHoyTxt, congelamientosDe, congeladoAbierto, cierreDeCuota, diasEntre } from '../core/dominio.js';
+import { esCondonada, condonadoDe, imputarCobros, computeLiquidacion, interesProxTxt, interesHoyTxt, congelamientosDe, congeladoAbierto, cierreDeCuota, diasEntre, moraDetalle } from '../core/dominio.js';
 import { nowStr } from '../core/ui.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
@@ -77,7 +77,7 @@ export function generateCronogramaPDF(loan, payments, darkMode, opts) {
     return cmp !== 0 ? cmp : a.cuotaN - b.cuotaN;
   });
   // Pago Unico: la "frecuencia" base (Mensual) confunde -> se fuerza a "Pago Unico"
-  var freqLabel = loan.modalidad === 'Pago Unico' ? 'Pago único' : (loan.frecuencia === 'Semanal' ? 'Semanal' : loan.frecuencia === 'Quincenal' ? 'Quincenal' : 'Mensual');
+  var freqLabel = loan.modalidad === 'Pago Unico' || loan.modalidad === 'Prestamo' ? 'Pago único' : (loan.frecuencia === 'Semanal' ? 'Semanal' : loan.frecuencia === 'Quincenal' ? 'Quincenal' : 'Mensual');
   // Fecha de finalizacion = fecha programada de la ultima cuota (Indefinido para modalidad Intereses)
   var fechaFinPrestamo = loan.modalidad === 'Intereses' ? null : (cuotasAll.length ? cuotasAll.reduce(function(mx, p){ return p.fechaPago > mx ? p.fechaPago : mx; }, '') : null);
   // Tasa: Pago Unico imprime la ganancia pactada como % del capital; el resto, su tasa mensual
@@ -212,11 +212,10 @@ export function generateCronogramaPDF(loan, payments, darkMode, opts) {
       // 3.2.0 — con un periodo irregular en curso, los dias que eligio el administrador.
       var L = computeLiquidacion(loan, payments, { incluyeProxMes: !!opts.incluyeProxMes, diasProxMes: opts.diasProxMes, hasta: nowStr() });
       if(L.capitalPendiente <= 0) return '';
-      var mesTxt = fv(L.moraValorMes) + '/mes' + (L.moraUniforme ? '' : ' prom.');
       // El total se explica en su propia linea: si incluye el interes del mes, lo dice
       // (un total que su desglose no explica fue el Bug #49).
       var detalle = 'Capital ' + fv(L.capitalPendiente) +
-        (L.intMora > 0 ? ' + mora ' + fv(L.intMora) + ' (' + L.moraCount + ' cuota' + (L.moraCount>1?'s':'') + ' a ' + mesTxt + ')' : '') +
+        (L.intMora > 0 ? ' + mora ' + fv(L.intMora) + ' (' + moraDetalle(loan, L, fv).corto + ')' : '') +
         // La cuota que vence hoy ya esta en el total (2026-12-17): se nombra como las demas.
         L.cuotasHoy.map(function(c){ return ' + ' + interesHoyTxt(c) + ' ' + fv(c.interes); }).join('') +
         (L.moraConsolidada > 0 ? ' + mora consolidada ' + fv(L.moraConsolidada) : '') +

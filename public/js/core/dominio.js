@@ -697,6 +697,18 @@ export function textoDevengo(x, M, desde) {
   return base + ' = ' + M.fmtUni(ab) + (otro >= 0 ? ', más ' + M.fmtUni(otro) + ' que quedaron de antes' : ', menos ' + M.fmtUni(-otro) + ' que se condonaron');
 }
 
+// Lo que vale cada cuota atrasada, dicho con SU periodo (2026-12-17): "por mes" salia tambien en quincenales y
+// semanales, y en un Pago Unico lo atrasado es su ganancia pactada, no un interes por mes. `fmtV` da la cifra en
+// la moneda visible. `cuotas` + `valor` para un desglose ("2 cuotas vencidas · $150.000 por quincena"), `corto`
+// para una linea ("2 cuotas a $150.000/quincena").
+export function moraDetalle(loan, L, fmtV) {
+  if (loan && loan.modalidad === 'Pago Unico') return { cuotas: 'tu pago venció', valor: 'su ganancia pactada', corto: 'la ganancia pactada' };
+  var f = loan && loan.frecuencia, per = f === 'Semanal' ? 'semana' : f === 'Quincenal' ? 'quincena' : 'mes', n = L.moraCount;
+  return { cuotas: n + (n === 1 ? ' cuota vencida' : ' cuotas vencidas'),
+    valor: fmtV(L.moraValorMes) + ' por ' + per + (L.moraUniforme ? '' : ' (promedio)'),
+    corto: n + (n === 1 ? ' cuota' : ' cuotas') + ' a ' + fmtV(L.moraValorMes) + '/' + per + (L.moraUniforme ? '' : ' prom.') };
+}
+
 // ── CONDONACION: el monto escrito y el estado «Condonada» (post-4.1.5) ────────────
 // Aprobado por el PO sobre un prototipo con un caso real. `payments.interesCondonado` guarda
 // cuanto interes se le condono a cada cuota (acumulado); lo escribe /condonar-intereses.

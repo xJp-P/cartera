@@ -17,7 +17,7 @@
 import { fmt, fmtUSD, fmtD, copToUsd } from '../core/format.js';
 import { nowStr, facturaCode, fcCodigoDiario } from '../core/ui.js';
 import { saldoConCaja, pendienteDeCuota, estadoDiario, faltaUSD, congeladoAbierto, explicaDevengo } from '../core/dominio.js';
-import { opModalidad } from '../core/operacion.js';
+import { opModalidad, opPlazo } from '../core/operacion.js';
 import { rbPaleta, rbTokens, rbImpresionPapel, rbMoneda, rbPlural, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
 import { nombrePdf } from './nombres.js';
 
@@ -198,8 +198,12 @@ export function generateFacturaCobro(pay, loan, allPays, datosPago, opts) {
     '<div class="rc-stitle">Detalle del préstamo</div><div class="rc-panel">',
     '<div class="rc-row"><span class="rc-lab">Modalidad</span><span class="rc-val">' + esc(opModalidad(loan.modalidad)) + '</span></div>',
     '<div class="rc-row"><span class="rc-lab">Monto original</span><span class="rc-val">' + (esUSD ? fmtUSD(loan.montoOrigen) : fmt(loan.montoOrigen)) + '</span></div>',
-    (loan.tasaMensual > 0 ? '<div class="rc-row"><span class="rc-lab">Tasa</span><span class="rc-val">' + loan.tasaMensual + '% mensual</span></div>' : ''),
-    (loan.modalidad !== 'Prestamo' && loan.modalidad !== 'Pago Unico' && loan.plazoMeses > 0 ? '<div class="rc-row"><span class="rc-lab">Plazo</span><span class="rc-val">' + (loan.modalidad === 'Intereses' ? 'Indefinido' : (loan.plazoMeses + ' meses')) + '</span></div>' : ''),
+    // Un pago unico no tiene tasa mensual: su ganancia pactada como % del capital, como el cronograma (2026-12-17).
+    (loan.modalidad === 'Pago Unico'
+      ? (+loan.gananciaFija > 0 ? '<div class="rc-row"><span class="rc-lab">Tasa</span><span class="rc-val">' +
+          (Math.round(loan.gananciaFija / Math.max(1, esUSD ? Math.round(loan.montoOrigen * trm) : Math.round(loan.montoOrigen)) * 1000) / 10) + '% (ganancia pactada)</span></div>' : '')
+      : loan.tasaMensual > 0 ? '<div class="rc-row"><span class="rc-lab">Tasa</span><span class="rc-val">' + loan.tasaMensual + '% mensual</span></div>' : ''),
+    (loan.modalidad !== 'Prestamo' && loan.modalidad !== 'Pago Unico' && loan.plazoMeses > 0 ? '<div class="rc-row"><span class="rc-lab">Plazo</span><span class="rc-val">' + (loan.modalidad === 'Intereses' ? 'Indefinido' : opPlazo(loan)) + '</span></div>' : ''),
     '<div class="rc-row"><span class="rc-lab">Saldo pendiente del préstamo</span><span class="rc-val">' + money(saldoPrestamo) + '</span></div>',
     '</div>',
     comoPagar,

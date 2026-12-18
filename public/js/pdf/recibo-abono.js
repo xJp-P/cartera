@@ -30,7 +30,7 @@
 
 import { fmt, fmtUSD, fmtD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy, textoDevengo } from '../core/dominio.js';
+import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy, textoDevengo, moraDetalle } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, prestamoArchivo } from './nombres.js';
@@ -83,8 +83,8 @@ export function generateReciboAbono(loan, allPays, opts) {
   var uCap = uTotal - uMora - uMoraC - uCarga - uExtra - uDev + uPart - hoyL.reduce(function(s, x){ return s + x.u; }, 0);
   filas.push({ c: 'Aplicado a capital', sub: fmtUni(uOrig) + ' prestados − ' + fmtUni(Math.max(0, uOrig - uCap)) + ' ya amortizados', u: uCap, cls: 'r-k' });
   if (uMora > 0) filas.push({ c: 'Intereses atrasados cubiertos', cls: 'r-i', u: uMora,
-    sub: liq.moraCount + ' cuota' + (liq.moraCount > 1 ? 's' : '') + ' vencida' + (liq.moraCount > 1 ? 's' : '') + ' · ' +
-      (CN ? 'lo que quedó tras la condonación' : fmtUni(uni(liq.moraValorMes)) + ' por mes' + (liq.moraUniforme ? '' : ' (promedio)')) });
+    sub: (function(){ var md = moraDetalle(loan, liq, function(v){ return fmtUni(uni(v)); });
+      return md.cuotas + ' · ' + (CN ? 'lo que quedó tras la condonación' : md.valor); })() });
   if (uMoraC > 0) filas.push({ c: 'Intereses atrasados consolidados', cls: 'r-i', u: uMoraC,
     sub: 'vencidos antes del cambio de día de cobro · estaban dentro de la cuota del ' + fmtD(liq.moraConsolidadaFecha) });
   hoyL.forEach(function(x){ filas.push({ c: rotuloInteresHoy(x.c), cls: 'r-i', u: x.u,

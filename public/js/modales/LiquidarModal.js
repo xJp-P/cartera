@@ -7,7 +7,7 @@
 
 import { Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre, textoDevengo, DV_PESOS } from '../core/dominio.js';
+import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre, textoDevengo, DV_PESOS, moraDetalle } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD, mayusIni, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
 import { opModalidad } from '../core/operacion.js';
 import { esAbono } from '../core/ids.js';
@@ -100,7 +100,6 @@ export function LiquidarModal(props){
     por:plan?plan.filas.reduce(function(o,f){if(f.condonar>0)o[f.p.id]=f.condonar;return o;},{}):{}}:null;
 
   var aplicaInteres=L.aplicaInteres;
-  var mesTxt=fmt(L0.moraValorMes)+'/mes'+(L0.moraUniforme?'':' prom.');
   // El interes opcional se nombra por su cuota (ver `etiquetaInteresMes`).
   var lblExtra=etiquetaInteresMes(L);
   // Una fila con clase propia (la de lo condonado) toma su relleno de la hoja, no de la linea.
@@ -184,7 +183,7 @@ export function LiquidarModal(props){
     h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:14}},cLoan.nombre+' • '+opModalidad(cLoan.modalidad)+(aplicaInteres?' • '+cLoan.tasaMensual+'% mensual':'')),
     h('div',{style:{background:'var(--bg3)',borderRadius:12,padding:'4px 14px',border:'1px solid var(--border)',marginBottom:12}},
       rowLine('Capital pendiente','Saldo de la deuda',L0.capitalPendiente,'var(--text)'),
-      L0.moraCount>0&&rowLine('Intereses atrasados',L0.moraCount+' cuota'+(L0.moraCount>1?'s':'')+' a '+mesTxt,L0.intMora,'var(--yellow)'),
+      L0.moraCount>0&&L0.intMora>0&&rowLine('Intereses atrasados',moraDetalle(cLoan,L0,fmt).corto,L0.intMora,'var(--yellow)'),
       // 3.2.0 (Fase 4) — atraso que "Cambiar fecha" metio DENTRO de la cuota transitoria.
       // Va fuera de la casilla de abajo a proposito: no es un periodo por correr que se
       // pacta, es deuda ya causada, asi que se cobra siempre.

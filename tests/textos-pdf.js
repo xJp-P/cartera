@@ -14,6 +14,8 @@
 //      suma la cifra que el papel imprime al lado.
 //   D. Constancia de condonacion: una cuota que ya traia un abono queda "Saldada" (no "en parte") y, si
 //      ese abono pasa a capital, el capital baja como en los demas papeles (no "sin cambios").
+//   E. Periodo segun la frecuencia: lo atrasado "por semana / quincena / mes" (o la ganancia pactada de un
+//      pago unico), el plazo en cuotas de su frecuencia y la tasa de un prestamo de una sola cuota.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -426,6 +428,49 @@ const R = new Reporter('textos-pdf');
     const c0 = await constancia(await crear(Object.assign({}, MORA, INTERESES)), {});
     R.check('D3 ANTI-TRIVIAL: sin abonos, «Condonada», sin «ya habías abonado» y el capital «sin cambios»',
       (c0.t.match(/Condonada/g) || []).length === 4 && c0.t.indexOf('ya habías abonado') === -1 && c0.t.indexOf('Saldada') === -1 && /Capital \$ ?6\.000\.000 sin cambios/.test(c0.t), c0.t.slice(0, 900));
+  }
+
+  // ═══ E. PERIODO SEGUN LA FRECUENCIA ═══════════════════════════════════════════
+  {
+    R.seccion('E — cada valor con su periodo: semana, quincena, mes o ganancia pactada');
+    const docs = (id, n) => {
+      const e = estado(id), L = S.computeLiquidacion(e.loan, e.pays, { hasta: HOY });
+      const q = e.pays.filter(p => !S.esAbono(p) && p.estadoPago !== 'Pagado').sort((a, b) => a.cuotaN - b.cuotaN)[0];
+      FE.captura.pdfs.length = 0;
+      return { e, L,
+        liq: sinTags(emitir(() => S.generateEstadoLiquidacion(e.loan, e.pays, '', { hasta: HOY, incluyeProxMes: false }))),
+        crono: sinTags(emitir(() => S.generateCronogramaPDF(e.loan, e.pays, false, {}))),
+        fact: q ? sinTags(emitir(() => S.generateFacturaCobro(q, e.loan, e.pays, '', {}))) : '' };
+    };
+    const casos = [
+      ['quincenal', { frecuencia: 'Quincenal', plazoMeses: 8, fechaInicio: '2026-10-01', diaPago: 1 }, 'quincena', 'quincenales', '8 quincenas'],
+      ['semanal', { frecuencia: 'Semanal', plazoMeses: 10, fechaInicio: '2026-11-05', diaPago: 5 }, 'semana', 'semanales', '10 semanas'],
+      ['mensual', MORA, 'mes', 'mensuales', '6 meses'],
+    ];
+    let nMora = 0;
+    for (const [nom, o, per, adj, plazoF] of casos) {
+      const d = docs(await crear(o));
+      if (d.L.moraCount > 0) nMora++;
+      R.check('E1 ' + nom + ': lo atrasado «por ' + per + '», el plazo en cuotas ' + adj + ' y la factura «' + plazoF + '»',
+        d.L.moraCount > 1 &&
+        new RegExp(d.L.moraCount + ' cuotas vencidas · ' + pesos(d.L.moraValorMes) + ' por ' + per + (d.L.moraUniforme ? '' : ' \\(promedio\\)')).test(d.liq) &&
+        new RegExp('\\(' + d.L.moraCount + ' cuotas a ' + pesos(d.L.moraValorMes) + '/' + per + (d.L.moraUniforme ? '' : ' prom\\.') + '\\)').test(d.crono) &&
+        new RegExp('Plazo ' + d.e.loan.plazoMeses + ' cuotas ' + adj).test(d.liq) && d.fact.indexOf('Plazo ' + plazoF) !== -1 &&
+        (per === 'mes' || (!/ por mes|\/mes/.test(d.liq + d.crono) && d.fact.indexOf(' meses') === -1)),
+        { liq: d.liq.slice(d.liq.indexOf('Condiciones'), d.liq.indexOf('Condiciones') + 500), crono: (d.crono.match(/Capital [^]{0,160}/) || [''])[0], fact: (d.fact.match(/Plazo [^]{0,30}/) || [''])[0] });
+    }
+    R.check('E0 ANTI-VACIO: los tres casos traen cuotas vencidas', nMora === 3, nMora);
+    // Pago unico vencido: lo atrasado es su ganancia pactada; la tasa, la ganancia como % del capital.
+    const pu = docs(await crear({ modalidad: 'Pago Unico', tasaMensual: 0, montoOrigen: 2000000, gananciaFija: 300000, fechaInicio: '2026-09-20', fechaDevolucion: '2026-11-20', plazoMeses: 1 }));
+    R.check('E2 pago único vencido: «tu pago venció · su ganancia pactada», tasa = ganancia pactada, plazo «Pago único» (estado de liquidación, cronograma y factura)',
+      pu.L.moraCount === 1 && /tu pago venció · su ganancia pactada \$ ?300\.000/.test(pu.liq) && /Tasa 15% · ganancia pactada de \$ ?300\.000/.test(pu.liq) &&
+      /Plazo Pago único/.test(pu.liq) && /\(la ganancia pactada\)/.test(pu.crono) && /Tasa 15% \(ganancia pactada\)/.test(pu.fact) &&
+      !/mensual|por mes|\/mes|cuota vencida/.test(pu.liq + pu.crono + pu.fact), { liq: pu.liq.slice(pu.liq.indexOf('Condiciones'), pu.liq.indexOf('Condiciones') + 600), crono: (pu.crono.match(/Capital [^]{0,120}/) || [''])[0] });
+    // Prestamo sin interes: sin tasa mensual, «Pago único» en el cronograma y en el estado de liquidacion.
+    const pr = docs(await crear({ modalidad: 'Prestamo', tasaMensual: 0, montoOrigen: 2000000, fechaInicio: '2026-11-20', fechaDevolucion: '2027-01-20', plazoMeses: 1 }));
+    R.check('E3 préstamo sin interés: «Tasa Sin interés», plazo y frecuencia «Pago único», y ningún «0% mensual»',
+      /Tasa Sin interés/.test(pr.liq) && /Plazo Pago único/.test(pr.liq) && /Frecuencia Pago único/.test(pr.crono) &&
+      !/0% mensual|Mensual/.test(pr.liq + pr.crono + pr.fact), { liq: pr.liq.slice(pr.liq.indexOf('Condiciones'), pr.liq.indexOf('Condiciones') + 300), crono: (pr.crono.match(/Frecuencia \S+ \S+/) || [''])[0] });
   }
 
   await new Promise(ok => srv.close(() => ok()));

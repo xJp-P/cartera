@@ -22,19 +22,20 @@
       "Detalle del préstamo",
       "Modalidad",
       "Monto original",
+      "Tasa",
       "Saldo pendiente del préstamo",
       "Cómo pagar"
     ]
   },
   "valores": {
-    "bytes": 8453,
+    "bytes": 8560,
     "nFilas": 0,
     "nCeldas": 0,
     "celdasPorTr": [],
     "nMontos": 6,
     "hashMontos": "b87b2f0da1a04bff0d8c642db9255460cbb8ed5d",
     "hashFname": "b68884218cc5fb88c9a4bb3b67f9a57875eec7cc",
-    "hashTexto": "82506029933d7e6cbc9a72d8e0f69e2a49f5626c",
+    "hashTexto": "15df7eb7c956c8ed9f791457541b26bd910d339c",
     "clases": [
       "rc-brand",
       "rc-brand-sub",
