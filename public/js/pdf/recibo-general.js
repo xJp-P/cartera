@@ -129,7 +129,8 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
     // lo absorbe un interes, no el capital: el capital tiene que ser el mismo de "de eso, capital". Solo el
     // REDONDEO: una diferencia mayor es un error y no se esconde (la nota dejaria de sumar y la prueba lo ve).
     var resto = m.liqU - (m.detCapU + m.detIntU + m.detHoyU + m.detMesU - m.detAdelU);
-    if (resto && Math.abs(resto) <= (mon.esUSD ? venc.length + pend.length + 2 : 5)) {
+    var tope = mon.esUSD ? venc.length + pend.length + 2 : 5;
+    if (resto && Math.abs(resto) <= tope) {
       if (m.detIntU + resto >= 0 && m.detIntU > 0) m.detIntU += resto;
       else if (m.detHoyU > 0 && m.detHoyU + resto >= 0) m.detHoyU += resto;
       else if (m.detMesU > 0 && m.detMesU + resto >= 0) m.detMesU += resto;
@@ -140,6 +141,9 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
       else if (mon.esUSD && L.total > vencCOP) { m.liqU -= resto; m.liqCapU -= resto; }
       else m.capU = m.detCapU = m.detCapU + resto;
     }
+    // "Lo que esta vencido" dice "de eso, intereses X": los MISMOS de la nota, con su redondeo (convertidos aparte
+    // diferian un centavo). Con mora consolidada o carga de una unificacion la nota lleva ademas otra deuda.
+    if (venc.length && !(L.moraConsolidada > 0) && !(L.cargaPendiente > 0) && Math.abs(m.detIntU - m.intVencU) <= tope) m.intVencU = m.detIntU;
     return m;
   });
   function suma(campo, filtro){

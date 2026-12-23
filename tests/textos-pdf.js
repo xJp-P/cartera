@@ -585,12 +585,17 @@ const R = new Reporter('textos-pdf');
     // centavo distinto del de la barra. Con cuotas por vencer, "Debes hoy" es ese capital, lo que cobra Liquidar deuda;
     // si ya vencio todo, manda la suma de las filas vencidas, y el recibo de pago del mismo dia dice lo mismo.
     const malas8 = [], VISTA8 = [1, 2, 4, 5];   // un centavo de mas y uno de menos en cada escenario
-    let nPorVencer = 0, nTodoV = 0, viejoA = 0, viejoB = 0;
+    let nPorVencer = 0, nTodoV = 0, viejoA = 0, viejoB = 0, viejoC = 0;
     for (const v of VISTA8) {
       const pagada = async (id, n) => pagar(id, n, Math.ceil(cuota(id, n).cuotaTotal / 3681 * 100) / 100);
       const ia = await crear(Object.assign({}, USD, { montoOrigen: 1600 + 37 * v })); await pagada(ia, 1);
       await pagar(ia, 2, Math.ceil(S.pendienteDeCuota(cuota(ia, 2)).interes / 3681 * 100) / 100 + 5);
       const ib = await crear(Object.assign({}, USD, { montoOrigen: 1600 + 37 * v, plazoMeses: 4, fechaInicio: '2026-06-05' })); await pagada(ib, 1);
+      // Con intereses vencidos: los de la nota y los de "Total vencido · de eso, intereses" son los mismos.
+      const gi = general(ib), ti = cuenta(gi.t).terms.filter(q => q.nombre === 'intereses vencidos')[0], tabla = aU((new RegExp('de eso, intereses ' + MONTO).exec(gi.t) || [, ''])[1]);
+      const intCOP = gi.e.pays.filter(p => p.estadoPago === 'En Mora').reduce((a, p) => a + S.pendienteDeCuota(p).interes, 0);
+      if (!ti || ti.v !== tabla) malas8.push('intereses vencidos ' + v + ': nota ' + (ti && ti.v) + ', tabla ' + tabla);
+      if (ti && ti.v !== S.rbMoneda(gi.e.loan).uni(intCOP)) viejoC++;
       await pedir('POST', '/api/loans/' + ib + '/condonar-intereses', { observaciones: '' });
       const recibo = await pagar(ib, 2, 20);
       for (const id of [ia, ib]) {
@@ -607,8 +612,8 @@ const R = new Reporter('textos-pdf');
       const T = tarjetas(recibo.html), r = sinTags(recibo.html), capR = aU((new RegExp('Capital pendiente ' + MONTO).exec(r) || [, ''])[1]), sigue = T['Si sigues con tus cuotas'], totV = aU((new RegExp('Total vencido ' + MONTO).exec(r) || [, ''])[1]);
       if (capR !== sigue.v || capR !== totV || !/^solo capital/.test(sigue.s)) malas8.push('recibo de pago ' + v + ': capital ' + capR + ', seguir ' + sigue.v + ' (' + sigue.s + '), vencido ' + totV);
     }
-    R.check('F6 ANTI-VACIO: solo capital con cuotas por vencer y con todo vencido, y en los dos algún caso donde antes difería', nPorVencer === VISTA8.length && nTodoV === VISTA8.length && viejoA >= 1 && viejoB >= 1, { nPorVencer, nTodoV, viejoA, viejoB });
-    R.check('F6 en dólares y solo capital: la nota, «Debes hoy» y «de eso, capital» son la misma cifra; con todo vencido, también en el recibo de pago', malas8.length === 0, malas8.join('\n'));
+    R.check('F6 ANTI-VACIO: solo capital con cuotas por vencer y con todo vencido, y en los dos algún caso donde antes difería', nPorVencer === VISTA8.length && nTodoV === VISTA8.length && viejoA >= 1 && viejoB >= 1 && viejoC >= 1, { nPorVencer, nTodoV, viejoA, viejoB, viejoC });
+    R.check('F6 en dólares y solo capital: la nota, «Debes hoy» y «de eso, capital» son la misma cifra (y los intereses vencidos, los de la tabla); con todo vencido, también en el recibo de pago', malas8.length === 0, malas8.join('\n'));
     R.check('F0 ANTI-VACIO: hubo adelantos, abonos a vencidas, dólares, pagos únicos y congelados (11 recibos revisados)',
       cuenta(g1.t).terms.length === 3 && cuenta(g4.t).terms.length === 3 && /USD/.test(cuenta(g3b.t).texto) && malas.length === 0);
   }
