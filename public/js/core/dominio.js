@@ -48,6 +48,7 @@
 // Resumen (3.4.0) usan ESTA funcion -> la cifra y el grafico cuadran por construccion, sin doble conteo.
 import { esAbono, esCorte, esCuotaRegular } from './ids.js';
 import { fmt } from './format.js';
+import { ahoraReloj } from './reloj.js';
 
 export function cobrosDe(p){
   if(!p) return [];
@@ -908,7 +909,7 @@ export function cierreDeCuota(loan, n){
 // Hoy, en la hora de este equipo ('2026-08-07'). Lo comparten la liquidacion y el cobro en cascada: las
 // dos tienen que saber que cuota vence HOY.
 export function hoyLocalISO() {
-  var d = new Date();
+  var d = ahoraReloj();
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
@@ -1075,10 +1076,7 @@ export function computeLiquidacion(loan, loanPays, opts){
     // `hasta` es un PARAMETRO y no `new Date()` por dentro: el valor de liquidacion
     // depende del dia, y dejar que la funcion lo decida sola la volveria imposible
     // de probar y de reproducir en un PDF fechado.
-    var hasta = opts.hasta || (function () {
-      var d = new Date();
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    })();
+    var hasta = opts.hasta || hoyLocalISO();
     var dev = estadoDiario(loan, pays, hasta);
     devengo = dev.interesPendiente;
     devengoDet = explicaDevengo(loan, dev);
@@ -1161,7 +1159,7 @@ export function rotuloInteresProx(L) {
 var MESES_PER = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 function fechaPer(iso, anioRef) {
   var d = new Date(String(iso) + 'T12:00:00');
-  return d.getDate() + ' ' + MESES_PER[d.getMonth()] + (d.getFullYear() !== (+anioRef || new Date().getFullYear()) ? ' ' + d.getFullYear() : '');
+  return d.getDate() + ' ' + MESES_PER[d.getMonth()] + (d.getFullYear() !== (+anioRef || ahoraReloj().getFullYear()) ? ' ' + d.getFullYear() : '');
 }
 // "del 14 dic 2026 al 14 ene 2027", y si las dos son del mismo anio, el anio va una sola vez.
 function rangoPer(desde, hasta, anioRef) {

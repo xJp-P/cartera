@@ -8,6 +8,8 @@
 // veces. Implementacion UNICA y compartida: cinco copias serian cinco sitios donde
 // equivocarse.
 
+import { ahoraReloj } from './reloj.js';
+
 // ── Guarda anti doble-submit (Bug #29) ───────────────────────────────────────
 // Ejecuta `fn` solo si no hay otra operacion en vuelo y libera SIEMPRE la bandera:
 // al resolver, al rechazar, si `fn` no devuelve promesa (rutas que ceden el control a
@@ -43,7 +45,7 @@ export function freqLabel(loan){
 
 export function freqCuotaLabel(f){return f==='Semanal'?'semanal':f==='Quincenal'?'quincenal':'mensual';}
 
-export function nowStr()    { var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+export function nowStr()    { var d=ahoraReloj(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 
 export function addDays(s,n){ var d=new Date(s+'T12:00:00'); d.setDate(d.getDate()+n); return d.toISOString().split('T')[0]; }
 

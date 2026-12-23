@@ -240,9 +240,51 @@ export var RB_ICONO_TIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill=
 export var RB_LOGO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M20 7H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2z"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/></svg>';
 
+// ── UN DOCUMENTO GUARDADO (2026-12-23, volver a generar un PDF desde el Historial) ──
+// Mientras corre un generador dentro de `rbConDocumento`, `RB_DOC` le dice al encabezado y a la salida
+// que papel es. Los generadores no se enteran: sin contexto, todo sale como siempre.
+//   ctx.marca    null (el papel original) · {regenerado: fecha} · {anulado: fecha}
+//   ctx.probar   arma el papel sin emitirlo: dice si los datos dan un documento y con que titulo
+//   Al terminar: ctx.titulo (el que lleva impreso) y ctx.emision (promesa {ok, error}: ok solo si el PDF se
+//   guardo de verdad; cancelar la ventana de guardar no cuenta).
+var RB_DOC = null;
+export function rbConDocumento(ctx, fn){
+  var antes = RB_DOC;
+  RB_DOC = ctx;
+  try { fn(); } finally { RB_DOC = antes; }
+  return ctx;
+}
+// La marca va en la MISMA linea de la fecha de emision: no suma alto y el papel sigue en su hoja.
+function rbMarcaTxt(){
+  var m = RB_DOC && RB_DOC.marca;
+  if (!m) return '';
+  return m.anulado ? ' · <span class="r-anu-f">Anulado el ' + rbLarga(m.anulado) + '</span>' : ' · Generado de nuevo el ' + rbLarga(m.regenerado);
+}
+var RB_ICONO_X = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+
+// ── ANULADO ── la accion que emitio el papel se deshizo (diseño elegido por el PO sobre la maqueta): el sello
+// cruza la hoja POR DETRAS del texto, en un tono solido, para que se note sin tapar ninguna cifra, y el monto
+// va tachado. Nada queda en verde (el papel ya no certifica nada), el visto pasa a una X y el pie dice que
+// se deshizo. El sello es `position:fixed`: Chromium lo repite en cada hoja impresa y no suma alto.
+function rbAnular(html, fecha){
+  var tono = rbPaleta(html.indexOf('--r-bg:#000000') !== -1).redBd;
+  var css = ':root{--r-green:var(--r-muted);--r-green-bg:var(--r-soft);--r-green-bd:var(--r-bd-2);--r-card:transparent;--r-soft:transparent;--r-track:var(--r-bd-2)}' +
+    'body{position:relative;z-index:0}' +
+    '.r-anu{position:fixed;left:50%;top:47%;transform:translate(-50%,-50%) rotate(-24deg);font-size:124px;font-weight:700;letter-spacing:.03em;line-height:1.1;padding:4px 34px 6px;' +
+      'color:' + tono + ';border:9px solid ' + tono + ';border-radius:28px;white-space:nowrap;z-index:-1}' +
+    '.r-anu-f{color:var(--r-red);font-weight:600}' +
+    '.r-monto{text-decoration:line-through;text-decoration-thickness:2px;color:var(--r-muted)}' +
+    '.r-hero .r-sello{background:var(--r-red-bg);border-color:var(--r-red-2);color:var(--r-red)}';
+  return html.replace('</style></head>', css + '</style></head>')
+    .replace(/(<div class="r-sello">)<svg[\s\S]*?<\/svg>/, '$1' + RB_ICONO_X)
+    .replace(/(<div class="r-pie"><div>)[\s\S]*?(<\/div><div class="r-pie-d">)/, '$1<b>Documento anulado.</b>La operación se deshizo el ' + rbLarga(fecha) + ': este documento ya no tiene validez.$2')
+    .replace(RB_MARCO_CIERRA, RB_MARCO_CIERRA + '<div class="r-anu">ANULADO</div>');
+}
+
 export function rbCabecera(tipo, codigo, emision){
+  if (RB_DOC) RB_DOC.titulo = tipo;
   return '<div class="r-cab"><div class="r-marca"><div class="r-logo">' + RB_LOGO + '</div><div><b>Cartera</b><span>' + tipo + '</span></div></div>' +
-    '<div class="r-doc"><b>' + codigo + '</b>Emitido el ' + rbLarga(emision) + '</div></div>';
+    '<div class="r-doc"><b>' + codigo + '</b>Emitido el ' + rbLarga(emision) + rbMarcaTxt() + '</div></div>';
 }
 
 export function rbTarjeta(clase, etiqueta, valor, sub, tag){
@@ -303,9 +345,15 @@ export function rbLeyenda(color, texto){ return '<span><i style="background:var(
 
 // La misma salida de siempre: el dialogo nativo de Electron o, fuera de la app, imprimir.
 export function rbEmitir(html, fname){
+  var doc = RB_DOC;
+  if (doc && doc.probar) return;
+  if (doc && doc.marca && doc.marca.anulado) { html = rbAnular(html, doc.marca.anulado); fname = fname + ' - ANULADO'; }
   if (window.electronAPI && window.electronAPI.printPDF) {
-    window.electronAPI.printPDF(html, fname);
+    var guardado = window.electronAPI.printPDF(html, fname);
+    if (doc) doc.emision = Promise.resolve(guardado).then(function(r){ return { ok: !!(r && r.ok) }; }, function(e){ return { ok: false, error: e || true }; });
   } else {
+    // Fuera de Electron no hay ventana de guardar que consultar: se da por entregado.
+    if (doc) doc.emision = Promise.resolve({ ok: true });
     var w = window.open('', '_blank', 'width=860,height=900');
     w.document.write(html); w.document.close();
     w.onload = function() { w.print(); };

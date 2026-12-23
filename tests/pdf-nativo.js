@@ -41,8 +41,12 @@ function alturasPorHoja(buf) {
     const i = o.indexOf('stream'), j = o.lastIndexOf('endstream');
     let datos = Buffer.from(o.slice(i + 6, j).replace(/^\r?\n/, '').replace(/\r?\n$/, ''), 'latin1');
     try { datos = zlib.inflateSync(datos); } catch (_) {}
-    const ys = [...datos.toString('latin1').matchAll(/1 0 0 -1 [-\d.]+ ([-\d.]+) Tm/g)].map(x => +x[1]);
-    return ys.length ? { min: Math.min(...ys), max: Math.max(...ys), n: ys.length } : null;
+    // El sello «ANULADO» es lo unico girado del papel (una matriz con seno): se anota y se saca antes de medir,
+    // porque va por detras del texto y no cuenta para los margenes.
+    let sello = false;
+    const texto = datos.toString('latin1').replace(/[\d.]+ -[\d.]+ [\d.]+ [\d.]+ -?[\d.]+ -?[\d.]+ cm[\s\S]*?ET\s+Q/, () => { sello = true; return 'Q'; });
+    const ys = [...texto.matchAll(/1 0 0 -1 [-\d.]+ ([-\d.]+) Tm/g)].map(x => +x[1]);
+    return ys.length ? { min: Math.min(...ys), max: Math.max(...ys), n: ys.length, sello } : null;
   });
 }
 
@@ -261,6 +265,16 @@ CASOS.push({ doc: 'recibo-adelanto-una-hoja', tema: 'light', paginasMin: 1, pagi
   return S.generateReciboCobro(L(id), desp, { fecha: hoy, observaciones: '', pre, pasos: venc.map(p => paso(p, { obligacionCOP: p.cuotaTotal, interes: p.interesPeriodo, capital: p.cuotaTotal - p.interesPeriodo, salda: true, restanteCuota: 0 }))
     .concat([paso(sig, { obligacionCOP: sig.interesPeriodo, interes: sig.interesPeriodo, capital: 0, salda: false, esInteresMes: true, restanteCuota: sig.cuotaTotal - sig.interesPeriodo })]) });
 } });
+// 2026-12-23: los papeles que se vuelven a generar desde el Historial. La marca va en la linea de la fecha y el
+// sello no suma alto, asi que cada uno ocupa las MISMAS hojas que su original —se toman los mas llenos de
+// arriba—, en los dos temas. Y en el de dos hojas, el sello tiene que salir en las dos.
+const HOJA_LLENA = ['unificacion-12-cuotas', 'condonacion-una-hoja', 'recibo-congelado-una-hoja', 'recibo-adelanto-una-hoja', 'recibo-pie-acompanado'];
+for (const doc of HOJA_LLENA) {
+  const c = CASOS.find(x => x.doc === doc);
+  CASOS.push(Object.assign({}, c, { doc: doc + '-ANULADO', tema: c.tema === 'dark' ? 'light' : 'dark', anulado: true, gen: () => S.rbConDocumento({ marca: { anulado: '2026-09-30' } }, c.gen) }));
+}
+{ const c = CASOS.find(x => x.doc === 'recibo-adelanto-una-hoja');
+  CASOS.push(Object.assign({}, c, { doc: c.doc + '-de-nuevo', gen: () => S.rbConDocumento({ marca: { regenerado: '2026-09-30' } }, c.gen) })); }
 const LETRAS_V4 = ['Inter-Bold', 'Inter-Medium', 'Inter-Regular', 'Inter-SemiBold'];
 const dir = path.join(WORK, `pdf-nativo-${process.pid}-${Date.now()}`);
 fs.mkdirSync(dir, { recursive: true });
@@ -282,7 +296,7 @@ if (!R.check('el proceso Electron devolvio un resultado', !!m,
 }
 const res = JSON.parse(m[1]);
 
-R.eq('se imprimieron todos los documentos', res.docs.map(d => d.doc), CASOS.map(c => c.doc).sort());
+R.eq('se imprimieron todos los documentos', res.docs.map(d => d.doc).sort(), CASOS.map(c => c.doc).sort());
 for (const d of res.docs) {
   const c = CASOS.find(x => x.doc === d.doc) || {};
   R.eq(`${d.doc}: es un PDF`, d.cabecera, '%PDF-');
@@ -305,6 +319,7 @@ for (const d of res.docs) {
     const ult = alt[alt.length - 1];
     R.check(`${d.doc}: la última hoja trae más que el pie`, !!ult && ult.n > (c.ultimaMin || 4), ult && ult.n);
   }
+  R.check(`${d.doc}: ` + (c.anulado ? 'el sello «ANULADO» sale en cada hoja' : 'sin sello'), alt.every(a => a && a.sello === !!c.anulado), alt.map(a => a && a.sello));
   R.eq(`${d.doc}: no deja la ventana oculta viva`, d.ventanasVivas, 0);
   const letras = d.letras || [];
   if (c.v4) {
