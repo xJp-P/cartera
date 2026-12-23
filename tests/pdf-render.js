@@ -2461,6 +2461,8 @@ function loansDelCaso(caso) {
           /defaultPath: path\.join\(app\.getPath\('documents'\), require\('\.\/nombre-archivo'\)\.limpiarNombreArchivo\(filename\) \+ '\.pdf'\)/.test(mainJs));
 }
 
+// Documentos con tarjetas que no son un caso golden (los recoge la seccion Y).
+const otrasTarjetas = [];
 {
   // ── V — CONGELAR PRESTAMO EN LOS DOCUMENTOS (post-4.1.6, Fase 1) ──────────────────────
   // Un credito congelado sigue activo y sus papeles lo dicen: el cronograma (la cuota de cierre y la
@@ -2562,7 +2564,8 @@ function loansDelCaso(caso) {
   const tRC = vis(hRC);
   R.check('V9 el recibo de un corte durante el congelamiento: 5 días (sin los 4 congelados) y «Congelado … En pausa»',
     tRC.indexOf('5 días x ' + pesos(1000) + '/día desde ') !== -1 && tRC.indexOf('sin 4 días congelados') !== -1 &&
-    tRC.indexOf('No genera interés hasta que se descongele') !== -1 && tRC.indexOf('En pausa') !== -1 && tRC.indexOf('Desde mañana genera') === -1, tRC.slice(0, 900));
+    tRC.indexOf('- no genera interés hasta que se descongele') !== -1 && tRC.indexOf('- después, ' + pesos(1000) + '/día') !== -1 && tRC.indexOf('En pausa') !== -1 && tRC.indexOf('Desde mañana genera') === -1, tRC.slice(0, 900));
+  otrasTarjetas.push({ gen: 'generateReciboCorte', nombre: 'corte congelado', h: hRC });
   const hLQ = emitir(() => S.generateEstadoLiquidacion(lDiC, paysDi, config.datos_pago, { incluyeProxMes: false, hasta: HOYV }));
   const tLQ = vis(hLQ);
   R.check('V10 el estado de liquidación: el valor no cambia mientras siga congelado, y el interés acumulado son 5 días (sin 10 congelados)',
@@ -2719,7 +2722,7 @@ function loansDelCaso(caso) {
     tPB.indexOf('Concepto') === -1 && (tPB.match(/\$\s1\.000\.000/g) || []).length === 1 && hPB.indexOf('line-through') === -1, tPB.slice(0, 700));
   R.check('V17 Capital $ 2.000.000 (antes $ 3.000.000), el interés de cada mes cuando se descongele y el congelamiento',
     /Capital\s*\$\s2\.000\.000\s*antes \$\s3\.000\.000/.test(tPB) &&
-    /Interés de cada mes\s*\$\s200\.000\s*cuando se descongele · antes \$\s300\.000/.test(tPB) &&
+    /Interés de cada mes\s*\$\s200\.000\s*-\s*cuando se descongele\s*-\s*antes \$\s300\.000/.test(tPB) &&
     /Tu crédito está\s*congelado\s*desde el 20 de julio de 2026: mientras siga así no corren intereses ni se generan cuotas; tu capital se sigue debiendo\./.test(tPB), tPB.slice(0, 900));
   // Todo a capital PASANDO POR ALTO lo vencido (`omitirMora`, el acuerdo del art. 1653): la frase no puede
   // decir «no tienes cuotas vencidas», y la nota dice cuanto seguiria vencido.
@@ -2808,6 +2811,39 @@ function loansDelCaso(caso) {
   R.check('W7 ANTI-TRIVIAL: en un credito en pesos «Pagado» sigue siendo lo que entro en caja',
     cuotasP.length === filasP.length && cuotasP.length > 0 && cuotasP.every((f, i) => { const c = S.imputarCobros(filasP[i]).totales.cobrado;
       return f[5] === (c > 0 ? sinTags(S.fmt(c)).trim() : '—'); }), cuotasP.map((f, i) => [f[5], S.imputarCobros(filasP[i]).totales.cobrado]));
+}
+
+{
+  // ── Y — LAS TARJETAS: CADA DATO EN SU RENGLON (2026-12-23, decision del PO sobre una maqueta) ──────
+  // Lo que explica la cifra de una tarjeta eran varios datos seguidos, separados por un punto medio muy tenue.
+  // Ahora cada uno va en su renglon, con su guion; si hay uno solo no hay nada que separar y va sin guion.
+  R.seccion('Y — las tarjetas: cada dato en su renglón, con su guion');
+  const vistasY = otrasTarjetas.slice(), malasY = [], conVin = {}; let unDato = 0;
+  for (const c of CASOS) for (const tema of ['light', 'dark']) vistasY.push({ gen: c.gen, nombre: c.nombre + ' ' + tema, h: generar(Object.assign({}, c, { tema })).html });
+  for (const { gen, nombre, h } of vistasY) {
+    const cuerpo = h.replace(/<style[\s\S]*?<\/style>/gi, '');
+    for (const m of cuerpo.matchAll(/<div class="r-tar-s( r-vin)?">([\s\S]*?)<\/div>/g)) {
+      const datos = [...m[2].matchAll(/<p><span>-<\/span>([\s\S]*?)<\/p>/g)].map(x => sinTags(x[1]).trim());
+      if (/ · |&middot;|;\s/.test(sinTags(m[2]).replace(/&nbsp;/g, ' '))) malasY.push(nombre + ': datos seguidos en ' + sinTags(m[2]));
+      if (m[1]) {
+        conVin[gen] = (conVin[gen] || 0) + 1;
+        if (datos.length < 2 || datos.some(d => !d) || m[2].replace(/<p>[\s\S]*?<\/p>/g, '') !== '') malasY.push(nombre + ': lista mal armada: ' + m[2]);
+      } else { unDato++; if (/<p>|<span>-/.test(m[2])) malasY.push(nombre + ': un solo dato con guion: ' + m[2]); }
+    }
+    // Las reglas viajan solo en el documento que las usa.
+    if (/\.r-vin\{/.test(h) !== (cuerpo.indexOf('r-vin') !== -1)) malasY.push(nombre + ': las reglas de las viñetas ' + (/\.r-vin\{/.test(h) ? 'sobran' : 'faltan'));
+  }
+  R.check('Y1 ninguna tarjeta lleva datos seguidos: dos o más van en renglones con guion, uno solo va sin guion', malasY.length === 0, malasY.join('\n'));
+  R.check('Y2 ANTI-VACIO: los cinco documentos con tarjetas de varios datos, y tarjetas de un solo dato',
+    ['generateReciboCobro', 'generatePropuestaAbono', 'generateReciboGeneral', 'generateConstanciaCondonacion', 'generateReciboCorte'].every(g => conVin[g] >= 1) && unDato >= 10, { conVin, unDato });
+  const hY = generar(CASOS.find(c => c.nombre === 'pago-boton-completo-cop')).html;
+  const deY = t => { const m = new RegExp('<div class="r-tar-l">' + t + '</div><div class="r-tar-v">[^<]*</div><div class="r-tar-s r-vin">([\\s\\S]*?)</div>').exec(hY);
+    return m ? [...m[1].matchAll(/<p><span>-<\/span>([\s\S]*?)<\/p>/g)].map(x => sinTags(x[1]).replace(/\u00a0/g, ' ').trim()) : []; };
+  const pr = deY('Tu próxima cuota'), sg = deY('Si sigues con tus cuotas'), ca = deY('Para cancelar todo hoy');
+  R.check('Y3 las tres tarjetas del recibo de pago, dato por dato',
+    pr.length === 2 && /^cuota \d+ de \d+$/.test(pr[0]) && /^vence el /.test(pr[1]) &&
+    sg.length === 2 && /^capital \$ ?[\d.]+ \+ intereses \$ ?[\d.]+$/.test(sg[0]) && /^\d+ cuotas, la última el /.test(sg[1]) &&
+    ca.length === 3 && ca[0] === 'solo tu capital pendiente' && /^pagarías \$ ?[\d.]+ menos que si sigues con tus cuotas$/.test(ca[1]) && /^vale hasta el /.test(ca[2]), { pr, sg, ca });
 }
 
 // ── Guardas anti "verde en vacio" ────────────────────────────────────────────────────────

@@ -81,7 +81,7 @@ export function generateReciboCorte(loan, allPays, corte, opts) {
         devPost.interesPendiente > 0 ? 'interés acumulado que aún no pagas' : 'estás al día con los intereses'),
       congR
         ? rbTarjeta('', 'Congelado desde el ' + fechaV(cgR.desde), 'En pausa',
-            'No genera interés hasta que se descongele; después, ' + money(interesDiaDespues) + '/día')
+            ['no genera interés hasta que se descongele', 'después, ' + money(interesDiaDespues) + '/día'])
         : rbTarjeta('', 'Desde mañana genera', money(interesDiaDespues) + ' / día',
             abonoCap > 0 ? 'antes ' + money(interesDiaAntes) + ' / día' : 'mientras no abones a capital')
     ];
@@ -101,7 +101,7 @@ export function generateReciboCorte(loan, allPays, corte, opts) {
 
   var html = [
     '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>' + titulo + '</title><style>'
-  ].concat(rbCss(C)).concat([
+  ].concat(rbCss(C, quedoHTML)).concat([
     '.r-t .muted{color:var(--r-muted)}',
     '.r-t .rc-sub{display:block;font-size:11.5px;color:var(--r-muted);font-weight:400}',
     '.r-obs{margin-top:8px;font-size:12px;color:var(--r-muted)}',

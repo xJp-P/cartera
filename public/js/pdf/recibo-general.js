@@ -277,15 +277,15 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
       rbTarjeta(hayVenc ? 'ambar' : '', 'Vencido', hayVenc ? monto(vencT) : monto({ cop: 0, usd: 0 }), hayVenc ? 'lo que necesitas para ponerte al día' : 'no tienes cuotas vencidas'),
       // Los dos recibos (con y sin la casilla) decian lo mismo aqui: ahora dice si lleva o no el interes
       // de la cuota que sigue, y de cual.
-      rbTarjeta('r-fuerte', 'Debes hoy', monto(liqT), 'si liquidas todo hoy' + (m1.liqMesU > 0 ? ', con el ' + interesDeProx(m1) + ' por adelantado'
-        : m1.mesPosible > 0 && m1.liq.prox ? ', sin el ' + interesDeProx(m1) + ' (vence el ' + rbCorta(m1.liq.prox.hasta, anio) + ')' : '')),
+      rbTarjeta('r-fuerte', 'Debes hoy', monto(liqT), ['si liquidas todo hoy', m1.liqMesU > 0 ? 'con el ' + interesDeProx(m1) + ' por adelantado'
+        : m1.mesPosible > 0 && m1.liq.prox ? 'sin el ' + interesDeProx(m1) + ' (vence el ' + rbCorta(m1.liq.prox.hasta, anio) + ')' : '']),
       m1.cong
-        ? rbTarjeta('', 'Si sigues con tus cuotas', 'Congelado', 'desde el ' + rbCorta(m1.l.congeladoDesde, anio) + ' no corren intereses ni se generan cuotas; el capital (' + m1.mon.fmtUni(m1.capU) + ') se sigue debiendo')
+        ? rbTarjeta('', 'Si sigues con tus cuotas', 'Congelado', ['desde el ' + rbCorta(m1.l.congeladoDesde, anio) + ' no corren intereses ni se generan cuotas', 'el capital (' + m1.mon.fmtUni(m1.capU) + ') se sigue debiendo'])
       : m1.esIndef
-        ? rbTarjeta('', 'Si sigues con tus cuotas', 'Sin plazo fijo', 'cada mes pagas los intereses; el capital (' + m1.mon.fmtUni(m1.capU) + ') cuando quieras')
+        ? rbTarjeta('', 'Si sigues con tus cuotas', 'Sin plazo fijo', ['cada mes pagas los intereses', 'el capital (' + m1.mon.fmtUni(m1.capU) + ') cuando quieras'])
       : m1.unico
-        ? rbTarjeta('', 'Te falta por pagar', monto(faltaT), 'para terminar tu préstamo' + (m1.l.modalidad === 'Prestamo' ? ', sin intereses'
-            : m1.regs.some(function(p){ return p.estadoPago !== 'Pagado' && pendienteDeCuota(p).interes > 0; }) ? ', con la ganancia pactada' : '; la ganancia pactada ya está pagada'))
+        ? rbTarjeta('', 'Te falta por pagar', monto(faltaT), m1.l.modalidad === 'Prestamo' ? 'para terminar tu préstamo, sin intereses'
+            : m1.regs.some(function(p){ return p.estadoPago !== 'Pagado' && pendienteDeCuota(p).interes > 0; }) ? 'para terminar tu préstamo, con la ganancia pactada' : ['para terminar tu préstamo', 'la ganancia pactada ya está pagada'])
         : rbTarjeta('', 'Si sigues con tus cuotas', monto(faltaT), 'todas las cuotas que te quedan, con sus intereses')
     ]);
   }
@@ -445,7 +445,7 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   var codigo = 'CG-' + rbIniciales(nombre) + '-' + (varios ? activos.length + 'C' : String(activos[0].id || '').slice(-3)) + '-' + hasta.slice(8, 10) + hasta.slice(5, 7);
   var html = [
     '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Recibo de cobro general</title><style>'
-  ].concat(rbCss(C)).concat([
+  ].concat(rbCss(C, deuda)).concat([
     '.r-t .sub{white-space:normal}',
     '.r-linea{margin-left:auto;font-size:12.5px;color:var(--r-muted)}',
     '.r-linea b{color:var(--r-text);font-weight:600}',

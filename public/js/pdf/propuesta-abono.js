@@ -183,7 +183,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
     var r = tasaDelPeriodo((+loan.tasaMensual || 0) / 100, loan.frecuencia || 'Mensual');
     var cada = loan.frecuencia === 'Semanal' ? 'semana' : loan.frecuencia === 'Quincenal' ? 'quincena' : 'mes';
     if (r > 0) tar.push(rbTarjeta('', 'Interés de cada ' + cada, money(Math.round(capD * r)),
-      (cong ? 'cuando se descongele · ' : '') + 'antes ' + money(Math.round(capA * r))));
+      [cong ? 'cuando se descongele' : '', 'antes ' + money(Math.round(capA * r))]));
   }
   // CONGELADO (2026-12-17): lo unico por vencer es la cuota de CIERRE, los dias de interes de antes de
   // congelar. El capital NO vive en ninguna cuota: "Quedaria un solo pago $34.931" bajo $3.691.685 de
@@ -193,7 +193,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
     if (aPagarProx > 0) tar.push(rbTarjeta('', 'Tu cuota de cierre', aPagarTxt, [
       filas[0].fecha ? 'vence el ' + rbCorta(filas[0].fecha, anio) : '',
       cierreP && cierreP.dias > 0 ? rbPlural(cierreP.dias, 'día', 'días') + ' de interés antes de congelar' : 'los días de interés antes de congelar',
-      abonadoProx > 0 ? 'ya con ' + money(abonadoProx) + ' abonados' : ''].filter(Boolean).join(' · ')));
+      abonadoProx > 0 ? 'ya con ' + money(abonadoProx) + ' abonados' : '']));
   }
   // PRESTAMO DE UNA SOLA CUOTA: el motor no arma un cronograma, pero lo que queda es exacto: cada peso
   // abonado baja un peso de ese pago (la ganancia pactada no cambia). `pendAntes` trae lo que falta hoy.
@@ -204,7 +204,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
     var venceU = suCuota ? (suCuota.estadoPago === 'En Mora' ? 'venció el ' : 'vence el ') + rbCorta(suCuota.fechaPago, anio) : '';
     if (faltaD > 0) tar.push(rbTarjeta('', 'Quedaría un solo pago', money(faltaD), [
       gan > 0 ? 'capital ' + money(capD) + ' + ganancia pactada ' + fmtUni(gan) : '', venceU,
-      uni(faltaA) !== uni(faltaD) ? 'antes ' + money(faltaA) : ''].filter(Boolean).join(' · ')));
+      uni(faltaA) !== uni(faltaD) ? 'antes ' + money(faltaA) : '']));
   }
   if (!saldado && esCI && !cong && filas.length) {
     // Lo que habria que girar en la proxima cuota (si ya trae dinero encima, el neto), y lo que
@@ -213,7 +213,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
                              : Math.round(proy.cuotaAntes || 0);
     var fechaProx = filas[0].fecha || null;
     var antesProx = proxHoy > 0 && uni(proxHoy) !== uni(aPagarProx) ? 'antes ' + money(proxHoy) : '';
-    var subProx = [fechaProx ? 'el ' + rbCorta(fechaProx, anio) : '', antesProx].filter(Boolean).join(' · ');
+    var subProx = [fechaProx ? 'el ' + rbCorta(fechaProx, anio) : '', antesProx];
     // El total es la SUMA de lo que falta de cada cuota, ya convertida (4.1.4), igual que el recibo.
     var totD = Array.isArray(proy.pendDespues) ? M.sumaU(proy.pendDespues) : (totalDespues !== null ? uni(totalDespues) : null);
     var totA = Array.isArray(proy.pendAntes) ? M.sumaU(proy.pendAntes) : uni(proy.totalAntes || 0);
@@ -221,14 +221,14 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
     if (aPagarProx > 0 && totD !== null && fmtUni(totD) === aPagarTxt && moraTras === 0) {
       // Con una sola cuota y nada vencido, el total y el proximo pago son el MISMO numero: una tarjeta.
       tar.push(rbTarjeta('', 'Quedaría un solo pago', aPagarTxt,
-        [fechaProx ? 'el ' + rbCorta(fechaProx, anio) : '', totA !== totD ? 'antes ' + fmtUni(totA) : ''].filter(Boolean).join(' · ')));
+        [fechaProx ? 'el ' + rbCorta(fechaProx, anio) : '', totA !== totD ? 'antes ' + fmtUni(totA) : '']));
     } else {
       // Si un pago anterior ya cubre la proxima cuota entera, no hay nada que girar en ella: la tarjeta
       // se omite, pero lo que falta del credito se sigue diciendo.
       if (aPagarProx > 0) tar.push(rbTarjeta('', 'Tu próxima cuota', aPagarTxt, subProx));
       // El MISMO rotulo del recibo de pago (2026-12-11): es la misma cifra, vista antes y despues del cobro.
       if (totD !== null) tar.push(rbTarjeta('', 'Si sigues con tus cuotas', fmtUni(totD),
-        'en ' + rbPlural(nD, 'cuota', 'cuotas') + (totA !== totD ? ' · antes ' + fmtUni(totA) : '')));
+        ['en ' + rbPlural(nD, 'cuota', 'cuotas'), totA !== totD ? 'antes ' + fmtUni(totA) : '']));
     }
   }
   if (tieneCap) {
@@ -279,7 +279,7 @@ export function generatePropuestaAbono(loan, allPays, propuesta, opts) {
            : (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') !== 'light');
   var C = rbPaleta(dark);
   var html = ['<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Propuesta de abono</title><style>']
-    .concat(rbCss(C)).concat(paCss(C, filas.length > 0 && !cong && abonadoProx > 0)).concat(['</style></head><body>' + RB_MARCO_ABRE,
+    .concat(rbCss(C, queda)).concat(paCss(C, filas.length > 0 && !cong && abonadoProx > 0)).concat(['</style></head><body>' + RB_MARCO_ABRE,
       rbCabecera('Propuesta de abono', codigo, emision), hero, aviso, aplicacion, queda, crono, pie,
       RB_MARCO_CIERRA + '</body></html>']).join('');
 

@@ -101,10 +101,14 @@ const R = new Reporter('textos-pdf');
   const aU = t => /USD/.test(t) ? Math.round(+t.replace(/[^\d.]/g, '') * 100) : +String(t).replace(/[^\d]/g, '');
   const MONTO = '((?:USD )?\\$ ?[\\d.,]*\\d)';
   const pesos = n => '\\$ ?' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\\.');   // un importe en pesos, como expresion
-  // Las tarjetas (`rbTarjeta`): rotulo, cifra y sub-linea.
+  // Las tarjetas (`rbTarjeta`): rotulo, cifra y lo que explican. `d` son los datos, uno por vineta (o el unico que
+  // hay); `s`, los mismos datos en una linea separados por " · ".
   function tarjetas(html) {
-    const o = {}, re = /<div class="r-tar-l">([\s\S]*?)<\/div><div class="r-tar-v">([\s\S]*?)<\/div>(?:<div class="r-tar-s">([\s\S]*?)<\/div>)?/g; let m;
-    while ((m = re.exec(html)) !== null) o[sinTags(m[1])] = { v: aU(sinTags(m[2])), s: sinTags(m[3] || ''), t: sinTags(m[2]) };
+    const o = {}, re = /<div class="r-tar-l">([\s\S]*?)<\/div><div class="r-tar-v">([\s\S]*?)<\/div>(?:<div class="r-tar-s( r-vin)?">([\s\S]*?)<\/div>)?/g; let m;
+    while ((m = re.exec(html)) !== null) {
+      const d = m[3] ? [...(m[4] || '').matchAll(/<p><span>-<\/span>([\s\S]*?)<\/p>/g)].map(x => sinTags(x[1])) : [sinTags(m[4] || '')].filter(Boolean);
+      o[sinTags(m[1])] = { v: aU(sinTags(m[2])), d, s: d.join(' · '), t: sinTags(m[2]) };
+    }
     return o;
   }
   // "Cobrar": la cascada, paso por paso y en serie, como `_ejecutarCascada`; emite su recibo.
@@ -445,7 +449,7 @@ const R = new Reporter('textos-pdf');
     const ci = await crear(MORA); await abonar(ci, 1, 300000);
     const a = await constancia(ci, { monto: 555895 });
     const capA = S.saldoConCaja(a.pre.loan, a.pre.pays), capD = S.saldoConCaja(a.e.loan, a.e.pays);
-    const capT = new RegExp('Capital ' + MONTO + ' antes ' + MONTO + ' · lo que ya habías abonado pasa a capital').exec(a.t);
+    const capT = new RegExp('Capital ' + MONTO + ' - antes ' + MONTO + ' - lo que ya habías abonado pasa a capital').exec(a.t);
     const tG = sinTags(emitir(() => S.generateReciboGeneral([a.e.loan], a.e.pays, '', { hasta: HOY })));
     const capG = new RegExp('de eso, capital ' + MONTO).exec(tG);
     R.check('D0 ANTI-VACIO: el abono pasa a capital (el capital mostrado baja $300.000)', capA - capD === 300000, { capA, capD });

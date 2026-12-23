@@ -1569,10 +1569,9 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
         // Desde post-4.1.6 (opcion A) es la tarjeta "Te falta por pagar" de "Asi quedo tu credito",
         // con el valor de antes del pago debajo ("antes $X").
         const totalReciboCard = (() => {
-          // La linea pequena puede traer "quedan N de M cuotas · <span>antes $X</span>" (2026-12-11).
-          const m = /<div class="r-tar-l">(?:Si sigues con tus cuotas|Te falta (?:por pagar|un solo pago))<\/div><div class="r-tar-v">([^<]*)<\/div>(?:<div class="r-tar-s">(.*?)<\/div>)?/.exec(htmlRec);
-          // La linea pequena parte la cifra: "capital $X + intereses $Y · N cuotas, la ultima el …".
-          const p = m && m[2] ? /capital ([^+]*)\+ intereses ([^·]*)/.exec(m[2].replace(/<[^>]*>/g, '')) : null;
+          const m = /<div class="r-tar-l">(?:Si sigues con tus cuotas|Te falta (?:por pagar|un solo pago))<\/div><div class="r-tar-v">([^<]*)<\/div>(?:<div class="r-tar-s(?: r-vin)?">(.*?)<\/div>)?/.exec(htmlRec);
+          // La primera viñeta parte la cifra: "- capital $X + intereses $Y" (la otra: "- N cuotas, la ultima el …").
+          const p = m && m[2] ? /<\/span>capital ([^+]*)\+ intereses ([^<]*)<\/p>/.exec(m[2]) : null;
           return m ? { capital: p ? numJ(p[1]) : null, intereses: p ? numJ(p[2]) : null, valor: numJ(m[1]) } : null;
         })();
         R.check('J ANTI-VACIO: los dos documentos declaran su total por pagar',
@@ -2103,7 +2102,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
       X.generateReciboCobro(dT.loan, dT.pays, { fecha: hoy, pasos: estT.hechos, pre: X.previoCobro(e.loan, e.pays), observaciones: '' });
       const recT = limpio(fe.captura.pdfs[0].html), LT = X.computeLiquidacion(dT.loan, dT.pays, { hasta: hoy });
       R.check('P4 el recibo: «Para cancelar todo hoy» incluye el interés de la que vence hoy, lo dice, y vale hasta la víspera de la próxima',
-        estT.ok && LT.interesHoy > 0 && recT.indexOf('Para cancelar todo hoy ' + limpio(X.fmt(LT.total)).trim() + ' tu capital pendiente, los intereses vencidos y el interés de la cuota que vence hoy') !== -1 &&
+        estT.ok && LT.interesHoy > 0 && recT.indexOf('Para cancelar todo hoy ' + limpio(X.fmt(LT.total)).trim() + ' - tu capital pendiente, los intereses vencidos y el interés de la cuota que vence hoy') !== -1 &&
         recT.indexOf('vale hasta el 30 ago') !== -1, recT.slice(0, 1800));
       const n = modal(await nuevoP({}), 500000, {});
       R.check('P4 ANTI-TRIVIAL: sin ella, la casilla está, con la cuota, sus fechas y que la de hoy no hay que marcarla',

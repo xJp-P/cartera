@@ -263,9 +263,9 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       var antesCuota = (mismaCuota && abProx === 0 && pre.cuota && uni(pre.cuota) !== uni(prox.cuotaTotal)) ? 'antes ' + money(pre.cuota) : '';
       cardProx = { l: esCierre ? 'Tu cuota de cierre' : 'Tu próxima cuota', v: fmtUni(proxU),
         // La de cierre no dice «cuota 8 de 14» (no es una cuota del plazo): dice sus dias.
-        s: [(unaCuota || esCierre ? '' : 'cuota ' + prox.cuotaN + deM + ' · ') + 'vence el ' + rbCorta(prox.fechaPago, anio),
+        s: [unaCuota || esCierre ? '' : 'cuota ' + prox.cuotaN + deM, 'vence el ' + rbCorta(prox.fechaPago, anio),
             esCierre ? (cierreProx.dias > 0 ? rbPlural(cierreProx.dias, 'día', 'días') + ' de interés antes de congelar' : 'los días de interés antes de congelar') : '',
-            abProx > 0 ? 'ya abonaste ' + money(abProx) + ' de ' + money(prox.cuotaTotal) : '', antesCuota].filter(Boolean).join(' · ') };
+            abProx > 0 ? 'ya abonaste ' + money(abProx) + ' de ' + money(prox.cuotaTotal) : '', antesCuota] };
     }
     // "Si sigues con tus cuotas": lo que falta de cada cuota, con sus intereses (2026-12-11: el rotulo dice
     // que no es el capital). No va en `Intereses` (sus cuotas son de puro interes y el capital vence fuera
@@ -275,7 +275,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       ? (unaCuota ? { l: 'Te falta por pagar', v: fmtUni(totalFaltaU), s: 'para terminar tu préstamo' }
                   : { l: 'Si sigues con tus cuotas', v: fmtUni(totalFaltaU),
                       s: [intFutU > 0 ? 'capital ' + fmtUni(capFutU) + ' + intereses ' + fmtUni(intFutU) : 'solo capital',
-                          porPagar.length > 1 && ultima ? rbPlural(porPagar.length, 'cuota', 'cuotas') + ', la última el ' + rbCorta(ultima.fechaPago, anio) : ''].filter(Boolean).join(' · ') })
+                          porPagar.length > 1 && ultima ? rbPlural(porPagar.length, 'cuota', 'cuotas') + ', la última el ' + rbCorta(ultima.fechaPago, anio) : ''] })
       : null;
     // "Para cancelar todo hoy": la cifra de "Liquidar deuda" SIN el interes de la proxima cuota (eso lo
     // decide el acreedor al liquidar) y CON el de una cuota que venza hoy. Vale hasta la vispera de la
@@ -316,7 +316,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       if (adelU > 0) cssExtra = cssExtra.concat(['.r-tres{grid-template-columns:1fr 1.05fr 1.35fr}', '.rc-av-cif{margin-top:6px;padding-top:5px}']);
       if (liqU > 0) cardLiq = { l: 'Para cancelar todo hoy', v: fmtUni(liqU),
         s: [queEs, ahorroU > 0 ? 'pagarías ' + fmtUni(ahorroU) + ' menos que si sigues con tus cuotas' : '',
-            !vale ? '' : String(vale) === String(nowStr()) ? 'vale solo por hoy' : 'vale hasta el ' + rbCorta(vale, anio)].filter(Boolean).join(' · ') };
+            !vale ? '' : String(vale) === String(nowStr()) ? 'vale solo por hoy' : 'vale hasta el ' + rbCorta(vale, anio)] };
     }
     if (cardProx && cardTotal && cardProx.v === cardTotal.v && vencidas.length === 0) {
       // Una sola cuota y nada vencido: el total y el proximo pago son el MISMO numero, una tarjeta.
@@ -479,7 +479,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
 
   var html = [
     '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>' + titulo + '</title><style>'
-  ].concat(rbCss(C)).concat([
+  ].concat(rbCss(C, secciones.concat(cierreHTML))).concat([
     '.r-t tr.r-tot td{border-bottom:0;font-weight:600;padding-top:7px}',
     '.r-t .muted{color:var(--r-muted)}',
     '.r-t .rc-sub{display:block;font-size:11.5px;color:var(--r-muted);font-weight:400}',

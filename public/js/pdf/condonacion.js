@@ -129,9 +129,9 @@ export function htmlConstanciaCondonacion(loan, pays, cond, opts){
   } else {
     var vA = cdVencidas(lpPre), vD = cdVencidas(lp);
     tarjetas = [
-      rbTarjeta('', 'Lo vencido', m(cdSuma(vD)), vD.length ? rbPlural(vD.length, 'cuota', 'cuotas') + ' · antes ' + m(cdSuma(vA)) : 'nada vencido · antes ' + m(cdSuma(vA))),
-      rbTarjeta('', 'Debes hoy', m(liqD.total), 'si liquidas todo · antes ' + m(liqA.total)),
-      capCambia ? rbTarjeta('', 'Capital', m(capD), 'antes ' + m(capA) + ' · lo que ya habías abonado pasa a capital')
+      rbTarjeta('', 'Lo vencido', m(cdSuma(vD)), [vD.length ? rbPlural(vD.length, 'cuota', 'cuotas') : 'nada vencido', 'antes ' + m(cdSuma(vA))]),
+      rbTarjeta('', 'Debes hoy', m(liqD.total), ['si liquidas todo', 'antes ' + m(liqA.total)]),
+      capCambia ? rbTarjeta('', 'Capital', m(capD), ['antes ' + m(capA), 'lo que ya habías abonado pasa a capital'])
         : rbTarjeta('', 'Capital', m(capD), 'sin cambios')
     ];
   }
@@ -143,7 +143,7 @@ export function htmlConstanciaCondonacion(loan, pays, cond, opts){
     (capCambia ? 'No registra ningún pago.' : 'No registra ningún pago y no cambia el capital.') + '</div><div class="r-pie-d">' + codigo + '<br>' + rbLarga(fecha) + '</div></div>';
 
   var html = ['<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Constancia de condonación</title><style>']
-    .concat(rbCss(C)).concat(CD_CSS).concat(['</style></head><body>' + RB_MARCO_ABRE,
+    .concat(rbCss(C, queda)).concat(CD_CSS).concat(['</style></head><body>' + RB_MARCO_ABRE,
       rbCabecera('Constancia de condonación', codigo, fecha), hero, aviso, detalle, queda, pie, RB_MARCO_CIERRA + '</body></html>']).join('');
   return { html: html, fname: nombrePdf('condonacion', nombre, [montoArchivo(M.esUSD ? M.uni(condonado) / 100 : condonado, M.esUSD), fecha]) };
 }

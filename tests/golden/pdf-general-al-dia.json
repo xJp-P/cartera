@@ -18,14 +18,14 @@
     ]
   },
   "valores": {
-    "bytes": 10816,
+    "bytes": 11075,
     "nFilas": 0,
     "nCeldas": 0,
     "celdasPorTr": [],
     "nMontos": 10,
     "hashMontos": "5a21a4c2169dbc9ace8db7ab59cc1408646d874c",
     "hashFname": "320212e5ade392f433d1cd14b87931c6c4fbd023",
-    "hashTexto": "67a63959bed86982fe6d7610251797cc6122155d",
+    "hashTexto": "29adaac72782c25ba416763c6fa85322fe41aac3",
     "clases": [
       "",
       "pagada",
@@ -55,6 +55,7 @@
       "r-tar r-fuerte",
       "r-tar-l",
       "r-tar-s",
+      "r-tar-s r-vin",
       "r-tar-v",
       "r-tres"
     ]

@@ -24,7 +24,7 @@
     ]
   },
   "valores": {
-    "bytes": 9611,
+    "bytes": 9913,
     "nFilas": 3,
     "nCeldas": 18,
     "celdasPorTr": [
@@ -35,7 +35,7 @@
     "nMontos": 14,
     "hashMontos": "6d0e64e30eb0882328d413505a3223865151d98c",
     "hashFname": "0369c6420a971ca5fc5fba369d45436e084c2d93",
-    "hashTexto": "c394cb5d20d522135718455c1daa7e25440735ae",
+    "hashTexto": "3720dbde6ef93b9617e074a57b8f8636d6f01ed2",
     "clases": [
       "cd-aviso",
       "chip cond",
@@ -58,6 +58,7 @@
       "r-tar",
       "r-tar-l",
       "r-tar-s",
+      "r-tar-s r-vin",
       "r-tar-v",
       "r-tot",
       "r-tres"

@@ -251,6 +251,16 @@ CASOS.push({ doc: 'recibo-congelado-una-hoja', tema: 'dark', paginasMin: 1, pagi
       s.salda ? { estadoPago: 'Pagado', partialPaid: p.cuotaTotal, fechaRecaudo: hoy } : { partialPaid: Math.round((p.partialPaid || 0) + s.obligacionCOP) }); });
   return S.generateReciboCobro(g.loanN, desp, { fecha: hoy, pasos: plan.pasos, observaciones: '', pre: { saldoCaja: S.saldoConCaja(g.loanN, lp) } });
 } });
+// 2026-12-23: las viñetas de las tarjetas suman un renglon. Este recibo —solo intereses, congelado, cinco cuotas
+// vencidas y un abono a la cuota de cierre— ya iba justo y pasaba a dos hojas: el espacio se recupero entre
+// secciones y en el relleno de las tarjetas (`r-vin`, rbCss). Sigue en UNA hoja.
+CASOS.push({ doc: 'recibo-vinetas-una-hoja', tema: 'light', paginasMin: 1, paginasMax: 1, v4: true, gen: () => {
+  const id = '1773655076017', hoy = '2026-07-31', g = S.cgPlanCongelar(L(id), pays, hoy, false, hoy);
+  const antes = g.paysN.find(p => p.prestamoId === id && p.estadoPago === 'Pendiente' && S.cierreDeCuota(g.loanN, p.cuotaN));
+  const desp = Object.assign({}, antes, { partialPaid: 120000, montoCOPRecibido: 120000, recibos: JSON.stringify([{ fecha: hoy, cop: 120000 }]) });
+  return S.generateReciboCobro(g.loanN, g.paysN.map(p => p === antes ? desp : p), { fecha: hoy, observaciones: '',
+    pasos: [S.pasoDePago(antes, desp, 120000, 0)], pre: S.previoCobro(g.loanN, g.paysN.filter(p => p.prestamoId === id)) });
+} });
 // 2026-12-17: el recibo con mas renglones de la revision de textos: un cobro que salda TRES cuotas vencidas y
 // adelanta el interes de la que sigue (cuatro movimientos), con la tarjeta "Para cancelar todo hoy" que explica
 // el adelanto y las tres proximas cuotas. Tiene que caber en UNA hoja.

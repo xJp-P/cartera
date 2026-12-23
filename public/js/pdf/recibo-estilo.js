@@ -152,7 +152,8 @@ export function rbImpresionPapel(dark, extra, cuerpo){
   return rbImpresion(!!dark, cuerpo || '', extra || '', { bg: 'var(--r-bg)', tx: 'var(--r-text)' });
 }
 
-export function rbCss(C){
+// `cuerpo`: el HTML de las tarjetas. Las reglas de las listas con guion solo se emiten si trae alguna.
+export function rbCss(C, cuerpo){
   return [
     rbTokens(C),
     '*{margin:0;padding:0;box-sizing:border-box}',
@@ -226,7 +227,10 @@ export function rbCss(C){
     '.r-pie b{color:var(--r-text);font-size:13px;font-weight:600;display:block;margin-bottom:2px}',
     '.r-pie-d{text-align:right;white-space:nowrap}',
     rbImpresionPapel(C.oscuro)
-  ];
+  ].concat(String(cuerpo || '').indexOf('r-vin') === -1 ? [] :
+    // El renglon de mas que suman las listas se recupera entre secciones y en el relleno de las tarjetas: los
+    // recibos que ya iban justos siguen en su hoja (medido con htmlAPdf en 8.040 documentos; `pdf-nativo`).
+    ['.r-sec{margin-top:8px}.r-tar{padding:7px 14px}.r-vin{line-height:1.3}.r-vin p{padding-left:10px;text-indent:-10px}.r-vin p+p{margin-top:2px}.r-vin p>span:first-child{display:inline-block;width:10px;text-indent:0}']);
 }
 
 export var RB_ICONO_OK = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
@@ -287,10 +291,19 @@ export function rbCabecera(tipo, codigo, emision){
     '<div class="r-doc"><b>' + codigo + '</b>Emitido el ' + rbLarga(emision) + rbMarcaTxt() + '</div></div>';
 }
 
+// `sub` es un texto, o una LISTA de datos distintos: con dos o mas va cada uno en su renglon, con su guion
+// (decision del PO, 2026-12-23: juntos y separados por un punto medio se leian como una sola frase). Con uno
+// solo no hay nada que separar y va sin guion. Sus reglas las da `rbCss(C, cuerpo)`.
+function rbVinetas(datos){
+  var d = [].concat(datos).filter(Boolean);
+  return d.length < 2 ? { clase: '', html: d.join('') }
+    : { clase: ' r-vin', html: d.map(function(t){ return '<p><span>-</span>' + t + '</p>'; }).join('') };
+}
 export function rbTarjeta(clase, etiqueta, valor, sub, tag){
+  var s = rbVinetas(sub);
   return '<div class="r-tar' + (clase ? ' ' + clase : '') + '">' + (tag ? '<span class="r-tar-tag">' + tag + '</span>' : '') +
     '<div class="r-tar-l">' + etiqueta + '</div><div class="r-tar-v">' + valor + '</div>' +
-    (sub ? '<div class="r-tar-s">' + sub + '</div>' : '') + '</div>';
+    (s.html ? '<div class="r-tar-s' + s.clase + '">' + s.html + '</div>' : '') + '</div>';
 }
 export function rbRejilla(tarjetas){
   return '<div class="' + (tarjetas.length >= 3 ? 'r-tres' : tarjetas.length === 2 ? 'r-dos' : 'r-uno') + '">' + tarjetas.join('') + '</div>';
