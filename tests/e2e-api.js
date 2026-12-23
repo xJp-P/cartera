@@ -1248,7 +1248,7 @@ async function faseHistorialDolares() {
     const p5 = await pedir(S, 'PUT', '/api/payments/' + c3.id, { estadoPago: 'Pagado', fechaRecaudo: '2026-07-31', observaciones: '',
       montoCOPRecibido: c3.cuotaTotal, montoUSDRecibido: 0 });
     R.eq('H5 en pesos, igual que siempre: "Registraste pago: ... por $X"', p5.status === 200 && await ultimo(),
-      'Registraste pago: ' + lC.nombre + ' cuota #' + c3.cuotaN + ' por $' + Math.round(c3.cuotaTotal).toLocaleString());
+      'Registraste pago: ' + lC.nombre + ' cuota #' + c3.cuotaN + ' por $' + Math.round(c3.cuotaTotal).toLocaleString('es-CO'));
   } finally { await cerrar(S); }
 }
 
@@ -1313,6 +1313,113 @@ async function faseExtensionIntereses() {
     await pedir(S, 'GET', '/api/payments');
     R.eq('I3 un segundo GET no agrega cuotas', regulares(id2).length, antes);
   } finally { await cerrar(S); }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// FASE J — LOS MONTOS DEL HISTORIAL NO DEPENDEN DEL IDIOMA DEL SISTEMA (Hallazgos post-4.3.4 n.º 1)
+// ═════════════════════════════════════════════════════════════════════════════
+// `toLocaleString()` sin idioma toma el del sistema: en un computador en ingles el Historial decia
+// "$1,000,000" y en uno en espanol "$1.000.000". Ocho lugares del backend lo hacian (el alta, el abono, el
+// cierre forzoso, el pago y los parciales, su observacion y su mensaje de error). Este computador esta en
+// espanol, asi que la fase SIMULA uno en ingles: una llamada sin idioma formatea en en-US. Los mensajes ya
+// guardados no se reescriben.
+function llamadasSinIdioma() {
+  const hallados = [];
+  (function recorrer(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { recorrer(p); continue; }
+      if (!/\.js$/.test(e.name)) continue;
+      fs.readFileSync(p, 'utf8').split(/\r?\n/).forEach((l, i) => {
+        if (/^\s*\/\//.test(l)) return;
+        if (/\.toLocale(String|DateString|TimeString)\(\s*\)/.test(l)) {
+          hallados.push(path.relative(path.join(__dirname, '..'), p) + ':' + (i + 1));
+        }
+      });
+    }
+  })(path.join(__dirname, '..', 'backend'));
+  return hallados;
+}
+
+async function faseIdiomaMontos() {
+  R.seccion('FASE J — los montos del Historial salen igual en un computador en ingles');
+  const sinIdioma = llamadasSinIdioma();
+  R.check('J1 ninguna llamada del backend formatea con el idioma del sistema (toLocaleString() sin idioma)',
+    sinIdioma.length === 0, sinIdioma.join('\n'));
+
+  // Un computador en ingles: una llamada SIN idioma formatea en en-US. Se restaura siempre.
+  const original = Number.prototype.toLocaleString;
+  Number.prototype.toLocaleString = function (idioma, opciones) {
+    return original.call(this, idioma === undefined ? 'en-US' : idioma, opciones);
+  };
+  const S = await arrancar(copiaDeProduccion('e2e-idioma'));
+  try {
+    R.check('J0 anti-vacio: la simulacion de verdad cambia el formato por defecto (y no el de es-CO)',
+      (1234567).toLocaleString() === '1,234,567' && (1234567).toLocaleString('es-CO') === '1.234.567');
+    const es = n => '$' + Math.round(n).toLocaleString('es-CO');
+    const conComa = s => /\d,\d{3}/.test(s || '');
+    const ultimo = async () => (await pedir(S, 'GET', '/api/activity')).json[0].mensaje;
+    const cuota = id => conDb(S.dbPath, d => d.prepare('SELECT * FROM payments WHERE id=?').get(id));
+
+    // 1) El alta.
+    const alta = await pedir(S, 'POST', '/api/loans', {
+      nombre: 'ZZ Idioma E2E', cedula: '', telefono: '', moneda: 'COP', montoOrigen: 1200000, trmAcordada: 4100,
+      montoCOP: 1200000, tasaMensual: 10, plazoMeses: 6, modalidad: 'Capital + Intereses', fechaInicio: hoyStr(),
+      diaPago: 10, estado: 'Activo', notas: '', frecuencia: 'Mensual' });
+    const id = alta.json && alta.json.id;
+    const mAlta = await ultimo();
+    R.check('J2 alta: el monto del prestamo en pesos de aqui ("$1.200.000"), sin comas',
+      alta.status === 201 && mAlta.indexOf('$1.200.000') !== -1 && !conComa(mAlta), mAlta);
+    if (!id) return;
+    const filas = conDb(S.dbPath, d => d.prepare('SELECT * FROM payments WHERE prestamoId=? ORDER BY cuotaN').all(id));
+    const [c1, c2] = filas;
+
+    // 2) El pago completo de una cuota (boton Pagó).
+    const pPago = await pedir(S, 'PUT', '/api/payments/' + c1.id, { estadoPago: 'Pagado', fechaRecaudo: hoyStr(),
+      observaciones: '', montoCOPRecibido: c1.cuotaTotal, montoUSDRecibido: 0 });
+    R.eq('J3 pago: "Registraste pago: ... por $X" con punto de miles', pPago.status === 200 && await ultimo(),
+      'Registraste pago: ZZ Idioma E2E cuota #' + c1.cuotaN + ' por ' + es(c1.cuotaTotal));
+
+    // 3) Un parcial de mas: el mensaje de error dice lo que falta.
+    const pDeMas = await pedir(S, 'POST', '/api/payments/' + c2.id + '/partial', { monto: c2.cuotaTotal + 1000,
+      fecha: hoyStr(), observaciones: '' });
+    R.check('J4 error del parcial: "(' + es(c2.cuotaTotal) + ')", sin comas',
+      pDeMas.status === 400 && pDeMas.text.indexOf('(' + es(c2.cuotaTotal) + ')') !== -1 && !conComa(pDeMas.text),
+      pDeMas.status + ' ' + pDeMas.text.slice(0, 200));
+
+    // 4) Un parcial de $100.000 con una nota: su mensaje y la observacion que queda en la cuota.
+    const pParc = await pedir(S, 'POST', '/api/payments/' + c2.id + '/partial', { monto: 100000, fecha: hoyStr(),
+      observaciones: 'nota' });
+    R.eq('J5 parcial: "Pago parcial: ... $100.000 (faltan $X)"', pParc.status === 200 && await ultimo(),
+      'Pago parcial: ZZ Idioma E2E cuota #' + c2.cuotaN + ' $100.000 (faltan ' + es(c2.cuotaTotal - 100000) + ')');
+    R.eq('J6 la observacion del parcial en la cuota: "Parcial <fecha>: $100.000 — nota"', cuota(c2.id).observaciones,
+      'Parcial ' + hoyStr() + ': $100.000 — nota');
+
+    // 5) El parcial que la completa.
+    const resto = c2.cuotaTotal - 100000;
+    const pFin = await pedir(S, 'POST', '/api/payments/' + c2.id + '/partial', { monto: resto, fecha: hoyStr(), observaciones: '' });
+    R.eq('J7 parcial final: "Pago parcial final: ... $X (completo $Y)"', pFin.status === 200 && await ultimo(),
+      'Pago parcial final: ZZ Idioma E2E cuota #' + c2.cuotaN + ' ' + es(resto) + ' (completo ' + es(c2.cuotaTotal) + ')');
+
+    // 6) Un abono a capital de $200.000.
+    const pAb = await pedir(S, 'POST', '/api/loans/' + id + '/abono', { monto: 200000, fecha: hoyStr(), observaciones: '',
+      recalcMode: 'mantener' });
+    R.eq('J8 abono: "Registraste abono de $200.000 a ... — saldo: $X"', pAb.status === 200 && await ultimo(),
+      'Registraste abono de $200.000 a ZZ Idioma E2E — saldo: ' + es(pAb.json && pAb.json.nuevoSaldo));
+
+    // 7) El cierre forzoso: la perdida y su reparto.
+    const pFc = await pedir(S, 'POST', '/api/loans/' + id + '/force-close');
+    const f = pFc.json || {};
+    R.check('J9 anti-vacio: el cierre forzoso pierde mas de mil pesos (el separador de miles se ve)', f.totalPerdido >= 1000,
+      JSON.stringify(f));
+    R.eq('J10 cierre forzoso: "... pérdida: $X (capital $Y + intereses mora $Z)" con punto de miles',
+      pFc.status === 200 && await ultimo(),
+      'Cerraste a la fuerza el préstamo de ZZ Idioma E2E — pérdida: ' + es(f.totalPerdido) + ' (capital '
+      + es(f.capitalPerdido) + ' + intereses mora ' + es(f.interesesPerdidos) + ')');
+  } finally {
+    Number.prototype.toLocaleString = original;
+    await cerrar(S);
+  }
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -1980,6 +2087,7 @@ async function main() {
   await faseRenombre();
   await faseHistorialDolares();
   await faseExtensionIntereses();
+  await faseIdiomaMontos();
   await faseRegresiones();
   await faseBlindaje();
   await faseDiario();

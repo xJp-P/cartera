@@ -164,7 +164,7 @@ module.exports = function crearRutasPayments(ctx) {
     return {
       // En un prestamo en dolares, lo que entrego el cliente y los pesos que entraron (no la cuota en pesos).
       descripcion: label + ': ' + payBefore.nombreCliente + ' cuota #' + payBefore.cuotaN + ' por '
-        + (usdMsg > 0 ? usdLog(usdMsg) + ' (entraron ' + pesosLog(copMsg) + ')' : '$' + Math.round(payBefore.cuotaTotal).toLocaleString()),
+        + (usdMsg > 0 ? usdLog(usdMsg) + ' (entraron ' + pesosLog(copMsg) + ')' : '$' + Math.round(payBefore.cuotaTotal).toLocaleString('es-CO')),
       // Solo marcar Pagado mueve caja (y genera recibo); revertir o marcar mora, no.
       afectaCaja: estadoPago === 'Pagado',
       payload: { ok: true },
@@ -266,7 +266,7 @@ module.exports = function crearRutasPayments(ctx) {
     // `completaUSD` exime: ahi el redondeo del ultimo pago puede pasarse por centavos y la
     // cuota se ancla a cuotaTotal igual.
     if (obligacion > restante && !completaUSD) {
-      throw new ClientError('El monto supera el saldo pendiente de la cuota ($' + Math.round(restante).toLocaleString() + ')'
+      throw new ClientError('El monto supera el saldo pendiente de la cuota ($' + Math.round(restante).toLocaleString('es-CO') + ')'
         + (esUSDLoan ? ' — en dólares: ' + Math.round((restante / loanPay.trmAcordada) * 100) / 100 : ''));
     }
 
@@ -275,7 +275,7 @@ module.exports = function crearRutasPayments(ctx) {
     const fechaPago = fecha || hoyStr();
     const obsPrev = pay.observaciones || '';
     const obsNueva = (observaciones || '').trim();
-    const obsCombinada = [obsPrev, obsNueva && ('Parcial ' + fechaPago + ': $' + montoNum.toLocaleString() + (obsNueva ? ' — ' + obsNueva : ''))].filter(Boolean).join(' | ');
+    const obsCombinada = [obsPrev, obsNueva && ('Parcial ' + fechaPago + ': $' + montoNum.toLocaleString('es-CO') + (obsNueva ? ' — ' + obsNueva : ''))].filter(Boolean).join(' | ');
     // v1.11.4: registrar este parcial como evento de caja en el ledger (con su fecha real de
     // recaudo). La suma de los parciales == cuotaTotal al completar (montoNum <= restante).
     let recibosArr; try { recibosArr = JSON.parse(pay.recibos || '[]'); } catch (_) { recibosArr = []; }
@@ -295,8 +295,8 @@ module.exports = function crearRutasPayments(ctx) {
         + ' (entraron ' + pesosLog(montoNum) + ')'
         + (completa ? ' — cuota completa' : ' — faltan ' + usdLog(Math.max(0, pay.cuotaTotal - nuevoPartial) / loanPay.trmAcordada))
       : completa
-      ? 'Pago parcial final: ' + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' $' + montoNum.toLocaleString() + ' (completo $' + Math.round(pay.cuotaTotal).toLocaleString() + ')'
-      : 'Pago parcial: ' + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' $' + montoNum.toLocaleString() + ' (faltan $' + Math.round(pay.cuotaTotal - nuevoPartial).toLocaleString() + ')';
+      ? 'Pago parcial final: ' + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' $' + montoNum.toLocaleString('es-CO') + ' (completo $' + Math.round(pay.cuotaTotal).toLocaleString('es-CO') + ')'
+      : 'Pago parcial: ' + pay.nombreCliente + ' cuota #' + pay.cuotaN + ' $' + montoNum.toLocaleString('es-CO') + ' (faltan $' + Math.round(pay.cuotaTotal - nuevoPartial).toLocaleString('es-CO') + ')';
 
     return {
       descripcion: descPartial,

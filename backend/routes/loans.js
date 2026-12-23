@@ -203,7 +203,7 @@ module.exports = function crearRutasLoans(ctx) {
       `).run(loan);
       insertSchedule(schedule);
     })();
-    var detalleLog = (loan.moneda === 'USD' ? 'USD $' + loan.montoOrigen : '$' + Math.round(loan.montoCOP).toLocaleString()) + ' (' + loan.modalidad + ')';
+    var detalleLog = (loan.moneda === 'USD' ? 'USD $' + loan.montoOrigen : '$' + Math.round(loan.montoCOP).toLocaleString('es-CO')) + ' (' + loan.modalidad + ')';
     if (loan.modalidad === 'Pago Unico' && loan.gananciaFija > 0) {
       detalleLog += ' [ganancia $' + Math.round(loan.gananciaFija).toLocaleString('es-CO') + ']';
     }
@@ -775,7 +775,7 @@ module.exports = function crearRutasLoans(ctx) {
     let logBase = usdAbLog > 0
       ? 'Registraste abono de ' + usdLog(usdAbLog) + ' (entraron ' + pesosLog(copRecibidoNum > 0 ? copRecibidoNum : montoNum) + ') a ' + loan.nombre
         + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: ' + usdLog(nuevoSaldo / loan.trmAcordada))
-      : 'Registraste abono de $' + Math.round(montoNum).toLocaleString() + ' a ' + loan.nombre + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: $' + Math.round(nuevoSaldo).toLocaleString());
+      : 'Registraste abono de $' + Math.round(montoNum).toLocaleString('es-CO') + ' a ' + loan.nombre + (nuevoSaldo <= 0 ? ' (SALDADO)' : ' — saldo: $' + Math.round(nuevoSaldo).toLocaleString('es-CO'));
     if (recalcMode === 'modificarPlazo' || recalcMode === 'fijarCuota') logBase += ' [recalc: ' + recalcMode + ']';
     // Liquidar (2026-12-10): una linea que dice que se liquido, cuanto entro y como se reparte, y lo que
     // se condono en el mismo paso (que no es caja).
@@ -1169,7 +1169,7 @@ module.exports = function crearRutasLoans(ctx) {
       const totalPerdido = capitalPerdido + interesesPerdidos;
 
       return {
-        descripcion: 'Cerraste a la fuerza el préstamo de ' + loan.nombre + ' — pérdida: $' + totalPerdido.toLocaleString() + ' (capital $' + capitalPerdido.toLocaleString() + ' + intereses mora $' + interesesPerdidos.toLocaleString() + ')',
+        descripcion: 'Cerraste a la fuerza el préstamo de ' + loan.nombre + ' — pérdida: $' + totalPerdido.toLocaleString('es-CO') + ' (capital $' + capitalPerdido.toLocaleString('es-CO') + ' + intereses mora $' + interesesPerdidos.toLocaleString('es-CO') + ')',
         payload: { ok: true, capitalPerdido: capitalPerdido, interesesPerdidos: interesesPerdidos, totalPerdido: totalPerdido },
         aplicar: () => {
           const cerrar = db.prepare("UPDATE payments SET estadoPago=@estadoPago, interesPeriodo=@interesPeriodo, abonoCapital=@abonoCapital, " +
