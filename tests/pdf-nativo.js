@@ -275,6 +275,25 @@ CASOS.push({ doc: 'recibo-adelanto-una-hoja', tema: 'light', paginasMin: 1, pagi
   return S.generateReciboCobro(L(id), desp, { fecha: hoy, observaciones: '', pre, pasos: venc.map(p => paso(p, { obligacionCOP: p.cuotaTotal, interes: p.interesPeriodo, capital: p.cuotaTotal - p.interesPeriodo, salda: true, restanteCuota: 0 }))
     .concat([paso(sig, { obligacionCOP: sig.interesPeriodo, interes: sig.interesPeriodo, capital: 0, salda: false, esInteresMes: true, restanteCuota: sig.cuotaTotal - sig.interesPeriodo })]) });
 } });
+// 2026-12-23: los subtitulos del desglose del Estado de liquidacion van en UNA linea (decision del PO). Se
+// imprimen las frases mas largas con montos altos y cambio de año, y al lado el mismo papel con subtitulos de
+// una letra: si alguna se partiera, lo de abajo bajaria y las dos hojas no medirian lo mismo.
+for (const corto of [false, true]) CASOS.push({ doc: 'liquidacion-un-renglon' + (corto ? '-corto' : ''), tema: 'light', paginasMin: 1, v4: true, gen: () => {
+  const M = S.rbMoneda({ moneda: 'USD', trmAcordada: 1 }), usd = v => S.copToUsd(v, 1), A = '2026', q = (n, c) => ({ id: 'q' + n, cuotaN: n, interesPeriodo: 300000, fechaPago: '2026-01-' + n });
+  const prox = { desde: '2026-12-30', hasta: '2027-01-30', dias: 31, corridos: 24 };
+  const frases = [S.elqCapital(250000, 125000, usd), S.elqAtrasados({}, { moraCount: 12, moraUniforme: false, moraValorMes: 125000 }, usd),
+    S.elqCondonados({ por: { q13: 125000, q14: 300000, q15: 300000, q16: 300000, q17: 125000 }, paysAntes: [13, 14, 15, 16, 17].map(n => q(n)) }, false, usd),
+    S.elqInteresProx({ prox }, A), S.elqInteresProx({ prox: Object.assign({ cierre: true }, prox), cierreDias: 24 }, A),
+    S.elqInteresProx({ prox, periodoIrregular: true, diasCobrados: 46, diasPeriodo: 46, periodoDesde: '2026-12-15', periodoHasta: '2027-01-30' }, A),
+    S.elqInteresProx({ prox: null, tasaMensual: 12.5 }, A), S.elqCuotaHoy(Object.assign({}, prox, { venceHoy: false }), A),
+    // Un credito abierto de USD 15.000 al 10%, con todo a la vez: congelados y una condonacion previa.
+    S.elqDevengo({ dias: 114, congelados: 15, capital: 15000, interesDia: 50, abierto: 5700, neto: -2500, pendiente: 3200 }, M)];
+  // Al lado va la cifra que le toca a cada una: la de lo condonado lleva el signo menos.
+  const cifras = [125000, 1500000, -250000, 125000, 125000, 125000, 125000, 125000, 3200].map(v => (v < 0 ? '&minus; ' : '') + usd(Math.abs(v)));
+  S.generateEstadoLiquidacion(L(ID), pays, '', { hasta: '2026-07-31' });
+  const pdf = CAP.pdfs[CAP.pdfs.length - 1], i = pdf.html.indexOf('<div class="lq-desg">'), j = pdf.html.indexOf('<div class="lq-total">');
+  pdf.html = pdf.html.slice(0, i) + '<div class="lq-desg">' + frases.map((f, i) => '<div class="lq-d"><div><div class="t">Interés</div><div class="s">' + (corto ? 'x' : f) + '</div></div><div class="v">' + cifras[i] + '</div></div>').join('') + '</div>' + pdf.html.slice(j);
+} });
 // 2026-12-23: los papeles que se vuelven a generar desde el Historial. La marca va en la linea de la fecha y el
 // sello no suma alto, asi que cada uno ocupa las MISMAS hojas que su original —se toman los mas llenos de
 // arriba—, en los dos temas. Y en el de dos hojas, el sello tiene que salir en las dos.
@@ -352,6 +371,9 @@ for (const d of res.docs) {
   R.check('conLetra: la letra va justo despues de <head> y el resto queda igual',
           con.indexOf('<head><style>@font-face') !== -1 && con.replace(/<style>@font-face[\s\S]*?<\/style>/, '') === doc);
 }
+{ const alt = n => { const d = res.docs.find(x => x.doc === n); return d && d.alturas.map(a => a && a.max); }, largo = alt('liquidacion-un-renglon'), corto = alt('liquidacion-un-renglon-corto');
+  R.check('estado de liquidación: las frases más largas del desglose caben en un renglón (todo queda a la misma altura que con una letra)',
+    !!largo && JSON.stringify(largo) === JSON.stringify(corto), { largo, corto }); }
 R.check('un documento que no se puede cargar rechaza la promesa', res.error && res.error.rechazo === true, res.error);
 R.eq('un documento que no se puede cargar tampoco deja la ventana oculta viva', res.error && res.error.ventanasVivas, 0);
 

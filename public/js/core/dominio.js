@@ -1157,12 +1157,12 @@ export function rotuloInteresProx(L) {
 }
 // Fechas cortas para esos textos. `anioRef`: el anio que se sobreentiende; sin el, el de hoy.
 var MESES_PER = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
-function fechaPer(iso, anioRef) {
+export function fechaPer(iso, anioRef) {
   var d = new Date(String(iso) + 'T12:00:00');
   return d.getDate() + ' ' + MESES_PER[d.getMonth()] + (d.getFullYear() !== (+anioRef || ahoraReloj().getFullYear()) ? ' ' + d.getFullYear() : '');
 }
 // "del 14 dic 2026 al 14 ene 2027", y si las dos son del mismo anio, el anio va una sola vez.
-function rangoPer(desde, hasta, anioRef) {
+export function rangoPer(desde, hasta, anioRef) {
   var mismo = String(desde).slice(0, 4) === String(hasta).slice(0, 4);
   return 'del ' + fechaPer(desde, mismo ? String(desde).slice(0, 4) : anioRef) + ' al ' + fechaPer(hasta, anioRef);
 }

@@ -2569,7 +2569,7 @@ const otrasTarjetas = [];
   const hLQ = emitir(() => S.generateEstadoLiquidacion(lDiC, paysDi, config.datos_pago, { incluyeProxMes: false, hasta: HOYV }));
   const tLQ = vis(hLQ);
   R.check('V10 el estado de liquidación: el valor no cambia mientras siga congelado, y el interés acumulado son 5 días (sin 10 congelados)',
-    tLQ.indexOf('Este valor no cambia mientras el crédito siga congelado.') !== -1 && tLQ.indexOf('5 días x ' + pesos(1000) + '/día, sin 10 días congelados') !== -1 &&
+    tLQ.indexOf('Este valor no cambia mientras el crédito siga congelado.') !== -1 && tLQ.indexOf('5 días de interés a ' + pesos(1000) + ' por día, sin contar 10 días congelados') !== -1 &&
     tLQ.indexOf('válido únicamente para el') === -1 && tLQ.indexOf(pesos(1005000)) !== -1, tLQ.slice(0, 900));
 
   // ── El recibo de pago de un préstamo congelado (post-4.1.6, hallado en las pruebas del PO) ──

@@ -29,7 +29,7 @@
 
 import { fmt, fmtD, copToUsd, fmtUSD, mayusIni } from '../core/format.js';
 import { nowStr, properCase } from '../core/ui.js';
-import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, textoDevengo, moraDetalle } from '../core/dominio.js';
+import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, interesProxTxt, rotuloInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, listaCuotas, fechaPer, rangoPer } from '../core/dominio.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { rbPaleta, rbTokens, rbImpresionPapel, rbMoneda, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
@@ -46,6 +46,81 @@ function campoValido(v){
 function esc(s){
   return String(s == null ? '' : s)
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── LOS SUBTITULOS DEL DESGLOSE (2026-12-23, redaccion aprobada por el PO variante por variante) ──
+// Cada renglon explica su cifra con UNA frase que se lee de corrido y cabe en una linea: nunca pedazos
+// pegados con " · ". Hablan en tercera persona, como el resto del papel. Son propios de este documento: la
+// ventana de Liquidar deuda y el Paz y salvo conservan los suyos (`detalleInteresProx`, `textoDevengo`...).
+var ELQ_ACUERDO = ', según lo acordado';
+function elqN(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
+
+export function elqCapital(prestado, pendiente, money) {
+  var devuelto = Math.max(0, prestado - pendiente);
+  if (pendiente <= 0) return 'Ya se devolvieron los ' + money(prestado) + ' prestados';
+  return devuelto > 0 ? 'De los ' + money(prestado) + ' prestados ya se devolvieron ' + money(devuelto)
+    : 'Aún no se ha devuelto nada de los ' + money(prestado) + ' prestados';
+}
+// "cada una", no "por mes": una cuota quincenal, de pocos dias o condonada en parte no vale eso por mes.
+export function elqAtrasados(loan, L, money) {
+  if (loan.modalidad === 'Pago Unico') return 'Es la ganancia pactada del pago único, que ya venció';
+  var v = money(L.moraValorMes);
+  if (L.moraCount === 1) return '1 cuota vencida, con ' + v + ' de interés';
+  return L.moraCount + ' cuotas vencidas, ' + (L.moraUniforme ? 'cada una con ' + v + ' de interés' : 'con un promedio de ' + v + ' de interés cada una');
+}
+export function elqCuotaHoy(c, anioRef) {
+  var cuando = c.venceHoy ? 'vence hoy' : 'venció el ' + fechaPer(c.hasta, anioRef);
+  if (c.ganancia) return 'El pago único ' + cuando;
+  return mayusIni(cuando) + (c.cierre ? '' : ' y cubre el periodo completo, ' + rangoPer(c.desde, c.hasta, anioRef));
+}
+// Lo que se perdona, cuota por cuota (`CN.por`: pesos por id, sobre las cuotas de hoy).
+export function elqCondonados(CN, diario, money) {
+  if (diario) return 'Se descuentan del interés acumulado';
+  var filas = (CN.paysAntes || []).filter(function (p) { return CN.por[p.id] > 0; }).sort(function (a, b) {
+    return String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0));
+  });
+  function entera(p) { return CN.por[p.id] >= Math.round(+p.interesPeriodo || 0); }
+  var enteras = filas.filter(entera), parte = filas.filter(function (p) { return !entera(p); });
+  var lista = listaCuotas(enteras.map(function (p) { return p.cuotaN; }));
+  var t = enteras.length ? 'Se perdona todo el interés de ' + (enteras.length === 1 ? 'la cuota ' : 'las cuotas ') + lista : 'Se perdonan ';
+  return parte.reduce(function (s, p, i) {
+    var ultima = i === parte.length - 1;
+    // "#4 y #5, y $ 30.000 de la cuota #6": la coma solo si la lista de antes ya trae su "y".
+    var une = !enteras.length && i === 0 ? '' : !ultima ? ', ' : i === 0 && lista.indexOf(' y ') !== -1 ? ', y ' : ' y ';
+    return s + une + money(CN.por[p.id]) + (!enteras.length && i === 0 ? ' del interés' : '') + ' de la cuota #' + p.cuotaN;
+  }, t);
+}
+// El interes por adelantado (la casilla). En un periodo irregular los dias son los que se COBRAN, no los que van.
+export function elqInteresProx(L, anioRef) {
+  if (!L.prox) return 'Es un periodo de interés al ' + L.tasaMensual + '% mensual sobre el capital, que se cobra por adelantado' + ELQ_ACUERDO;
+  if (L.prox.cierre) {
+    var fin = 'vence el ' + fechaPer(L.prox.hasta, anioRef) + ' y se cobra por adelantado' + ELQ_ACUERDO;
+    if (!(L.cierreDias > 0)) return mayusIni(fin);
+    return (L.cierreDias === 1 ? 'Es el día que corrió' : 'Son los ' + L.cierreDias + ' días que corrieron') + ' antes de congelar; ' + fin;
+  }
+  if (L.periodoIrregular) {
+    var rango = ' del periodo, que va ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef);
+    if (L.diasCobrados < L.diasPeriodo) return 'Cobra ' + L.diasCobrados + ' de los ' + L.diasPeriodo + ' días' + rango + ELQ_ACUERDO;
+    return 'Cobra ' + (L.diasPeriodo === 1 ? 'el único día' : 'los ' + L.diasPeriodo + ' días') + rango + ', por adelantado' + ELQ_ACUERDO;
+  }
+  var q = L.prox, van = q.corridos < 0 ? 'aún no empieza' : q.corridos === 0 ? 'empieza hoy'
+    : (q.corridos === 1 ? 'va 1' : 'van ' + q.corridos) + ' de ' + elqN(q.dias, 'día', 'días');
+  return 'Cubre ' + rangoPer(q.desde, q.hasta, anioRef) + ' (' + van + ') y se cobra completo por adelantado' + ELQ_ACUERDO;
+}
+// El interes acumulado de un credito abierto (`explicaDevengo`): dias x lo de cada dia, mas lo que quedo de un
+// corte anterior o menos lo condonado. El ultimo sumando absorbe el redondeo, como en `textoDevengo`.
+export function elqDevengo(x, M) {
+  var cong = x.congelados;
+  if (x.abierto <= 0) {
+    if (x.neto > 0) return 'Es lo que quedó por pagar en el último corte';
+    if (x.capital <= 0) return 'El capital ya se devolvió, así que no corre interés';
+    return cong > 0 ? 'No hay días de interés por cobrar: hubo ' + elqN(cong, 'día congelado', 'días congelados') : 'Todavía no hay días de interés por cobrar';
+  }
+  var dias = elqN(x.dias, 'día', 'días'), porDia = ' a ' + M.money(x.interesDia) + ' por día';
+  if (!x.neto) return dias + ' de interés' + porDia + (cong > 0 ? ', sin contar ' + elqN(cong, 'día congelado', 'días congelados') : '');
+  var ab = M.uni(x.abierto), otro = M.uni(x.pendiente) - ab;
+  return dias + porDia + (cong > 0 ? ' (sin contar ' + elqN(cong, 'congelado', 'congelados') + ')' : '') + (x.dias === 1 ? ' suma ' : ' suman ') + M.fmtUni(ab) +
+    (otro >= 0 ? ', más ' + M.fmtUni(otro) + ' que venían de antes' : ', menos ' + M.fmtUni(-otro) + ' que se condonaron');
 }
 
 export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
@@ -113,47 +188,46 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   // deriva del tiempo transcurrido, asi que hay que explicarlo en dias.
   var desglose = [];
   desglose.push(dsg('Capital pendiente',
-    money(origCOP) + ' prestados &minus; ' + money(capAmortizado) + ' ya amortizados',
+    elqCapital(origCOP, LA.capitalPendiente, money),
     money(LA.capitalPendiente)));
 
   if (diario) {
-    desglose.push(dsg('Interés acumulado', textoDevengo(LA.devengoDet, rbMoneda(loan)), money(LA.interesDevengado), C.amber));
+    desglose.push(dsg('Interés acumulado', elqDevengo(LA.devengoDet, rbMoneda(loan)), money(LA.interesDevengado), C.amber));
   } else if (LA.moraCount > 0 && LA.intMora > 0) {
-    var mdA = moraDetalle(loan, LA, money);
-    desglose.push(dsg('Intereses atrasados', mdA.cuotas + ' &nbsp;&middot;&nbsp; ' + mdA.valor, money(LA.intMora), C.amber));
+    desglose.push(dsg('Intereses atrasados', elqAtrasados(loan, LA, money), money(LA.intMora), C.amber));
   }
   // 3.2.0 (Fase 4) — la mora que el cambio de dia de cobro consolido dentro de la cuota
   // transitoria. No tiene fila `En Mora` que la respalde (se borraron), pero se debe igual,
   // asi que se cobra y se explica aparte en vez de desaparecer del total.
   if (L.moraConsolidada > 0) {
     desglose.push(dsg('Intereses atrasados consolidados',
-      'Vencidos antes del cambio de día de cobro &nbsp;&middot;&nbsp; quedaron dentro de la cuota del ' +
+      'Vencieron antes del cambio de día de cobro y quedaron dentro de la cuota del ' +
       fmtD(L.moraConsolidadaFecha),
       money(L.moraConsolidada), C.amber));
   }
   // La cuota que vence HOY (2026-12-17): ya esta en el total, con su nombre y sin llamarla vencida.
   (L.cuotasHoy || []).forEach(function(c){
-    desglose.push(dsg(rotuloInteresHoy(c), mayusIni(detalleInteresHoy(c, hasta.slice(0, 4))).split(' · ').join(' &nbsp;&middot;&nbsp; '), money(c.interes), C.amber));
+    desglose.push(dsg(rotuloInteresHoy(c), elqCuotaHoy(c, hasta.slice(0, 4)), money(c.interes), C.amber));
   });
   // Unificacion (post-4.0.0): los intereses trasladados que aun viajan en cuotas por vencer.
   if (L.cargaPendiente > 0) {
     desglose.push(dsg('Intereses de la unificación',
-      'Intereses de los préstamos unificados que aún no se han cobrado',
+      'Los traían los préstamos unificados y aún no se han cobrado',
       money(L.cargaPendiente), C.amber));
   }
   // Lo que se condona en esta liquidacion, restando, justo despues de los intereses que perdona.
   if (CN) {
-    desglose.push(dsg('Intereses condonados por acuerdo', CN.sub + ' &nbsp;&middot;&nbsp; no se cobran',
+    desglose.push(dsg('Intereses condonados por acuerdo', elqCondonados(CN, diario, money),
       '&minus; ' + money(CN.L0.total - L.total), C.muted));
   }
   if (LA.partialPend > 0) {
-    desglose.push(dsg('Abonos parciales ya recibidos', 'Se descuentan del total',
+    desglose.push(dsg('Abonos parciales ya recibidos', 'Ya se pagaron, por eso se descuentan del total',
       '&minus; ' + money(LA.partialPend), C.blue));
   }
   if (L.incluyeProxMes && L.intExtra > 0) {
     // De que cuota es, de que dia a que dia corre (o cuantos dias, si el periodo no es de un mes).
     desglose.push(dsg(rotuloInteresProx(L),
-      mayusIni(detalleInteresProx(L, hasta.slice(0, 4))).split(' · ').join(' &nbsp;&middot;&nbsp; ') + ' &nbsp;&middot;&nbsp; por adelantado, pactado con el deudor',
+      elqInteresProx(L, hasta.slice(0, 4)),
       money(L.intExtra), C.amber));
   }
 

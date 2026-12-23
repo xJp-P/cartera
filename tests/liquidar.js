@@ -564,7 +564,7 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     FE.captura.pdfs.length = 0;
     X.generateEstadoLiquidacion(x.loanD, x.paysD, '', { hasta: HOY, condonacion: { condonado: x.condonado, sub, L0: x.L0, paysAntes: x.antes.pays, por } });
     const lq = plano(FE.captura.pdfs[0].html);
-    R.check(etq + ' Estado de liquidacion: la linea de lo condonado nombra las cuotas', lq.indexOf(frase + ' · no se cobran') !== -1, lq.slice(0, 1600));
+    R.check(etq + ' Estado de liquidacion: la linea de lo condonado nombra las cuotas', lq.indexOf('Se perdona ' + frase + ' ') !== -1, lq.slice(0, 1600));
 
     // El Paz y salvo: cuenta y nombra las cuotas cobradas; lo condonado aparte, tambien por su numero.
     FE.captura.pdfs.length = 0;

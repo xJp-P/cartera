@@ -1960,7 +1960,7 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       R.check('U2 el cronograma PDF nombra la cuota de hoy en el valor de liquidación', dCr.indexOf('interés de la cuota ' + qHoy.cuotaN + ', que vence hoy, ' + junto(iHoy)) !== -1, dCr.slice(-900));
       const dLq = papel(() => X.generateEstadoLiquidacion(lU, paysU, '', { hasta: HOY }));
       R.check('U2 el Estado de liquidación: su renglón, y válido hasta la víspera de la próxima cuota (30 de agosto)',
-        dLq.indexOf('Interés de la cuota ' + qHoy.cuotaN) !== -1 && /Vence hoy · periodo del \d+ [a-z]+ al 31 jul, completo/.test(dLq) && /30 de ago/.test(dLq) && dLq.indexOf(junto(X.fmt(X.computeLiquidacion(lU, pU, { hasta: HOY }).total))) !== -1, dLq.slice(0, 1800));
+        dLq.indexOf('Interés de la cuota ' + qHoy.cuotaN) !== -1 && /Vence hoy y cubre el periodo completo, del \d+ [a-z]+ al 31 jul /.test(dLq) && /30 de ago/.test(dLq) && dLq.indexOf(junto(X.fmt(X.computeLiquidacion(lU, pU, { hasta: HOY }).total))) !== -1, dLq.slice(0, 1800));
       const dLqM = papel(() => X.generateEstadoLiquidacion(lU, paysU, '', { hasta: HOY, incluyeProxMes: true }));
       R.check('U2 con la casilla, «Interés de la cuota ' + qSig.cuotaN + '» y válido hasta que vence (31 de agosto)',
         dLqM.indexOf('Interés de la cuota ' + qSig.cuotaN) !== -1 && /31 de ago/.test(dLqM), dLqM.slice(0, 1800));

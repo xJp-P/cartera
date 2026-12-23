@@ -20,7 +20,7 @@
     "etiquetas": []
   },
   "valores": {
-    "bytes": 10420,
+    "bytes": 10405,
     "nFilas": 10,
     "nCeldas": 80,
     "celdasPorTr": [
@@ -35,10 +35,10 @@
       8,
       8
     ],
-    "nMontos": 37,
-    "hashMontos": "9a156cccc14897eb0c4926a148a7866c7d53c741",
+    "nMontos": 36,
+    "hashMontos": "8dfa218813a9283afa3db8e2d92d4811e791a5c2",
     "hashFname": "03f2d3168caf8fd50033a9637cabdb0aa9a8c38b",
-    "hashTexto": "f69032ffbd357c5226a9538bd6971a77395627b0",
+    "hashTexto": "f40971e466620802029d86b5750a5aa83173a588",
     "clases": [
       "b",
       "bdg b-mora",

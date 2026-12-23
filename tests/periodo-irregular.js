@@ -1326,7 +1326,7 @@ async function seccionM() {
   R.check('M4 confirmar manda el capital y UNA semana de interes', confirmados.length === 1 && confirmados[0].monto === K4 && confirmados[0].intExtra === 92379, confirmados);
   const est = pdfDe(() => boton(lq, /Generar PDF de liquidación/).props.onClick());
   R.check('M4 el Estado de Liquidacion dice lo mismo', est.indexOf('Interés de la cuota 1') !== -1 &&
-    est.indexOf('Del 28 jul al 4 ago &nbsp;&middot;&nbsp; van 3 de 7 días &nbsp;&middot;&nbsp; por adelantado') !== -1 && est.indexOf(X.fmt(K4 + 92379)) !== -1 &&
+    est.indexOf('Cubre del 28 jul al 4 ago (van 3 de 7 días) y se cobra completo por adelantado, según lo acordado') !== -1 && est.indexOf(X.fmt(K4 + 92379)) !== -1 &&
     est.indexOf('en curso') === -1, est.slice(est.indexOf('</style>')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
   const lqQ = montar(X.LiquidarModal, Object.assign({}, propsS, { loan: QUI, pays: buildSchedule(QUI) }), [true, false, false, null]);
   R.check('M4 quincenal: "Cobrar el interes de la cuota 1  + $ 200.000", van 3 de 14 dias, la quincena completa',
@@ -1510,7 +1510,7 @@ async function seccionI() {
   boton(lq, /Generar PDF de liquidación/).props.onClick();
   const est = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
   R.check('I3 el Estado de Liquidacion imprime los mismos 45 dias, el mismo total y hasta cuando vale',
-    CAP.pdfs.length === 1 && est.indexOf('Interés de la cuota 1') !== -1 && est.indexOf('45 de 92 días') !== -1 &&
+    CAP.pdfs.length === 1 && est.indexOf('Interés de la cuota 1') !== -1 && est.indexOf('Cobra 45 de los 92 días del periodo, que va del ') !== -1 &&
     est.indexOf(X.fmt(10750000)) !== -1 && est.indexOf('válido hasta el ' + X.fmtD('2026-09-03')) !== -1, est.replace(/<[^>]+>/g, ' ').slice(0, 2500));
   const lqSin = montar(X.LiquidarModal, props, [false, false, false, null]);
   R.check('I3 sin marcar no aparece el campo, y la cifra ofrecida son los dias corridos',
