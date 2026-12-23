@@ -281,7 +281,6 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       var moraCOP = vencidas.reduce(function(a, p){ return a + pendCuota(p); }, 0);
       var liqU = moraU + uni(Math.max(0, liq.total - moraCOP));
       var vale = liq.valeHasta;
-      var ahorroU = cardTotal ? Math.max(0, totalFaltaU - liqU) : 0;
       // DE QUE ESTA HECHA la cifra (2026-12-17, pedido del PO: con el interes de la cuota adelantado era MENOR
       // que el "Capital pendiente" del mismo papel y decia "solo tu capital pendiente"). Parte del capital que
       // el papel imprime (`capU`), que ya trae el que va dentro de las cuotas vencidas: de ellas solo se suman
@@ -295,6 +294,11 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
       var partes = ['tu capital pendiente', sumaInt(vencidas) > 0 ? 'los intereses vencidos' : '',
         (liq.cargaPendiente > 0 || liq.moraConsolidada > 0) ? 'los intereses ya causados' : '',
         sumaInt(deHoy) > 0 ? 'el interés de la cuota que vence hoy' : ''].filter(Boolean);
+      // SOLO capital: es la cifra de "Capital pendiente", no lo vencido mas el resto convertidos cada uno por su
+      // lado (en dolares diferian un centavo bajo "solo tu capital pendiente", 2026-12-23). Solo el REDONDEO: una
+      // diferencia mayor seria un error y no se esconde. Si todo lo que falta ya vencio, manda la suma de esas filas.
+      if (partes.length === 1 && !adelantos.length && liq.total > moraCOP && Math.abs(liqU - capU) <= vencidas.length + 1) liqU = capU;
+      var ahorroU = cardTotal ? Math.max(0, totalFaltaU - liqU) : 0;
       // Con capital y nada mas, el adelanto es la resta de las dos cifras impresas: la cuenta cierra a la vista.
       var adelU = !adelantos.length ? 0 : partes.length === 1 ? Math.max(0, capU - liqU)
         : uni(adelantos.reduce(function(s, a){ return s + a.x; }, 0));

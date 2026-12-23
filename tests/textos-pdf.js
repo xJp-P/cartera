@@ -268,6 +268,24 @@ const R = new Reporter('textos-pdf');
     R.check('A5 ANTI-VACIO: al día con capital que bajó, al día pagando solo intereses, con vencidas, congelado y en dólares',
       conAv.length === docs.length - 1 && conAv.some(d => bajo(d) && solo(d)) && conAv.some(d => !bajo(d) && solo(d)) && conAv.some(d => bajo(d) && !solo(d)) &&
       conAv.some(d => d.loan.congeladoDesde) && conAv.some(d => d.loan.moneda === 'USD'), conAv.map(d => d.nombre + ' ' + bajo(d) + ' ' + solo(d)));
+
+    // A6 (2026-12-23) — «solo tu capital pendiente» es la MISMA cifra de «Capital pendiente», al centavo. Con una
+    // vencida a la que ya solo le falta capital, sumarla convertida por su lado daba un centavo mas o menos.
+    const malasX = []; let nX = 0, nViejo = 0;
+    for (let v = 0; v < 8; v++) {
+      const i6 = await crear(Object.assign({}, USD, { montoOrigen: 1600 + 37 * v }));   // la 1 y la 2, vencidas
+      await pagar(i6, 1, Math.ceil(cuota(i6, 1).cuotaTotal / 3681 * 100) / 100);          // la 1, entera (sin ella el capital cae en centavos exactos)
+      const d = await pagar(i6, 2, Math.ceil(S.pendienteDeCuota(cuota(i6, 2)).interes / 3681 * 100) / 100 + 5), c = tarjetas(d.html)['Para cancelar todo hoy'], sig = tarjetas(d.html)['Si sigues con tus cuotas'], u = S.rbMoneda(d.loan).uni;
+      const cap = aU((new RegExp('Capital pendiente ' + MONTO).exec(sinTags(d.html)) || [, ''])[1]), saldo = S.saldoConCaja(d.loan, d.pays);
+      const mora = d.pays.filter(p => p.estadoPago === 'En Mora').reduce((a, p) => a + S.pendCuota(p), 0);
+      if (!mora || !/^solo tu capital pendiente/.test(c.s)) continue;
+      nX++; if (u(mora) + u(saldo - mora) !== u(saldo)) nViejo++;
+      const intS = aU((new RegExp('intereses ' + MONTO).exec(sig.s) || [, ''])[1]), men = aU((new RegExp('pagarías ' + MONTO + ' menos').exec(c.s) || [, ''])[1]);
+      if (c.v !== cap || cap !== u(saldo)) malasX.push('préstamo ' + v + ': cancelar ' + c.v + ', capital ' + cap + ', saldo ' + u(saldo));
+      if (intS !== men) malasX.push('préstamo ' + v + ': intereses de seguir ' + intS + ' y «pagarías» ' + men);
+    }
+    R.check('A6 ANTI-VACIO: recibos en dólares con una vencida de solo capital, y algunos donde la suma vieja difería', nX === 8 && nViejo >= 1, { nX, nViejo });
+    R.check('A6 «solo tu capital pendiente» es la cifra de «Capital pendiente», y lo que ahorra son los intereses de seguir pagando', malasX.length === 0, malasX.join('\n'));
   }
 
   // ═══ B. LA PROPUESTA DE ABONO ════════════════════════════════════════════════
