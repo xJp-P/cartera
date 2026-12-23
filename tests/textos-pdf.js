@@ -614,6 +614,20 @@ const R = new Reporter('textos-pdf');
     }
     R.check('F6 ANTI-VACIO: solo capital con cuotas por vencer y con todo vencido, y en los dos algún caso donde antes difería', nPorVencer === VISTA8.length && nTodoV === VISTA8.length && viejoA >= 1 && viejoB >= 1 && viejoC >= 1, { nPorVencer, nTodoV, viejoA, viejoB, viejoC });
     R.check('F6 en dólares y solo capital: la nota, «Debes hoy» y «de eso, capital» son la misma cifra (y los intereses vencidos, los de la tabla); con todo vencido, también en el recibo de pago', malas8.length === 0, malas8.join('\n'));
+    // 9) Lo condonado (2026-12-23): en dolares imprimia la centesima parte (USD $1.28 por USD $127.76). Un prestamo en dolares,
+    // uno en pesos y un cliente con los dos, contra lo que el servidor respondio que condono.
+    {
+      const cd = await crear(Object.assign({}, USD, { montoOrigen: 1637, plazoMeses: 4, fechaInicio: '2026-06-05' })), cp = await crear(MORA);
+      const intDe = id => estado(id).pays.filter(p => p.estadoPago === 'En Mora').reduce((a, p) => a + Math.round(p.interesPeriodo), 0);
+      const vd = intDe(cd), vp = intDe(cp);
+      await pedir('POST', '/api/loans/' + cd + '/condonar-intereses', { observaciones: '' }); await pedir('POST', '/api/loans/' + cp + '/condonar-intereses', { observaciones: '' });
+      const nota = t => (/Se te condonaron ([^:]*?) de intereses: ya no están/.exec(t) || [, '(nada)'])[1].trim();
+      const eD = estado(cd), eP = estado(cp), usdT = sinTags(S.fmtUSD(vd / 3681)), copT = sinTags(S.fmt(vp));
+      const mixto = sinTags(emitir(() => S.generateReciboGeneral([eP.loan, eD.loan], eP.pays.concat(eD.pays), '', { hasta: HOY })));
+      R.check('F7 «Se te condonaron …» dice lo condonado: en dólares, en pesos y en un cliente con las dos monedas',
+        vd / 3681 > 100 && vp > 100000 && nota(general(cd).t) === usdT && nota(general(cp).t) === copT && nota(mixto) === copT + ' + ' + usdT,
+        { dolares: [nota(general(cd).t), usdT], pesos: [nota(general(cp).t), copT], mixto: nota(mixto) });
+    }
     R.check('F0 ANTI-VACIO: hubo adelantos, abonos a vencidas, dólares, pagos únicos y congelados (11 recibos revisados)',
       cuenta(g1.t).terms.length === 3 && cuenta(g4.t).terms.length === 3 && /USD/.test(cuenta(g3b.t).texto) && malas.length === 0);
   }

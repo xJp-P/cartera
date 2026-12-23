@@ -303,7 +303,9 @@ export function generateReciboGeneral(loansDeudor, allPays, datosPago, opts) {
   var condT = activos.reduce(function(t, l){
     var c = Math.round(+l.interesesCondonados || 0);
     if (c <= 0) return t;
-    return l.moneda === 'USD' && +l.trmAcordada > 0 ? { cop: t.cop, usd: t.usd + Math.round(c / l.trmAcordada * 100) / 100 } : { cop: t.cop + c, usd: t.usd };
+    // En la unidad de `monto`: los dolares van en CENTAVOS. Sumarlos en dolares imprimia la centesima parte (2026-12-23).
+    var mon = rbMoneda(l);
+    return mon.esUSD ? { cop: t.cop, usd: t.usd + mon.uni(c) } : { cop: t.cop + c, usd: t.usd };
   }, { cop: 0, usd: 0 });
   if (hay(condT)) notas.push('Se te condonaron <b>' + monto(condT) + '</b> de intereses: ya no están en estas cifras.');
   // Congelado (post-4.1.6): se dice en el papel, con su fecha, y que el capital sigue debiendose.
