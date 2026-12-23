@@ -134,7 +134,11 @@ export function modeloReciboGeneral(loansDeudor, allPays, opts) {
       else if (m.detHoyU > 0 && m.detHoyU + resto >= 0) m.detHoyU += resto;
       else if (m.detMesU > 0 && m.detMesU + resto >= 0) m.detMesU += resto;
       else if (m.detAdelU > 0 && m.detAdelU - resto >= 0) m.detAdelU -= resto;
-      else m.detCapU += resto;
+      // SOLO capital (2026-12-23): no hay interes que lo absorba y la nota decia un capital un centavo distinto del
+      // de la barra. "Debes hoy" es entonces ESE capital, que es lo que cobra Liquidar deuda. Si todo lo que falta ya
+      // vencio (o en pesos), manda la suma de las filas vencidas y el capital impreso es esa suma, en los dos sitios.
+      else if (mon.esUSD && L.total > vencCOP) { m.liqU -= resto; m.liqCapU -= resto; }
+      else m.capU = m.detCapU = m.detCapU + resto;
     }
     return m;
   });

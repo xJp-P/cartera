@@ -1805,7 +1805,10 @@ function loansDelCaso(caso) {
       const vencDe = l => lpDe(l).filter(p => S.esCuotaRegular(p) && p.estadoPago === 'En Mora' && S.pendCuota(p) > 0);
       const vencU = l => vencDe(l).reduce((a, p) => a + enU(l, S.pendCuota(p)), 0);
       const vencCOP = l => vencDe(l).reduce((a, p) => a + S.pendCuota(p), 0);
-      const liqU = ls.map((l, i) => vencU(l) + enU(l, Ls[i].total - vencCOP(l)));
+      // 2026-12-23: y si en dolares lo que se debe es SOLO capital (con algo por vencer), es el total convertido una vez.
+      const soloCap = (l, L) => usd && L.total > vencCOP(l) && Math.round(L.total) === Math.round(S.saldoConCaja(l, lpDe(l))) &&
+        !lpDe(l).some(p => S.esCuotaRegular(p) && p.estadoPago === 'En Mora' && S.pendienteDeCuota(p).interes > 0);
+      const liqU = ls.map((l, i) => soloCap(l, Ls[i]) ? enU(l, Ls[i].total) : vencU(l) + enU(l, Ls[i].total - vencCOP(l)));
       const liqT = liqU.reduce((s, x) => s + x, 0);
       const vencT = ls.reduce((s, l) => s + vencU(l), 0);
       ls.forEach((l, i) => {

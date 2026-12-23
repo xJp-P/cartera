@@ -230,7 +230,13 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     var porPagar = regs.filter(function(p){ return p.estadoPago !== 'Pagado' && pendCuota(p) > 0; });
     var totalFaltaU = mon.sumaU(porPagar.map(pendCuota));
 
-    var capU = uni(saldoDespues), capTxt = fmtUni(capU);
+    var capU = uni(saldoDespues);
+    // En dolares, si todo lo que falta ya vencio y es solo capital, ese capital es la suma de "Lo que esta vencido"
+    // (cada fila ya convertida): el saldo convertido aparte diferia un centavo, y la tarjeta llegaba a decir
+    // "+ intereses USD $0.01" sin que quedara ninguno (2026-12-23). Solo el redondeo: un centavo por fila.
+    if (esUSD && porPagar.length === vencidas.length && !porPagar.some(function(p){ return pendienteDeCuota(p).interes > 0; }) &&
+        Math.abs(totalFaltaU - capU) <= vencidas.length) capU = totalFaltaU;
+    var capTxt = fmtUni(capU);
     // Lo que falta, partido en capital + intereses. El capital es el MISMO "Capital pendiente" del papel
     // (`saldoConCaja`) y los intereses, lo demas: asi suman el total y el capital no difiere del de las otras
     // tarjetas (sumar los intereses de 19 cuotas en dolares, cada una redondeada, lo corria 7 centavos). Si las
