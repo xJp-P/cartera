@@ -80,7 +80,9 @@ export function generateEstadoLiquidacion(loan, allPays, datosPago, opts) {
   var LA = CN ? CN.L0 : L;
   var pays = (allPays || []).filter(function(p){ return String(p.prestamoId) === String(loan.id); });
   var origCOP = esUSD ? Math.round(loan.montoOrigen * trm) : Math.round(loan.montoOrigen);
-  var capAmortizado = Math.max(0, origCOP - L.capitalPendiente);
+  // Con el estado de HOY, el mismo del capital del desglose y de las cuotas del respaldo: si la condonacion salda
+  // una cuota que ya traia un abono, el estado condonado cuenta su capital como devuelto y la resta no daba la cifra.
+  var capAmortizado = Math.max(0, origCOP - LA.capitalPendiente);
   // Lo condonado (post-4.1.6): ya no esta en el total; el papel lo dice para que no parezca que falta.
   var condonadoT = Math.max(0, Math.round(+loan.interesesCondonados || 0));
 

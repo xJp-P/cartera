@@ -20,6 +20,7 @@
 //      la cifra; un pago unico, un congelado y la cuota que vence hoy se dicen como son.
 //   G. Detalles: singular y plural sin "(s)" (papel y servidor), una vigencia que termina hoy dice
 //      "solo por hoy" y la factura de una cuota vencida no amenaza con intereses de mora (la app no los cobra).
+//   H. Estado de liquidacion: la cuenta que dice debajo de cada renglon del desglose da la cifra de al lado.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -676,6 +677,43 @@ const R = new Reporter('textos-pdf');
     R.check('G4 la factura de una cuota vencida pide regularizarla sin anunciar «intereses de mora»',
       /el plazo de pago venció el [^.]+\. Regulariza esta cuota de inmediato\./.test(tF) && !/intereses de mora/i.test(tF),
       (tF.match(/Acción requerida:[^]{0,200}/) || ['(nada)'])[0]);
+  }
+
+  // ═══ H. ESTADO DE LIQUIDACION ═════════════════════════════════════════════════
+  {
+    R.seccion('H — estado de liquidación: el subtítulo de cada renglón explica su cifra');
+    // Los renglones del desglose: rotulo, subtitulo y cifra impresa.
+    const renglones = html => [...html.matchAll(/<div class="lq-d"><div><div class="t">([\s\S]*?)<\/div>(?:<div class="s">([\s\S]*?)<\/div>)?<\/div><div class="v"[^>]*>([\s\S]*?)<\/div>/g)]
+      .map(m => ({ t: sinTags(m[1]), s: sinTags(m[2] || ''), v: sinTags(m[3]) }));
+    // El papel de «Liquidar deuda»; con `monto` (o 'todo'), condonando en el mismo paso como lo hace la ventana.
+    const liquidacion = (id, monto, o) => {
+      const e = estado(id), op = Object.assign({ hasta: HOY, incluyeProxMes: false }, o || {}), L0 = S.computeLiquidacion(e.loan, e.pays, op);
+      let loan = e.loan, pays = e.pays, L = L0, plan = null;
+      if (monto) {
+        plan = S.planCondonacion(e.pays.filter(p => p.estadoPago === 'En Mora' && !S.esAbono(p)), monto === 'todo' ? null : monto);
+        loan = Object.assign({}, e.loan, { interesesCondonados: Math.round(+e.loan.interesesCondonados || 0) + plan.condonado });
+        pays = S.aplicarCondonacion(e.pays, plan); L = S.computeLiquidacion(loan, pays, op);
+        op.condonacion = { condonado: L0.total - L.total, sub: S.lqDetalleCondonacion(plan, S.fmt), L0, paysAntes: e.pays,
+          por: plan.filas.reduce((a, f) => { if (f.condonar > 0) a[f.p.id] = f.condonar; return a; }, {}) };
+      }
+      const html = emitir(() => S.generateEstadoLiquidacion(loan, pays, '', op));
+      return { e, L0, L, plan, html, t: sinTags(html), r: renglones(html) };
+    };
+
+    // 1) Condonar una cuota que ya traia un abono: el perdon la salda y su capital pasa a «devuelto», pero el
+    //    desglose parte de lo que se debe HOY (Bug #111).
+    const c1 = await crear(MORA); await pedir('POST', '/api/payments/' + cuota(c1, 1).id + '/partial', { monto: 900000, fecha: HOY, observaciones: '', montoUSD: 0 });
+    const x1 = liquidacion(c1, 'todo');
+    R.check('H1 ANTI-VACIO: el perdón salda la cuota 1 y con eso baja el capital del estado condonado', x1.L.capitalPendiente < x1.L0.capitalPendiente, [x1.L0.capitalPendiente, x1.L.capitalPendiente]);
+    const malas = [];
+    for (const [nom, x] of [['condonando todo', x1], ['sin condonar', liquidacion(c1)], ['condonando una parte', liquidacion(c1, 400000)]]) {
+      const f = x.r.find(q => q.t === 'Capital pendiente'), n = (f.s.match(new RegExp(MONTO, 'g')) || []).map(aU), dev = n.length > 1 ? n[1] : 0;
+      const tot = new RegExp('Capital amortizado a la fecha ' + MONTO).exec(x.t);
+      if (n[0] - dev !== aU(f.v)) malas.push(nom + ': ' + f.s + ' no da ' + f.v);
+      if (!tot || aU(tot[1]) !== dev) malas.push(nom + ': el respaldo suma ' + (tot && tot[1]) + ' de capital y el desglose dice ' + dev);
+      if (x.r.reduce((s, q) => s + (/^−/.test(q.v) ? -1 : 1) * aU(q.v), 0) !== aU(new RegExp('Total a liquidar hoy .*? ' + MONTO).exec(x.t)[1])) malas.push(nom + ': los renglones no suman el total');
+    }
+    R.check('H1 lo prestado menos lo devuelto es el capital pendiente impreso, y es lo que suma el respaldo', malas.length === 0, malas);
   }
 
   await new Promise(ok => srv.close(() => ok()));
