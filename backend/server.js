@@ -23,7 +23,7 @@ const { aplicarEsquema } = require('./db/schema');
 const { ClientError }    = require('./core/errors');
 
 // Helpers puros, statements y housekeeping — Etapa 2/A3 del refactor.
-const { hoyStr, genId }     = require('./core/util');
+const { hoyStr, genId, ahoraLocal } = require('./core/util');
 const { crearStatements }   = require('./db/statements');
 const { crearHousekeeping } = require('./db/housekeeping');
 
@@ -43,6 +43,7 @@ const crearRutasDebts    = require('./routes/debts');
 const crearRutasPayments = require('./routes/payments');
 const crearRutasLoans    = require('./routes/loans');
 const crearRutasUnificacion = require('./routes/unificacion');
+const { crearRutasDocumentos, LIMITE_DOCUMENTO } = require('./routes/documentos');
 
 module.exports = function createApp(dbPath) {
 
@@ -52,6 +53,8 @@ module.exports = function createApp(dbPath) {
   // vendor va ANTES de express.json()/static, igual que en el monolito.
   app.use(crearRutasVendor());
 
+  // Antes del limite general: los datos de un documento pueden pasar de 100 KB (routes/documentos.js).
+  app.use('/api/documentos', express.json({ limit: LIMITE_DOCUMENTO }));
   app.use(express.json());
   app.use(express.static(path.join(PROJECT_ROOT, 'public')));
 
@@ -94,7 +97,7 @@ module.exports = function createApp(dbPath) {
     buildSchedule, buildScheduleFixedPMT, getPayDate, tasaPeriodo, cuotasHastaHoy,
     transitoriaDe, aplicarPeriodoIrregular, resolverPrimerPago,
     MODALIDAD_DIARIA, devengoDiario,
-    ClientError, genId, hoyStr,
+    ClientError, genId, hoyStr, ahoraLocal, APP_VERSION,
   };
 
   app.use(crearRutasConfig(ctx));
@@ -105,6 +108,7 @@ module.exports = function createApp(dbPath) {
   app.use(crearRutasPayments(ctx));
   app.use(crearRutasLoans(ctx));
   app.use(crearRutasUnificacion(ctx));
+  app.use(crearRutasDocumentos(ctx));
 
   return app;
 };

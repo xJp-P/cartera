@@ -21,8 +21,10 @@
 const express = require('express');
 
 module.exports = function crearRutasUndo(ctx) {
-  const { db, logAction, hashSnapshot, snapshotActual, restoreScope, reHousekeepLoan } = ctx;
+  const { db, logAction, hashSnapshot, snapshotActual, restoreScope, reHousekeepLoan, ahoraLocal } = ctx;
   const router = express.Router();
+  const anularDocumentos = db.prepare('UPDATE documentos SET anulado_at = ? WHERE anulado_at IS NULL ' +
+    'AND id IN (SELECT documento_id FROM documento_movimientos WHERE undo_id = ?)');
 
   // ¿Que prestamos toca una entrada? El suyo; una unificacion, el nuevo y los viejos; un renombre de
   // cliente (tipo 'grupo', 4.1.3), todos sus prestamos. El tipo se lee del comienzo del snapshot
@@ -98,6 +100,9 @@ module.exports = function crearRutasUndo(ctx) {
       if (snap && snap.tipo === 'unif') (snap.viejosIds || []).forEach(id => reHousekeepLoan(id));
       if (snap && snap.tipo === 'grupo') (snap.ids || []).forEach(id => { if (id !== entry.scope_id) reHousekeepLoan(id); });
       db.prepare("UPDATE undo_journal SET estado='deshecho', undone_at=datetime('now','localtime') WHERE id=?").run(entry.id);
+      // El papel que emitio esta accion ya no certifica nada (2026-12-23): queda anulado en la misma
+      // transaccion. Un cobro en cascada tiene UN recibo para varios movimientos: con deshacer uno basta.
+      anularDocumentos.run(ahoraLocal(), entry.id);
       logAction.run('deshacer', 'Deshiciste: ' + entry.descripcion);
     });
     run();

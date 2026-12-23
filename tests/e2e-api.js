@@ -90,6 +90,7 @@ const ENDPOINTS = [
   'POST /api/loans/:id/congelar', 'POST /api/loans/:id/descongelar',
   'POST /api/recalculate', 'GET /api/config', 'PUT /api/config', 'GET /api/activity',
   'GET /api/undo', 'POST /api/undo/:id',
+  'GET /api/documentos', 'GET /api/documentos/:id', 'POST /api/documentos', 'PUT /api/documentos/:id/generado',
   'GET /api/debts', 'GET /api/debts/:id', 'POST /api/debts',
   'POST /api/debts/:id/pay', 'PUT /api/debts/:id', 'DELETE /api/debts/:id'
 ];
@@ -135,7 +136,7 @@ async function pedir(S, metodo, ruta, cuerpo) {
 }
 
 // ── Estado COMPLETO de la BD (base de "4xx => BD intacta") ───────────────────
-const TABLAS = ['loans', 'payments', 'config', 'activity_log', 'mis_deudas', 'pagos_deudas', 'undo_journal'];
+const TABLAS = ['loans', 'payments', 'config', 'activity_log', 'mis_deudas', 'pagos_deudas', 'undo_journal', 'documentos', 'documento_movimientos'];
 function volcarBD(ruta) {
   const d = new Database(ruta, { readonly: true });
   const out = {};
@@ -1423,6 +1424,111 @@ async function faseIdiomaMontos() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
+// FASE K — LOS DOCUMENTOS DE CADA ACCION (2026-12-23, volver a generar un PDF desde el Historial)
+// ═════════════════════════════════════════════════════════════════════════════
+// Aqui, el contrato del backend: se guardan los DATOS enlazados a sus movimientos, deshacer anula en la misma
+// transaccion, eliminar el prestamo no los borra y un cuerpo invalido no escribe nada. Que esos datos vuelvan a
+// dar el mismo papel lo prueba la suite `documentos`.
+async function faseDocumentos() {
+  R.seccion('FASE K — documentos: se guardan, se anulan al deshacer y sobreviven al prestamo');
+  const S = await arrancar(copiaDeProduccion('e2e-documentos'));
+  const DB = S.dbPath;
+  try {
+    const alta = await pedir(S, 'POST', '/api/loans', {
+      nombre: 'ZZ Documentos E2E', cedula: '', telefono: '', moneda: 'COP', montoOrigen: 1200000, trmAcordada: 4100,
+      montoCOP: 1200000, tasaMensual: 10, plazoMeses: 6, modalidad: 'Capital + Intereses', fechaInicio: hoyStr(),
+      diaPago: 10, estado: 'Activo', notas: '', frecuencia: 'Mensual' });
+    const id = alta.json.id;
+    const cuotas = conDb(DB, d => d.prepare('SELECT * FROM payments WHERE prestamoId=? ORDER BY cuotaN').all(id));
+    const parcial = (c, m) => pedir(S, 'POST', '/api/payments/' + c.id + '/partial', { monto: m, fecha: hoyStr(), observaciones: '' });
+    const m1 = (await parcial(cuotas[0], 1000)).json.undoId, m2 = (await parcial(cuotas[0], 2000)).json.undoId;
+    const m3 = (await parcial(cuotas[1], 3000)).json.undoId, m4 = (await parcial(cuotas[1], 4000)).json.undoId;
+    const cuerpo = o => Object.assign({ tipo: 'reciboPago', titulo: 'Recibo de pago', fecha: hoyStr(), undo: [m1, m2], datos: { loan: { id }, pays: [], cobro: { pasos: [1] } } }, o);
+    const docs = async () => (await pedir(S, 'GET', '/api/documentos')).json;
+
+    R.eq('K1 sin documentos, la lista viene vacia (y las tablas nacen solas en una base que no las tenia)', await docs(), []);
+    marcar('GET /api/documentos');
+    const antesLoan = agregadoLoan(DB, id), nLog = conDb(DB, d => d.prepare('SELECT count(*) c FROM activity_log').get().c);
+    const a = await pedir(S, 'POST', '/api/documentos', cuerpo());
+    marcar('POST /api/documentos');
+    R.check('K2 guardar un documento -> 201 con su id, sus dos movimientos en orden y sin generar ni anular',
+      a.status === 201 && /^doc-/.test(a.json.id) && JSON.stringify(a.json.undo) === JSON.stringify([m1, m2])
+      && a.json.generado === null && a.json.anulado === null, a.text.slice(0, 300));
+    R.eq('K3 el prestamo sale de su movimiento, no del cuerpo', a.json.prestamoId, id);
+    R.check('K4 guardar un documento no toca el prestamo ni deja movimiento en el Historial',
+      JSON.stringify(agregadoLoan(DB, id)) === JSON.stringify(antesLoan)
+      && conDb(DB, d => d.prepare('SELECT count(*) c FROM activity_log').get().c) === nLog);
+    const l1 = await docs();
+    R.check('K5 la lista lo trae sin los datos (son pesados y el Historial no los usa)', l1.length === 1 && !('datos' in l1[0]) && l1[0].id === a.json.id, JSON.stringify(l1));
+    const uno = await pedir(S, 'GET', '/api/documentos/' + a.json.id);
+    marcar('GET /api/documentos/:id');
+    R.eq('K6 el documento completo devuelve los datos tal como se guardaron', uno.json.datos, cuerpo().datos);
+
+    // El PDF se guardo de verdad: solo cuenta la primera vez.
+    const g1 = await pedir(S, 'PUT', '/api/documentos/' + a.json.id + '/generado');
+    marcar('PUT /api/documentos/:id/generado');
+    conDbW(DB, d => d.prepare("UPDATE documentos SET generado_at='2026-01-02 03:04:05' WHERE id=?").run(a.json.id));
+    const g2 = await pedir(S, 'PUT', '/api/documentos/' + a.json.id + '/generado');
+    R.check('K7 «generado» queda con la fecha de la primera vez', g1.status === 200 && String(g1.json.generado).slice(0, 10) === hoyStr()
+      && g2.json.generado === '2026-01-02 03:04:05', g1.text + ' / ' + g2.text);
+
+    // Un documento grande: cientos de cuotas pasan de los 100 KB por defecto de express.json.
+    const muchas = []; for (let i = 0; i < 700; i++) muchas.push(Object.assign({}, cuotas[2], { cuotaN: i }));
+    const grande = await pedir(S, 'POST', '/api/documentos', cuerpo({ undo: [m3], datos: { loan: { id }, pays: muchas, cobro: {} } }));
+    const peso = JSON.stringify(muchas).length;
+    R.check('K8 un documento de mas de 100 KB tambien se guarda (' + Math.round(peso / 1024) + ' KB)', peso > 150000 && grande.status === 201, 'status=' + grande.status + ' ' + grande.text.slice(0, 200));
+
+    // Rechazos: 4xx y la BD intacta.
+    const h0 = hashBD(DB);
+    const malos = [
+      ['tipo desconocido', cuerpo({ tipo: 'factura', undo: [m4] }), 400], ['sin titulo', cuerpo({ titulo: ' ', undo: [m4] }), 400],
+      ['fecha invalida', cuerpo({ fecha: '2026-13-45', undo: [m4] }), 400], ['sin datos', cuerpo({ datos: null, undo: [m4] }), 400],
+      ['sin movimiento', cuerpo({ undo: [] }), 400], ['movimiento que no existe', cuerpo({ undo: [m4, 'uj-no-existe'] }), 400],
+      ['movimiento que ya tiene documento', cuerpo({ undo: [m4, m2] }), 409]];
+    for (const [que, b, code] of malos) {
+      const r = await pedir(S, 'POST', '/api/documentos', b);
+      R.check('K9 ' + que + ' -> ' + code + ', con mensaje', r.status === code && r.json && !!r.json.error, 'status=' + r.status + ' ' + r.text.slice(0, 160));
+    }
+    const otro = conDb(DB, d => d.prepare("SELECT id FROM undo_journal WHERE scope_tipo='loan' AND scope_id<>? LIMIT 1").get(id));
+    R.check('K10 anti-vacio: hay un movimiento de otro prestamo', !!otro);
+    const rOtro = await pedir(S, 'POST', '/api/documentos', cuerpo({ undo: [m4, otro.id] }));
+    R.check('K10 movimientos de dos prestamos en un documento -> 400', rOtro.status === 400, rOtro.text.slice(0, 160));
+    for (const [m, u] of [['GET', '/api/documentos/doc-x'], ['PUT', '/api/documentos/doc-x/generado']]) {
+      const r = await pedir(S, m, u);
+      R.check('K11 ' + m + ' de un documento que no existe -> 404', r.status === 404, 'status=' + r.status);
+    }
+    R.check('K12 los rechazos dejaron la BD INTACTA', hashBD(DB) === h0);
+
+    // Deshacer anula: basta uno de los movimientos del cobro, y la fecha es la de ese momento.
+    const deshacer = u => pedir(S, 'POST', '/api/undo/' + u);
+    const de = async i => (await docs()).find(d => d.id === i);
+    await deshacer(m4);
+    R.check('K13 deshacer un movimiento SIN documento no anula ningun papel', (await docs()).every(d => d.anulado === null));
+    const r409 = await deshacer(m1);
+    R.check('K14 un deshacer rechazado (409, no es el mas reciente) no anula nada', r409.status === 409 && (await docs()).every(d => d.anulado === null), 'status=' + r409.status);
+    await deshacer(m3);
+    R.check('K15 al deshacer un movimiento se anula SU documento y no el de los demas',
+      String((await de(grande.json.id)).anulado).slice(0, 10) === hoyStr() && (await de(a.json.id)).anulado === null, JSON.stringify(await docs()));
+    await deshacer(m2);
+    const anul = (await de(a.json.id)).anulado;
+    R.check('K16 deshecho UNO de los dos movimientos del cobro, el recibo completo queda anulado', String(anul).slice(0, 10) === hoyStr(), anul);
+    conDbW(DB, d => d.prepare("UPDATE documentos SET anulado_at='2026-07-30 10:00:00' WHERE id=?").run(a.json.id));
+    await deshacer(m1);
+    R.eq('K17 deshacer despues el otro no cambia la fecha en que se anulo', (await de(a.json.id)).anulado, '2026-07-30 10:00:00');
+    const tarde = await pedir(S, 'POST', '/api/documentos', cuerpo({ undo: [m4] }));
+    R.check('K18 un documento que llega cuando su movimiento ya se deshizo nace anulado', tarde.status === 201 && !!tarde.json.anulado, tarde.text.slice(0, 200));
+
+    // El journal se poda: la anulacion no puede depender de el. Y eliminar el prestamo no borra el papel.
+    conDbW(DB, d => d.prepare("DELETE FROM undo_journal").run());
+    R.eq('K19 sin journal (podado), el documento sigue anulado', (await de(a.json.id)).anulado, '2026-07-30 10:00:00');
+    const del = await pedir(S, 'DELETE', '/api/loans/' + id);
+    const tras = await pedir(S, 'GET', '/api/documentos/' + a.json.id);
+    R.check('K20 eliminar el prestamo conserva sus documentos, con sus datos y sus movimientos',
+      del.status === 200 && tras.status === 200 && tras.json.undo.length === 2 && tras.json.datos.loan.id === id, del.status + ' ' + tras.text.slice(0, 200));
+  } finally { await cerrar(S); }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
 // FASE D — SENSIBILIDAD A REGRESIONES
 //
 // Por que existe: las fases A-C afirmaban varias reglas sobre datos que YA cumplian la
@@ -2088,6 +2194,7 @@ async function main() {
   await faseHistorialDolares();
   await faseExtensionIntereses();
   await faseIdiomaMontos();
+  await faseDocumentos();
   await faseRegresiones();
   await faseBlindaje();
   await faseDiario();
@@ -2107,6 +2214,9 @@ async function main() {
   R.check('FASE G corrio: los checks del renombre de un cliente estan presentes',
     R.pasos.filter(p => /^G\d /.test(p.desc)).length >= 20,
     'checks de FASE G=' + R.pasos.filter(p => /^G\d /.test(p.desc)).length);
+  R.check('FASE K corrio: los checks de los documentos estan presentes',
+    R.pasos.filter(p => /^K\d+ /.test(p.desc)).length >= 26,
+    'checks de FASE K=' + R.pasos.filter(p => /^K\d+ /.test(p.desc)).length);
   R.check('FASE D corrio: los casos fabricados de sensibilidad estan presentes',
     R.pasos.filter(p => /^D\d /.test(p.desc)).length >= 25,
     'checks de FASE D=' + R.pasos.filter(p => /^D\d /.test(p.desc)).length);

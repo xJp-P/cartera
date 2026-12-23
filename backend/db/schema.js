@@ -348,6 +348,31 @@ function aplicarEsquema(db) {
   // Enlace 1:1 entre la entrada del historial y su entrada de undo. Sin esta columna habria que
   // aparear por (tipo, mensaje, timestamp), que colisiona ante dos operaciones identicas.
   try { db.exec('ALTER TABLE activity_log ADD COLUMN undo_id TEXT'); } catch (_) {}
+
+  // DOCUMENTOS (2026-12-23) — los datos con los que se emitio cada recibo, Paz y salvo o constancia, para
+  // volver a generar su PDF desde el Historial. Ver routes/documentos.js. Sin clave foranea a `loans`: un
+  // documento se conserva aunque su prestamo se elimine.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS documentos (
+      id           TEXT PRIMARY KEY,
+      creado_at    TEXT NOT NULL,
+      fecha        TEXT NOT NULL,
+      tipo         TEXT NOT NULL,
+      titulo       TEXT NOT NULL,
+      prestamo_id  TEXT NOT NULL,
+      datos        TEXT NOT NULL,
+      generado_at  TEXT,
+      anulado_at   TEXT,
+      app_version  TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS documento_movimientos (
+      undo_id      TEXT PRIMARY KEY,
+      documento_id TEXT NOT NULL,
+      orden        INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY(documento_id) REFERENCES documentos(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_docmov_doc ON documento_movimientos(documento_id);
+  `);
 }
 
 // ── Migracion de las transitorias guardadas con el modelo viejo (3.2.0, Fase 1) ──
