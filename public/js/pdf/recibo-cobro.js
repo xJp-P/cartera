@@ -32,7 +32,9 @@
 // del capital se leia como una contradiccion. El punto 3 paso a ser tres bloques:
 //   - "Avance de tu prestamo": cuantas cuotas van y cuanto capital se ha devuelto (con la barra de
 //     cuotas), cuanto bajo el capital con este pago (la suma de la columna Capital de la tabla) y el
-//     capital pendiente. Los intereses pagados hasta hoy NO van (decision del PO, post-4.3.2).
+//     capital pendiente, SIEMPRE (decision del PO, 2026-12-23): se callaba si "Para cancelar todo hoy" era
+//     la misma cifra, o sea en todo cliente al dia, y "Este pago bajo tu capital en" quedaba solo.
+//     Los intereses pagados hasta hoy NO van (decision del PO, post-4.3.2).
 //   - "Lo que te falta por pagar": tu proxima cuota; "Si sigues con tus cuotas" (lo que falta de cada
 //     cuota, con su capital y sus intereses, sumados fila por fila en la moneda visible); y "Para
 //     cancelar todo hoy" (`computeLiquidacion` SIN el interes por adelantado, que lo decide el
@@ -333,7 +335,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
     var devueltoTxt = 'has devuelto <b>' + fmtUni(devU) + '</b> de los <b>' + fmtUni(prestU) + '</b> que te prestamos (' + pct + ' %).';
     // Sin el acumulado de intereses pagados (decision del PO, post-4.3.2): solo el capital.
     var cifras = [bajoU > 0 ? '<div><span>Este pago bajó tu capital en</span><b>' + fmtUni(bajoU) + '</b></div>' : '',
-                  cardLiq && cardLiq.v === capTxt ? '' : '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>',
+                  '<div><span>Capital pendiente</span><b>' + capTxt + '</b></div>',
                   // Lo condonado por acuerdo (no entro dinero y ya no se debe).
                   condTot > 0 ? '<div><span>Intereses condonados por acuerdo</span><b>' + money(condTot) + '</b></div>' : ''].filter(Boolean);
     // Congelado SI hay barra (tambien en solo intereses, que sin congelar no la lleva: plazo indefinido).
@@ -358,7 +360,7 @@ export function generateReciboCobro(loan, allPays, cobro, opts) {
           prox ? rbLeyenda('blue', esCierre ? 'la de cierre' : 'la próxima') : '', porVenir && !cong ? rbLeyenda('bd-2', porVenir + ' por venir') : '',
           enPausa ? '<span><i class="pz"></i>' + enPausa + ' en pausa hasta que se descongele</span>' : '',
           colaH ? '<span><i class="pz"></i>congelado desde el ' + rbCorta(cong.desde, anio) + '</span>' : ''].filter(Boolean).join('') + '</div>' : '') +
-      (cifras.length ? '<div class="rc-av-cif">' + cifras.join('') + '</div>' : '') + '</div></div>';
+      '<div class="rc-av-cif">' + cifras.join('') + '</div></div></div>';
 
     // ── Tus proximas cuotas: las tres siguientes, solo sin nada vencido y en plazo fijo. VALOR DE LA CUOTA
     // es la cuota entera (columnas universales); lo ya abonado va como sub-linea. ──

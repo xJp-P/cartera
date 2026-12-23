@@ -566,11 +566,10 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     };
     // post-4.1.6 (opcion A): el capital va en su tarjeta; si coincide con lo que falta (una sola cuota),
     // la tarjeta que queda es «Te falta un solo pago», con la misma cifra.
-    // Desde 2026-12-11 (version B del PO) el capital va en "Avance de tu prestamo" ("Capital pendiente"); si
-    // "Para cancelar todo hoy" es esa misma cifra, solo va en esa tarjeta (ninguna cifra se repite).
+    // Desde 2026-12-11 (version B del PO) el capital va en "Avance de tu prestamo" ("Capital pendiente"), y
+    // desde 2026-12-23 siempre, aunque "Para cancelar todo hoy" sea esa misma cifra.
     const saldoCapDe = html => {
-      const m = /<span>Capital pendiente<\/span><b>([^<]*)<\/b>/.exec(html) ||
-                /<div class="r-tar-l">Para cancelar todo hoy<\/div><div class="r-tar-v">([^<]*)<\/div>/.exec(html);
+      const m = /<span>Capital pendiente<\/span><b>([^<]*)<\/b>/.exec(html);
       return m ? m[1] : null;
     };
 

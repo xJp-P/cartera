@@ -2236,10 +2236,12 @@ function loansDelCaso(caso) {
   R.check('AV1 ANTI-TRIVIAL: el avance sigue en los recibos, en pesos y en dolares',
     conAvance.length >= 8 && conAvance.some(x => /USD/.test(vis(x.h))) && conAvance.some(x => !/USD/.test(vis(x.h))),
     conAvance.map(x => x.c.nombre));
-  R.check('AV2 el bloque de cifras del avance nunca queda vacio',
-    recibosCI.every(x => x.h.indexOf('<div class="rc-av-cif"></div>') === -1));
-  R.check('AV2 ANTI-TRIVIAL: el avance conserva el capital pendiente y cuanto bajo con el pago',
-    conAvance.some(x => vis(x.h).indexOf('Capital pendiente') !== -1) &&
+  // 2026-12-23 (decision del PO): el capital pendiente va SIEMPRE. Se callaba si «Para cancelar todo hoy» era
+  // la misma cifra (todo cliente al dia) y «Este pago bajó tu capital en» quedaba solo.
+  const sinCapPend = conAvance.filter(x => !/<div class="rc-av-cif">(?:<div><span>Este pago bajó tu capital en<\/span><b>[^<]+<\/b><\/div>)?<div><span>Capital pendiente<\/span><b>[^<]+<\/b><\/div>/.test(x.h)).map(x => x.c.nombre);
+  R.check('AV2 el capital pendiente sale en todos los recibos con avance, al lado de lo que bajó', sinCapPend.length === 0, sinCapPend);
+  R.check('AV2 ANTI-TRIVIAL: hay recibos donde es la misma cifra de «Para cancelar todo hoy», y otros que dicen cuánto bajó',
+    conAvance.filter(x => vis(x.h).indexOf('solo tu capital pendiente') !== -1).length >= 3 &&
     conAvance.some(x => vis(x.h).indexOf('Este pago bajó tu capital en') !== -1));
 }
 
@@ -2597,7 +2599,7 @@ function loansDelCaso(caso) {
   const tRP = vis(hRP);
   R.check('V11 días perdonados y todo pagado (el caso de las pruebas del PO): el capital «se sigue debiendo», sin «Lo que sigue» ni intereses mensuales',
     pP.ok && cP.ok && franja(tRP, '20 de julio de 2026') &&
-    /Para cancelar todo hoy\s*\$\s3\.000\.000\s*solo tu capital pendiente/.test(tRP) && (tRP.match(/3\.000\.000/g) || []).length === 1 &&
+    /Para cancelar todo hoy\s*\$\s3\.000\.000\s*solo tu capital pendiente/.test(tRP) && /Capital pendiente\s*\$\s3\.000\.000/.test(tRP) && (tRP.match(/3\.000\.000/g) || []).length === 2 &&
     tRP.indexOf('el capital se devuelve al final') !== -1 && tRP.indexOf('Quedaste al día') !== -1 && tRP.indexOf('Tu próxima cuota') === -1 &&
     tRP.indexOf('paga los intereses') === -1 && tRP.indexOf('Lo vencido se sigue debiendo') === -1, tRP.slice(0, 1500));
   // Capital + intereses: no suma las cuotas que quedan (solo la de cierre: anunciaría MENOS deuda).

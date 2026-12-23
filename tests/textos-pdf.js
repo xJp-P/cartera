@@ -172,6 +172,7 @@ const R = new Reporter('textos-pdf');
     await doc('abono a la que vence hoy, con vencidas', async () => pagar(await crear(VENCE_HOY), 3, 100000));
     await doc('vence hoy y un abono a la siguiente', async () => { const i = await crear(VENCE_HOY); await cobrar(i, 2 * cuota(i, 1).cuotaTotal); return pagar(i, 4, 150000); });
     await doc('solo intereses, una vencida y parte de otra', async () => cobrar(await crear(Object.assign({}, MORA, INTERESES)), 500000));
+    await doc('solo intereses, al día, paga su cuota', async () => { const i = await alDia(INTERESES); return pagar(i, 3, cuota(i, 3).cuotaTotal); });
     await doc('solo intereses, abono a capital', async () => cobrar(await alDia(INTERESES), 1000000));
     await doc('plazo terminado, falta parte de la última', async () => { const i = await crear({ fechaInicio: '2026-06-05' }); return cobrar(i, cuota(i, 1).cuotaTotal * 5 + 500000); });
     await doc('congelado, abono a la cuota de cierre', async () => { const i = await alDia();
@@ -190,8 +191,7 @@ const R = new Reporter('textos-pdf');
       if (mon.esUSD) hay.usd++;
       const frase = c.s.split(' · ')[0], texto = sinTags(d.html);
       const capTxt = new RegExp('Capital pendiente ' + MONTO).exec(texto);
-      // Si el papel no imprime "Capital pendiente" es porque es la MISMA cifra de la tarjeta.
-      const cap = capTxt ? aU(capTxt[1]) : c.v;
+      const cap = capTxt ? aU(capTxt[1]) : NaN;   // va siempre (A5)
       const viva = p => !S.esAbono(p) && p.estadoPago !== 'Pagado';
       const intDe = f => d.pays.filter(p => viva(p) && f(p)).reduce((a, p) => a + S.pendienteDeCuota(p).interes, 0);
       const venc = intDe(p => p.estadoPago === 'En Mora'), hoy = intDe(p => p.estadoPago === 'Pendiente' && p.fechaPago === HOY);
@@ -206,7 +206,7 @@ const R = new Reporter('textos-pdf');
       const suma = cap + mon.uni(venc) + mon.uni(hoy) - (mAd ? aU(mAd[1]) : 0);
       // En dolares cada rubro se redondea por su cuenta: hasta un centavo por cuota que entra en la cuenta.
       const tol = mon.esUSD && (venc || hoy) ? d.pays.filter(viva).length : 0;
-      if (Math.abs(suma - c.v) > tol) malas.push(d.nombre + ': la cuenta de la frase da ' + suma + ' y la cifra es ' + c.v + ': ' + frase);
+      if (!(Math.abs(suma - c.v) <= tol)) malas.push(d.nombre + ': la cuenta de la frase da ' + suma + ' y la cifra es ' + c.v + ': ' + frase);
       if (mAd && ad.length === 1) {
         const cierre = !!S.cierreDeCuota(d.loan, ad[0].cuotaN);
         if (cierre ? frase.indexOf('de tu cuota de cierre') === -1 : +mAd[2] !== ad[0].cuotaN) malas.push(d.nombre + ': no dice de qué cuota es lo adelantado: ' + frase);
@@ -257,6 +257,17 @@ const R = new Reporter('textos-pdf');
       una.indexOf('Después sigue 1 cuota, que vence el 5 de abril de 2027.') !== -1 && docs.every(d => sinTags(d.html).indexOf('siguen 1 cuota') === -1) &&
       tx('al día, a ocho cuotas').indexOf('Después siguen 2 cuotas; la última vence el 5 de junio de 2027.') !== -1,
       [una.slice(una.indexOf('Después'), una.indexOf('Después') + 80), tx('al día, a ocho cuotas').match(/Después[^.]*\./)]);
+
+    // A5 (2026-12-23, decision del PO) — «Capital pendiente» va siempre en el avance, con el capital que quedo en la
+    // base, tambien si es la cifra de «Para cancelar todo hoy» o si el pago fue solo de intereses.
+    const cif = d => (/<div class="rc-av-cif">([\s\S]*?)<\/div><\/div>/.exec(d.html) || [, ''])[1] + '</div>';
+    const conAv = docs.filter(d => d.html.indexOf('Avance de tu préstamo') !== -1);
+    const malasC = conAv.filter(d => { const m = /<span>Capital pendiente<\/span><b>([^<]*)<\/b>/.exec(cif(d)); return !m || aU(sinTags(m[1])) !== S.rbMoneda(d.loan).uni(S.saldoConCaja(d.loan, d.pays)); }).map(d => d.nombre + ': ' + sinTags(cif(d)));
+    const bajo = d => cif(d).indexOf('Este pago bajó tu capital en') !== -1, solo = d => { const c = tarjetas(d.html)['Para cancelar todo hoy']; return !!c && /^solo tu capital/.test(c.s); };
+    R.check('A5 todo recibo con avance dice el capital pendiente, y es el que quedó en la base', malasC.length === 0, malasC.join('\n'));
+    R.check('A5 ANTI-VACIO: al día con capital que bajó, al día pagando solo intereses, con vencidas, congelado y en dólares',
+      conAv.length === docs.length - 1 && conAv.some(d => bajo(d) && solo(d)) && conAv.some(d => !bajo(d) && solo(d)) && conAv.some(d => bajo(d) && !solo(d)) &&
+      conAv.some(d => d.loan.congeladoDesde) && conAv.some(d => d.loan.moneda === 'USD'), conAv.map(d => d.nombre + ' ' + bajo(d) + ' ' + solo(d)));
   }
 
   // ═══ B. LA PROPUESTA DE ABONO ════════════════════════════════════════════════
