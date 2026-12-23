@@ -60,10 +60,11 @@ export function PayModal(props){
   function _run(fn){ _submitGuard(sending,setSending,fn); }
   // 2026-12-11 (decision del PO): el recibo es el MISMO del boton "Cobrar" y lo emite App DESPUES de
   // recargar, con el credito como quedo. Aqui solo se toma lo que despues ya no existe: la cuota y el
-  // credito ANTES del pago. Sin la casilla marcada no viaja nada y no hay recibo.
+  // credito ANTES del pago. Viaja SIEMPRE (2026-12-23): con la casilla sin marcar (`emitir` falso) no se
+  // imprime, pero sus datos quedan para generarlo despues desde el Historial.
   function _recibo(caja,usd){
-    if(!genRecibo||!loan) return null;
-    return {antes:pay,pre:previoCobro(loan,allPays.filter(function(p){return p.prestamoId===loan.id;})),caja:caja,usd:usd};
+    if(!loan) return null;
+    return {emitir:genRecibo,antes:pay,pre:previoCobro(loan,allPays.filter(function(p){return p.prestamoId===loan.id;})),caja:caja,usd:usd};
   }
   function submitParcial(){
     if(sending) return;

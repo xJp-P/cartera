@@ -1679,10 +1679,10 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     R.check('K el snapshot pide el desglose de la liquidacion al helper centralizado',
       /liq\s*:\s*computeLiquidacion\(/.test(snap),
       'sin `liq:computeLiquidacion(...)` el recibo solo recibe el capital y titula con el');
-    const llamada = (appSrc.match(/generateReciboAbono\(fl,\s*fp,\s*\{[^}]*\}/) || [''])[0];
+    const llamada = (appSrc.match(/_documento\('pazYSalvo',[\s\S]{0,80}?return \{abono:\{[^}]*\}/) || [''])[0];
     R.check('K el recibo recibe snapshot, flag de liquidacion e interes del mes',
       /pre\s*:\s*pre/.test(llamada) && /liquidar\s*:/.test(llamada) && /intExtra\s*:/.test(llamada),
-      llamada || 'no se encontro la llamada a generateReciboAbono en _doAbono');
+      llamada || 'no se encontraron los datos del Paz y salvo en _doAbono');
   }
 
   // -- L. UNA CUOTA EN DOLARES PAGADA EN DOS PARTES CIERRA PAGANDO LO QUE DICEN LOS PAPELES ----

@@ -608,18 +608,21 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     boton(montar(X.PayModal, base, [undefined, undefined, undefined, undefined, undefined, 'parcial', '1000', String(Math.round((falta + 0.02) * 100) / 100)]).arbol, 'Registrar parcial').props.onClick();
     R.eq('F5 en modo parcial, mas dolares de los que faltan se rechaza', llamadas.length, 0);
     // 2026-12-11: el boton "Pagó" emite el recibo del cobro DESPUES de recargar; el formulario le manda
-    // la cuota de antes, el estado previo del prestamo (`previoCobro`), la caja y los dolares. Solo con
-    // la casilla "Generar recibo" marcada (nace desmarcada); sin ella, nada.
+    // la cuota de antes, el estado previo del prestamo (`previoCobro`), la caja y los dolares. Viaja
+    // SIEMPRE (2026-12-23, para volver a generarlo desde el Historial); `emitir` dice si la casilla
+    // "Generar recibo" estaba marcada (nace desmarcada).
     llamadas.length = 0;
     boton(montar(X.PayModal, base, [undefined, undefined, '400000', undefined, true]).arbol, 'Completar').props.onClick();
     const rec = llamadas.length ? llamadas[0][5] : null;
     const preEsp = X.previoCobro(loanUSD, pays.filter(p => p.prestamoId === loanUSD.id));
     R.check('F6 con "Generar recibo", el pago lleva la cuota de antes, el estado previo, la caja y los dolares',
-      !!rec && rec.antes === conAbono && rec.caja === 400000 && rec.usd === falta &&
+      !!rec && rec.emitir === true && rec.antes === conAbono && rec.caja === 400000 && rec.usd === falta &&
       JSON.stringify(rec.pre) === JSON.stringify(preEsp), rec && { caja: rec.caja, usd: rec.usd });
     llamadas.length = 0;
     boton(montar(X.PayModal, base, [undefined, undefined, '400000']).arbol, 'Completar').props.onClick();
-    R.check('F6 sin la casilla, el pago no lleva recibo', llamadas.length === 1 && llamadas[0][5] === null, llamadas.map(a => a[5]));
+    const recSin = llamadas.length === 1 && llamadas[0][5];
+    R.check('F6 sin la casilla, los mismos datos viajan pero el recibo no se imprime (emitir: false)',
+      !!recSin && recSin.emitir === false && JSON.stringify(Object.assign({}, recSin, { emitir: true })) === JSON.stringify(rec), recSin && recSin.emitir);
     const marcas = [];
     const onMark = function(){ marcas.push([].slice.call(arguments)); return Promise.resolve({ ok: true }); };
     const pendiente = est(CI, 'Pendiente')[0];

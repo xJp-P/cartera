@@ -1218,6 +1218,27 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
   R.check('K8 cada tipo con su etiqueta suave (y "Revertida" en morado)', nodos(fl[0], n => n.props && n.props.className === 'v4-tag good').length === 1 &&
     nodos(fl[2], n => n.props && n.props.className === 'v4-tag purple' && textos(n).join('') === 'Revertida').length === 1);
 
+  // K13 (2026-12-23) — el boton del documento: solo en los movimientos que guardaron el suyo (las acciones
+  // viejas no lo tienen), con su nombre corto, y en rojo si la accion se deshizo. Que el papel sea el mismo
+  // lo prueba la suite `documentos`.
+  const abiertos = [], docsL = [
+    { id: 'd2', titulo: 'Paz y salvo', undo: ['u1'], generado: '2026-07-30 09:00:00', anulado: '2026-07-31 08:00:00' },
+    { id: 'd1', titulo: 'Recibo de pago', undo: ['u2', 'u9'], generado: null, anulado: null }];
+  const histD = ds => filasK(montar(X.HistorialView, { actLog: actL, undoLog: undoL, documentos: ds, onDocumento: d => abiertos.push(d.id), onUndo: () => {}, onRefresh: () => {} }, []).arbol);
+  const btnDoc = f => nodos(f, n => n.tag === 'button' && /(^|\s)hsv-doc(\s|$)/.test(n.props.className || ''))[0];
+  const fd = histD(docsL);
+  R.check('K13 el boton sale solo en los movimientos con documento guardado', !btnDoc(fd[0]) && !!btnDoc(fd[1]) && !!btnDoc(fd[2]) && fl.every(f => !btnDoc(f)));
+  R.check('K13 con el nombre corto del papel; el de una accion deshecha, en rojo y «anulado»',
+    textos(btnDoc(fd[1])).join('') === 'Recibo' && btnDoc(fd[1]).props.className === 'hsv-doc' && textos(btnDoc(fd[2])).join('') === 'Paz y salvo anulado' && btnDoc(fd[2]).props.className === 'hsv-doc anulado',
+    [textos(btnDoc(fd[1])), textos(btnDoc(fd[2]))]);
+  R.check('K13 la ayuda distingue «no se había generado antes», «Volver a generar» y «ANULADO»', /no se había generado antes/.test(btnDoc(fd[1]).props.title) && /ANULADO/.test(btnDoc(fd[2]).props.title)
+    && /Volver a generar el PDF$/.test(btnDoc(histD([Object.assign({}, docsL[1], { generado: '2026-07-31 09:00:00' })])[1]).props.title));
+  R.check('K13 un recibo de varios movimientos lo dice; el de uno solo, no', textos(fd[1]).join(' ').indexOf('Un solo recibo para los 2 movimientos de este cobro') !== -1 && textos(fd[2]).join(' ').indexOf('Un solo') === -1);
+  R.check('K13 una constancia anulada concuerda en femenino', textos(btnDoc(histD([Object.assign({}, docsL[0], { titulo: 'Constancia de condonación' })])[2])).join('') === 'Constancia anulada');
+  btnDoc(fd[1]).props.onClick();
+  R.eq('K13 el clic pide ese documento', abiertos, ['d1']);
+  R.check('K13 el boton del documento no reemplaza a Deshacer', !!btnD(fd[0]) && !btnD(fd[0]).props.disabled);
+
   // K11 (4.1.3) — el CANDADO G en la UI: renombrar a un cliente toca todos sus prestamos (`grupo`, con
   // `involucra`). La misma regla de routes/undo.js: el renombre no se deshace por encima de un
   // movimiento posterior de cualquiera de ellos, y un movimiento anterior de uno de ellos no se
@@ -1639,7 +1660,7 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
     const app = leer('public/js/app.js');
     R.check('Q10 la app la emite DESPUES de recargar, con lo aplicado (la respuesta del backend), solo si la casilla esta marcada',
       /function _doCondonar\(loanId,cuotas,obs,monto,genPdf\)/.test(app) &&
-      /return reload\(\)\.then\(function\(fresh\)\{[\s\S]{0,1400}if\(fl&&genPdf!==false\) generateConstanciaCondonacion\(fl,fp,\{fecha:nowStr\(\),condonado:r\.condonado,cuotas:r\.cuotas/.test(app) &&
+      /return reload\(\)\.then\(function\(fresh\)\{[\s\S]{0,1400}_documento\('condonacion',loanId,fresh,\[r\.undoId\],genPdf!==false,function\(\)\{\s*return \{condonacion:\{fecha:nowStr\(\),condonado:r\.condonado,cuotas:r\.cuotas/.test(app) &&
       /pre:\{loan:loanPre,pays:paysPre\}/.test(app));
     R.check('Q7 y las saldadas por el perdon ya no estan por cobrar', !conClase(cb.arbol, 'cbv-fila').some(f => moraA.slice(0, 3).some(m => textos(f).join(' ').indexOf(X.opCorta(m.fechaPago)) !== -1 && textos(f).join(' ').indexOf('Elena') !== -1)));
   }

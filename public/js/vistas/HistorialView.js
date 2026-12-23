@@ -83,6 +83,11 @@ export function HistorialView(props){
   // Cambiar un filtro vuelve a la primera pagina.
   function con(setter){ return function(v){ setter(v); setLimite(HS_PAGINA); }; }
 
+  // El documento de cada movimiento (2026-12-23). Un cobro repartido en varios movimientos tiene UN recibo: sale
+  // en todos. Las acciones de antes de esta version no guardaron el suyo y no llevan boton.
+  var docDe = {};
+  (props.documentos || []).forEach(function(d){ d.undo.forEach(function(u){ docDe[u] = d; }); });
+
   // Los deudores de la cartera, para "Ver en Cartera": el nombre mas LARGO que aparezca en el mensaje
   // (asi "Ana Maria Lopez" no se confunde con "Ana Maria"). Plegado una sola vez.
   var deudores = useMemo(function(){
@@ -173,6 +178,10 @@ export function HistorialView(props){
                     : 'Después de esta operación se cambió el nombre del cliente en todos sus préstamos. Primero debes deshacer: "') + porGrupo.descripcion + '"'
         : headEntry ? 'Primero debes deshacer la operación más reciente de este ' + (uj.scope_tipo === 'debt' ? 'registro' : 'préstamo') + ': "' + headEntry.descripcion + '"' : '';
     var deudor = deudorDe(it);
+    var doc = it.undo_id ? docDe[it.undo_id] : null;
+    var docTxt = !doc ? '' : /^Paz/.test(doc.titulo) ? 'Paz y salvo' : /^Constancia/.test(doc.titulo) ? 'Constancia' : 'Recibo';
+    var docAyuda = !doc ? '' : doc.titulo + '. ' + (doc.anulado ? 'La operación se deshizo: el documento sale marcado «ANULADO»'
+      : doc.generado ? 'Volver a generar el PDF' : 'Generar el PDF: no se había generado antes');
     return h('div', { key: it.id, className: 'hsv-fila' + (yaDeshecha ? ' revertida' : ''), style: { '--i': i } },
       h('div', { className: 'hsv-hora' }, String(it.fecha || '').slice(11, 16)),
       h('span', { className: 'hsv-ico' }, h(Ico, { name: t[0], size: 14, sw: 2.2 })),
@@ -180,10 +189,14 @@ export function HistorialView(props){
         h('div', { className: 'hsv-tipo' }, h('span', { className: 'v4-tag ' + t[1] }, t[2]),
           yaDeshecha && h('span', { className: 'v4-tag purple' }, 'Revertida')),
         h('div', { className: 'hsv-msg' }, it.mensaje),
+        doc && doc.undo.length > 1 && h('div', { className: 'hsv-motivo' }, h(Ico, { name: 'receipt', size: 12, sw: 2.2 }),
+          h('span', null, 'Un solo ' + (docTxt === 'Recibo' ? 'recibo' : docTxt) + ' para los ' + doc.undo.length + ' movimientos de este cobro')),
         bloqueada && h('div', { className: 'hsv-motivo' }, h(Ico, { name: 'clock', size: 12, sw: 2.2 }), h('span', null, motivo))),
       h('div', { className: 'hsv-acc' },
         deudor && h('button', { className: 'v4-link', title: 'Abrir ' + properCase(deudor) + ' en Cartera',
           onClick: function(){ onNameClick(deudor); } }, 'Ver en Cartera', h(Ico, { name: 'chevright', size: 13, sw: 2.2 })),
+        doc && h('button', { className: 'hsv-doc' + (doc.anulado ? ' anulado' : ''), title: docAyuda, onClick: function(){ props.onDocumento(doc); } },
+          h(Ico, { name: 'download', size: 13, sw: 2.3 }), docTxt + (!doc.anulado ? '' : docTxt === 'Constancia' ? ' anulada' : ' anulado')),
         (esHead || bloqueada) && h('button', {
           className: 'hsv-deshacer' + (esHead ? ' on' : ''),
           onClick: esHead ? function(){ onUndo(uj); } : null,

@@ -33,11 +33,8 @@ import { properCase, nowStr, addDays } from './core/ui.js';
 import { cobrosDe, imputarCobros, pendCuota, computeLiquidacion, gananciaDe, ratioCapitalizado, preguntaInteresMes, rotuloInteresHoy, previoCobro, pasoDePago } from './core/dominio.js';
 import { Ico } from './componentes/iconos.js';
 import { generateCronogramaPDF } from './pdf/cronograma.js';
-import { generateReciboCorte } from './pdf/recibo-corte.js';
-import { generateReciboAbono }   from './pdf/recibo-abono.js';
-import { generateReciboCobro }   from './pdf/recibo-cobro.js';
-import { generatePropuestaUnificacion, generateConstanciaUnificacion } from './pdf/unificacion.js';
-import { generateConstanciaCondonacion } from './pdf/condonacion.js';
+import { generatePropuestaUnificacion } from './pdf/unificacion.js';
+import { emitirDocumento, volverAGenerar } from './pdf/documentos.js';
 
 // Vistas — Etapa 3/B7. El estado sigue en `App` y baja por props.
 import { DashView } from './vistas/DashView.js';
@@ -147,6 +144,7 @@ function App(){
   // cruza con activity_log por `undo_id` (enlace 1:1 escrito por mutacionAtomica).
   var s24=useState([]); var undoLog=s24[0]; var setUndoLog=s24[1];
   var s25=useState(null); var undoDlg=s25[0]; var setUndoDlg=s25[1];
+  var sDocs=useState([]); var docs=sDocs[0]; var setDocs=sDocs[1];   // los documentos de cada accion (Historial)
   var sDebts=useState([]); var debts=sDebts[0]; var setDebts=sDebts[1];
   var sDebtModal=useState(null); var debtModal=sDebtModal[0]; var setDebtModal=sDebtModal[1];
   var sDebtPay=useState(null); var debtPayModal=sDebtPay[0]; var setDebtPayModal=sDebtPay[1];
@@ -268,19 +266,25 @@ function App(){
   // pantalla se quedaba con lo ultimo pintado: el fondo var(--bg) del spinner (casi negro).
   // Regla: NINGUN hook por debajo de un return condicional.
 
+  var loadDocs=useCallback(function(){
+    return fetch('/api/documentos').then(function(r){return r.json();}).catch(function(){return [];})
+      .then(function(ds){ setDocs(Array.isArray(ds)?ds:[]); });
+  },[]);
+
   // Carga el historial y el journal EN PARALELO: la fila del log solo sabe que es reversible
   // cuando su undo_id existe en el journal y ademas es el head LIFO de su agregado.
   var loadHistorial=useCallback(function(){
     return Promise.all([
       // 3.7.0: el historial COMPLETO (la pestana filtra por fechas y busca en el cliente).
       fetch('/api/activity?todo=1').then(function(r){return r.json();}).catch(function(){return [];}),
-      fetch('/api/undo').then(function(r){return r.json();}).catch(function(){return [];})
+      fetch('/api/undo').then(function(r){return r.json();}).catch(function(){return [];}),
+      loadDocs()
     ]).then(function(res){
       setActLog(Array.isArray(res[0])?res[0]:[]);
       setUndoLog(Array.isArray(res[1])?res[1]:[]);
       return res;
     });
-  },[]);
+  },[loadDocs]);
 
   // Ejecuta el undo y refresca TODO: el journal cambia de estado, el historial gana su entrada
   // compensatoria y los datos del prestamo/deuda vuelven al snapshot.
@@ -443,6 +447,22 @@ function App(){
     }});
   },[pays,reload]);
 
+  // EL PAPEL DE UNA ACCION YA REGISTRADA (2026-12-23). `resto(loan, pays)` agrega lo propio de cada documento
+  // al credito y sus cuotas tal como quedaron (los de `fresh`, lo que devolvio el reload). Los datos se guardan
+  // siempre, para volver a generar el papel desde el Historial; el PDF sale solo si `emitir`. No se espera: ni
+  // la ventana de guardar ni un fallo del papel pueden frenar un movimiento que ya quedo registrado.
+  function _documento(tipo,loanId,fresh,undo,emitir,resto){
+    try{
+      var fl=((fresh&&fresh[0])||loans).find(function(x){return String(x.id)===String(loanId);});
+      var fp=((fresh&&fresh[1])||pays).filter(function(p){return String(p.prestamoId)===String(loanId);});
+      var mas=fl&&resto(fl,fp);
+      if(mas) emitirDocumento({tipo:tipo,datos:Object.assign({loan:fl,pays:fp},mas),undo:undo,emitir:emitir}).then(loadDocs);
+    }catch(e){ console.error('No se pudo armar el documento',e); }
+  }
+
+  // El boton del Historial: con los nombres y los datos de pago de hoy.
+  function abrirDocumento(d){ return volverAGenerar(d.id,loans,cfg.datos_pago).then(loadDocs); }
+
   // Corte de un credito abierto. Devuelve la promesa para que `_submitGuard` del modal
   // pueda liberarse (doctrina v1.18.1). Si `r` es null la escritura NO ocurrio —API.post
   // atrapa el error y resuelve null— asi que el modal NO se cierra y no se emite toast:
@@ -453,13 +473,8 @@ function App(){
       return reload().then(function(res){
         setCorteModal(null);
         // Recibo con el estado YA PERSISTIDO (mismo patron que _doAbono en v1.17.0): se
-        // lee lo que el backend guardo, no se replica el motor. En try/catch porque un
-        // fallo del PDF nunca puede tumbar el registro del corte, que ya ocurrio.
-        try {
-          var freshPays=(res&&res[1])||pays;
-          var fila=freshPays.filter(function(p){return String(p.id)===String(r.corte&&r.corte.id);})[0];
-          if(fila) generateReciboCorte(loans.filter(function(l){return String(l.id)===String(loanId);})[0]||((res&&res[0])||[]).filter(function(l){return String(l.id)===String(loanId);})[0],freshPays,fila,{});
-        } catch(_){}
+        // lee lo que el backend guardo, no se replica el motor.
+        _documento('reciboCorte',loanId,res,[r.undoId],true,function(){ return {corteId:r.corte&&r.corte.id}; });
         showToast(r.saldado?'Corte registrado — crédito SALDADO':'Corte registrado');
         return r;
       });
@@ -488,20 +503,18 @@ function App(){
   // 2026-12-11 (decision del PO): el recibo del boton "Pagó" es el MISMO del cobro en cascada. Se
   // emite aqui y no en PayModal, porque necesita el credito como quedo: DESPUES del reload, con las
   // filas ya persistidas (la misma regla que `_doCobroCascada`). `recibo` lo arma PayModal ANTES de
-  // escribir: {antes (la cuota), pre (`previoCobro`), caja, usd}. Sin el, no hay recibo.
-  function _emitirReciboPago(recibo,fresh,fecha,obs){
+  // escribir: {emitir (la casilla), antes (la cuota), pre (`previoCobro`), caja, usd}. Sin el, no hay recibo.
+  function _emitirReciboPago(recibo,fresh,fecha,obs,undoId){
     if(!recibo) return;
-    try{
-      var fl=((fresh&&fresh[0])||[]).find(function(x){return x.id===recibo.antes.prestamoId;});
-      var fp=(fresh&&fresh[1])||[];
+    _documento('reciboPago',recibo.antes.prestamoId,fresh,[undoId],recibo.emitir,function(fl,fp){
       var desp=fp.find(function(p){return p.id===recibo.antes.id;});
-      if(fl&&desp) generateReciboCobro(fl,fp,{fecha:fecha||nowStr(),pasos:[pasoDePago(recibo.antes,desp,recibo.caja,recibo.usd)],pre:recibo.pre,observaciones:obs||''});
-    }catch(e){}
+      return desp&&{cobro:{fecha:fecha||nowStr(),pasos:[pasoDePago(recibo.antes,desp,recibo.caja,recibo.usd)],pre:recibo.pre,observaciones:obs||''}};
+    });
   }
   var markPay=useCallback(function(id,status,fecha,obs,copRecibido,usdRecibido,recibo){
     fecha=fecha||null; obs=obs||''; copRecibido=copRecibido||0; usdRecibido=usdRecibido||0;
     return API.put('/api/payments/'+id,{estadoPago:status,fechaRecaudo:status==='Pagado'?(fecha||nowStr()):null,observaciones:obs,montoCOPRecibido:copRecibido,montoUSDRecibido:usdRecibido})
-      .then(function(r){if(!r)return null;return reload().then(function(fresh){if(status==='Pagado')_emitirReciboPago(recibo,fresh,fecha,obs);return r;});})
+      .then(function(r){if(!r)return null;return reload().then(function(fresh){if(status==='Pagado')_emitirReciboPago(recibo,fresh,fecha,obs,r.undoId);return r;});})
       // v1.18.1: faltaba el guard `if(!r)`. Ante un fallo de API (API.put atrapa el error y
       // resuelve null) este .then corria igual: cerraba el modal y anunciaba "Pago registrado"
       // pese a que la escritura NO se habia hecho. markPartial ya lo tenia bien.
@@ -512,7 +525,7 @@ function App(){
 
   var markPartial=useCallback(function(id,monto,fecha,obs,usdRecibido,recibo){
     return API.post('/api/payments/'+id+'/partial',{monto:monto,fecha:fecha||nowStr(),observaciones:obs||'',montoUSD:usdRecibido||0})
-      .then(function(r){if(!r)return;return reload().then(function(fresh){_emitirReciboPago(recibo,fresh,fecha||nowStr(),obs);return r;});})
+      .then(function(r){if(!r)return;return reload().then(function(fresh){_emitirReciboPago(recibo,fresh,fecha||nowStr(),obs,r.undoId);return r;});})
       // v2.3.0: resuelve con `r` (o null) — ver markPay.
       .then(function(r){if(!r)return null;setPayModal(null);showToast(r.completa?'Pago completado':'Pago parcial registrado ($'+(r.restante||0).toLocaleString('es-CO')+' restante)');return r;});
   },[reload]);
@@ -597,17 +610,15 @@ function App(){
         // v1.9.0 — await reload antes de cerrar, para que el panel del deudor no muestre datos viejos
         return reload().then(function(fresh){
           showToast(liquidar?(cn?'Deuda liquidada · se condonaron '+fmt(cn.condonado)+' de intereses':'Deuda liquidada'):'Abono registrado');
-          // v1.17.0 — Recibo de Abono con el estado YA persistido (cronograma real regenerado
-          // por el backend; no se replica aqui el motor financiero). Nunca rompe el flujo.
-          try{
-            var fl=((fresh&&fresh[0])||loans).find(function(x){return x.id===loanId;});
-            var fp=(fresh&&fresh[1])||pays;
-            // genRecibo!==false: la liquidacion (que no pasa el flag) mantiene el Paz y Salvo por defecto
-            // `intExtra` (el mes en curso del checkbox) se persiste como `interesPeriodo` del
-            // abono, asi que es caja real: sin el, el hero de la liquidacion se quedaria corto.
-            if(fl&&genRecibo!==false) generateReciboAbono(fl,fp,{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0,
-              condonacion:cn?{condonado:cn.condonado,sub:cn.sub,cobradas:cn.cobradas}:null});
-          }catch(e){}
+          // v1.17.0 — el Paz y salvo con el estado YA persistido (cronograma real regenerado
+          // por el backend; no se replica aqui el motor financiero).
+          // genRecibo!==false: la liquidacion (que no pasa el flag) mantiene el Paz y Salvo por defecto
+          // `intExtra` (el mes en curso del checkbox) se persiste como `interesPeriodo` del
+          // abono, asi que es caja real: sin el, el hero de la liquidacion se quedaria corto.
+          _documento('pazYSalvo',loanId,fresh,[r.undoId],genRecibo!==false,function(){
+            return {abono:{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0,
+              condonacion:cn?{condonado:cn.condonado,sub:cn.sub,cobradas:cn.cobradas}:null}};
+          });
         });
       });
   }
@@ -674,7 +685,7 @@ function App(){
     // Estado PREVIO, capturado antes de la primera escritura: es lo que el recibo
     // imprime como "antes" del saldo y de la cuota. Despues de la cadena ya no existe.
     var pre=_snapshotAbono(loanId);
-    var estado={ok:true,hechos:[],error:null,pasoFallido:null};
+    var estado={ok:true,hechos:[],undo:[],error:null,pasoFallido:null};
     var cadena=plan.pasos.reduce(function(prev,paso){
       return prev.then(function(){
         if(!estado.ok) return;
@@ -700,6 +711,7 @@ function App(){
             return;
           }
           estado.hechos.push(paso);
+          estado.undo.push(r.undoId);   // los N movimientos de este cobro comparten UN recibo
         });
       });
     },Promise.resolve());
@@ -714,18 +726,15 @@ function App(){
           // cliente fue UNA entrega: se emite un solo comprobante. Se alimenta de
           // `estado.hechos` (lo que se aplico), NUNCA de `plan.pasos` (lo que se
           // pretendia), y del cronograma YA persistido tras el reload; el motor no se
-          // replica aqui. Mismo try/catch que _doAbono: un fallo del PDF nunca puede
-          // romper un cobro que ya quedo registrado.
+          // replica aqui.
           //
           // SOLO en exito total. En un fallo parcial la caja de los pasos aplicados es
           // MENOR que lo que el cliente entrego, asi que el recibo declararia menos
           // dinero del recibido — un papel que juega en contra del cliente. El modal se
           // queda abierto listando que si se aplico: esa es la via de recuperacion.
-          try{
-            var fl=((fresh&&fresh[0])||loans).find(function(x){return x.id===loanId;});
-            var fp=(fresh&&fresh[1])||pays;
-            if(fl&&genRecibo!==false) generateReciboCobro(fl,fp,{fecha:fecha,pasos:estado.hechos,pre:pre,observaciones:obs});
-          }catch(e){}
+          _documento('reciboPago',loanId,fresh,estado.undo,genRecibo!==false,function(){
+            return {cobro:{fecha:fecha,pasos:estado.hechos,pre:pre,observaciones:obs}};
+          });
         } else {
           showToast(estado.error,'error');
         }
@@ -758,14 +767,10 @@ function App(){
         showToast('Intereses condonados: '+fmt(r.condonado||0));
         // CONSTANCIA DE CONDONACION (post-4.1.5): el soporte del acuerdo. Se arma con lo APLICADO —la
         // respuesta del backend (que se condono en cada cuota) y el cronograma ya persistido tras el
-        // reload—, nunca con lo que el modal planeaba. Solo si la escritura ocurrio, y en try/catch: un
-        // fallo del PDF nunca puede romper una condonacion que ya quedo registrada.
-        try{
-          var fl=((fresh&&fresh[0])||loans).find(function(x){ return x.id===loanId; });
-          var fp=((fresh&&fresh[1])||pays).filter(function(p){ return p.prestamoId===loanId; });
-          if(fl&&genPdf!==false) generateConstanciaCondonacion(fl,fp,{fecha:nowStr(),condonado:r.condonado,cuotas:r.cuotas||[],
-            observaciones:obs,pre:{loan:loanPre,pays:paysPre}});
-        }catch(e){}
+        // reload—, nunca con lo que el modal planeaba. Solo si la escritura ocurrio.
+        _documento('condonacion',loanId,fresh,[r.undoId],genPdf!==false,function(){
+          return {condonacion:{fecha:nowStr(),condonado:r.condonado,cuotas:r.cuotas||[],observaciones:obs,pre:{loan:loanPre,pays:paysPre}}};
+        });
       });
     });
   }
@@ -805,10 +810,8 @@ function App(){
       return reload().then(function(){
         setUnificarModal(null);
         showToast('Préstamos unificados en uno nuevo');
-        if(genDoc){
-          try{ generateConstanciaUnificacion(plan,properCase(nombre),{datosPago:cfg.datos_pago,nuevoId:r.nuevoId}); }
-          catch(e){ console.error('No se pudo generar la constancia de unificación',e); }
-        }
+        // Su papel no sale del credito sino del plan que se vio en la ventana (el server lo exige igual).
+        emitirDocumento({tipo:'unificacion',datos:{plan:plan,deudor:properCase(nombre),nuevoId:r.nuevoId},undo:[r.undoId],emitir:!!genDoc,datosPago:cfg.datos_pago}).then(loadDocs);
         navTo('cartera',{nombre:nombre,loanId:r.nuevoId});
       });
     });
@@ -1117,7 +1120,7 @@ function App(){
       view==='cartera'    && h(CarteraView,{key:'ct'+(foco?foco.t:0),foco:foco,memoria:memCartera.current,onMemoria:ctGuardarMemoria,renombres:renombres.current,loans:loans,pays:pays,deudores:deudores,hoy:nowStr(),acciones:accionesOp,onPay:openPayModal,onNuevo:function(){setLoanModal('new');},datosPago:cfg.datos_pago,showToast:showToast}),
       view==='rendimiento'&& h(PortfolioView,{loans:loans,pays:pays,onNav:navTo,onNameClick:openDebtorByName}),
       view==='calculadora'&& h(CalcView,   {onConfirm:confirmarCalc}),
-      view==='historial'   && h(HistorialView,{actLog:actLog,undoLog:undoLog,loans:loans,onNameClick:openDebtorByName,onUndo:function(entry){setUndoDlg(entry);},
+      view==='historial'   && h(HistorialView,{actLog:actLog,undoLog:undoLog,documentos:docs,onDocumento:abrirDocumento,loans:loans,onNameClick:openDebtorByName,onUndo:function(entry){setUndoDlg(entry);},
         onRefresh:function(){loadHistorial().then(function(){showToast('Historial actualizado');});}}),
       view==='deudas'      && h(DebtsView,{debts:debts,onReload:loadDebts,onNew:function(){setDebtModal('new');},onPay:function(d,tipo){setDebtPayModal({debt:d,tipo:tipo||'abono'});},onEdit:function(d){setDebtModal(d);},onDelete:function(d){setDebtDelete(d);}}),
       view==='desarrollador'&& h(DevView,  {showToast:showToast,isMac:isMac,onNeedsRestart:function(){setNeedsRestart(true);},onSync:recalculate,onConfirm:function(cfg){setConfirmDlg(cfg);},loans:loans,pays:pays,datosPago:cfg.datos_pago,onSaveConfig:saveConfig}))

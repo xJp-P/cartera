@@ -51,6 +51,7 @@ const SUITES = [
   { nombre: 'congelar',      archivo: 'congelar.js',      desc: 'congelar y descongelar: la cuota de cierre fija, sin cuotas ni intereses, deshacer exacto' },
   { nombre: 'liquidar',      archivo: 'liquidar.js',      desc: 'liquidar deuda: lo ya abonado no se pierde ni se cobra dos veces, el capital suma lo prestado' },
   { nombre: 'textos-pdf',    archivo: 'textos-pdf.js',    desc: 'cada frase de los documentos explica su cifra: la cuenta que dice cierra con lo impreso' },
+  { nombre: 'documentos',    archivo: 'documentos.js',    desc: 'volver a generar un PDF desde el Historial: la App real contra el server real, y el papel es el mismo' },
 ];
 
 const args  = process.argv.slice(2);
