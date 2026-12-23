@@ -7,27 +7,30 @@
 
 import { Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, listaCuotas, moraCobradaTrasCondonar, esDiario, estadoDiario, diasEntre, textoDevengo, DV_PESOS, moraDetalle } from '../core/dominio.js';
-import { copToUsd, fmt, fmtD, mayusIni, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
+import { computeLiquidacion, interesProxTxt, rotuloInteresHoy, planCondonacion, aplicarCondonacion, listaCuotas, moraCobradaTrasCondonar, esDiario, estadoDiario, diasEntre, DV_PESOS } from '../core/dominio.js';
+import { copToUsd, fmt, fmtD, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
 import { opModalidad } from '../core/operacion.js';
 import { esAbono } from '../core/ids.js';
-import { generateEstadoLiquidacion } from '../pdf/estado-liquidacion.js';
+import { generateEstadoLiquidacion, elqCapital, elqAtrasados, elqCuotaHoy, elqCondonados, elqDevengo } from '../pdf/estado-liquidacion.js';
 import { h, useState } from '../core/react.js';
 import { _submitGuard, nowStr } from '../core/ui.js';
 import { CheckInteresMes, etiquetaInteresMes } from '../componentes/CheckInteresMes.js';
 import { usdLinea } from '../componentes/CifraUSD.js';
 
 // El reparto de una condonacion dicho en una frase, igual que el Historial (`fraseCondonacion` en
-// backend/routes/loans.js): "todo el interés de las cuotas #4 a #6, y $100.000 de la cuota #7". Desde el
-// 2026-12-23 (Bug #108) nombra las cuotas: antes decia "de 3 cuotas" y no se sabia cuales.
+// backend/routes/loans.js): "todo el interés de las cuotas #4 a #6 y $100.000 de la cuota #7". Desde el
+// 2026-12-23 (Bug #108) nombra las cuotas: antes decia "de 3 cuotas" y no se sabia cuales. La usa la nota del Paz
+// y salvo; el renglon de la ventana es el del Estado de liquidacion (`elqCondonados`).
 export function lqDetalleCondonacion(plan, money) {
   var fil = plan.filas.filter(function (f) { return f.condonar > 0; });
   var comp = fil.filter(function (f) { return !f.parcial; }), parte = fil.filter(function (f) { return f.parcial; });
-  var t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota ' : 'las cuotas ') + listaCuotas(comp.map(function (f) { return f.p.cuotaN; })) : '';
+  var lista = listaCuotas(comp.map(function (f) { return f.p.cuotaN; }));
+  var t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota ' : 'las cuotas ') + lista : '';
   var partes = parte.map(function (f) { return money(f.condonar) + ' de la cuota #' + f.p.cuotaN; });
   if (partes.length) {
     var pt = partes.length < 2 ? partes[0] : partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1];
-    t += t ? (partes.length >= 2 ? ', ' : comp.length >= 2 ? ', y ' : ' y ') + pt : pt;
+    // "#4 y #5, y $ 30.000 de la cuota #6": la coma solo si la lista de antes ya trae su "y".
+    t += t ? (partes.length >= 2 ? ', ' : lista.indexOf(' y ') !== -1 ? ', y ' : ' y ') + pt : pt;
   }
   return t;
 }
@@ -99,11 +102,14 @@ export function LiquidarModal(props){
   var paysD=condonado>0&&!diario?aplicarCondonacion(pays,plan):pays;
   var L=condonado>0?computeLiquidacion(loanD,paysD,optsL):L0;
   var porId={}; if(plan) plan.filas.forEach(function(f){porId[f.p.id]=f;});
-  var subCond=diario?'Del interés acumulado':(plan?lqDetalleCondonacion(plan,money):'');
+  var condFilas=plan?plan.filas.filter(function(f){return f.condonar>0;}):[];
+  var subCond=plan?lqDetalleCondonacion(plan,money):'';
   // Lo que viaja con la confirmacion y al PDF: lo que el servidor tiene que repetir y lo que los papeles nombran.
   // `cobradas` (2026-12-23, Bug #108): las cuotas vencidas cuyo interes SI entra hoy; el Paz y salvo las nombra.
+  // `soloDe`: si todo lo condonado fue una parte de UNA cuota, su numero (la nota lo dice sin repetir la cifra).
   var condonacion=condonado>0?{condonado:L0.total-L.total,sub:subCond,L0:L0,loanD:loanD,paysD:paysD,paysAntes:pays,
     por:plan?plan.filas.reduce(function(o,f){if(f.condonar>0)o[f.p.id]=f.condonar;return o;},{}):{},
+    soloDe:condFilas.length===1&&condFilas[0].parcial?condFilas[0].p.cuotaN:null,
     cobradas:plan?moraCobradaTrasCondonar(paysD,plan,cLoan.id):null}:null;
 
   var aplicaInteres=L.aplicaInteres;
@@ -189,30 +195,35 @@ export function LiquidarModal(props){
     // La modalidad se ROTULA (el valor de la BD no lleva tildes: «Interes Diario» -> «Interés diario»).
     h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:14}},cLoan.nombre+' • '+opModalidad(cLoan.modalidad)+(aplicaInteres?' • '+cLoan.tasaMensual+'% mensual':'')),
     h('div',{style:{background:'var(--bg3)',borderRadius:12,padding:'4px 14px',border:'1px solid var(--border)',marginBottom:12}},
-      rowLine('Capital pendiente','Saldo de la deuda',L0.capitalPendiente,'var(--text)'),
-      L0.moraCount>0&&L0.intMora>0&&rowLine('Intereses atrasados',moraDetalle(cLoan,L0,fmt).corto,L0.intMora,'var(--yellow)'),
+      // Los subtitulos son los del Estado de liquidacion (2026-12-23, aprobado por el PO): lo que se ve aqui es lo
+      // que dice el papel. En dolares hablan en pesos, como la cifra principal de la ventana.
+      rowLine('Capital pendiente',elqCapital(Math.round(cEsUSD?cLoan.montoOrigen*trm:cLoan.montoOrigen),L0.capitalPendiente,fmt),L0.capitalPendiente,'var(--text)'),
+      L0.moraCount>0&&L0.intMora>0&&rowLine('Intereses atrasados',elqAtrasados(cLoan,L0,fmt),L0.intMora,'var(--yellow)'),
       // 3.2.0 (Fase 4) — atraso que "Cambiar fecha" metio DENTRO de la cuota transitoria.
       // Va fuera de la casilla de abajo a proposito: no es un periodo por correr que se
       // pacta, es deuda ya causada, asi que se cobra siempre.
       L0.moraConsolidada>0&&rowLine('Intereses atrasados consolidados',
-        'Vencidos antes del cambio de día de cobro · quedaron dentro de la cuota del '+fmtD(L0.moraConsolidadaFecha),
+        'Vencieron antes del cambio de día de cobro y quedaron dentro de la cuota del '+fmtD(L0.moraConsolidadaFecha),
         L0.moraConsolidada,'var(--yellow)'),
       // La cuota que vence HOY (2026-12-17): su interes entra solo, sin marcarla en mora ni depender de la
       // casilla. Asi el total de hoy es el mismo de manana.
-      L0.cuotasHoy.map(function(c){ return rowLine(rotuloInteresHoy(c),mayusIni(detalleInteresHoy(c)),c.interes,'var(--yellow)','lqm-fila-hoy'); }),
+      L0.cuotasHoy.map(function(c){ return rowLine(rotuloInteresHoy(c),elqCuotaHoy(c),c.interes,'var(--yellow)','lqm-fila-hoy'); }),
       // Unificacion (post-4.0.0): los intereses de los prestamos viejos que este cobra en cuotas
       // aun no vencidas. Son deuda ya causada: se cobran siempre.
       L0.cargaPendiente>0&&rowLine('Intereses de la unificación',
-        'Intereses de los préstamos unificados que aún no se han cobrado',
+        'Los traían los préstamos unificados y aún no se han cobrado',
         L0.cargaPendiente,'var(--yellow)'),
       // Credito abierto: su interes NO vive en ninguna fila (se deriva del tiempo), asi
       // que sin esta linea el TOTAL incluia un devengo que el desglose no explicaba.
-      L0.esDiario&&L0.interesDevengado>0&&rowLine('Interés acumulado',textoDevengo(L0.devengoDet,DV_PESOS),L0.interesDevengado,'var(--yellow)'),
+      L0.esDiario&&L0.interesDevengado>0&&rowLine('Interés acumulado',elqDevengo(L0.devengoDet,DV_PESOS),L0.interesDevengado,'var(--yellow)'),
       // Lo que se perdona, restando. La cifra es la diferencia de los dos totales calculados con
       // computeLiquidacion (antes y despues), asi que el desglose siempre suma el total.
-      condonacion&&rowLine('Intereses condonados',subCond+(diario?' · por acuerdo con el cliente':' · por acuerdo'),-condonacion.condonado,'var(--purple)','lqm-fila-cond'),
-      L0.partialPend>0&&rowLine('Abonos parciales','Ya recibidos',-Math.abs(L0.partialPend),'var(--blue)'),
-      L.incluyeProxMes&&rowLine(lblExtra,mayusIni(detalleInteresProx(L))+' · por adelantado',L.intProxMes,'var(--yellow)')),
+      condonacion&&rowLine('Intereses condonados',elqCondonados(condonacion,diario,money),-condonacion.condonado,'var(--purple)','lqm-fila-cond'),
+      L0.partialPend>0&&rowLine('Abonos parciales','Ya se pagaron, por eso se descuentan del total',-Math.abs(L0.partialPend),'var(--blue)'),
+      // El renglon va corto: la casilla de abajo ya dice de que dia a que dia corre y cuantos dias van.
+      L.incluyeProxMes&&rowLine(lblExtra,(L.periodoIrregular&&L.diasCobrados<L.diasPeriodo
+        ?'Cobra '+L.diasCobrados+' de los '+L.diasPeriodo+' días del periodo'
+        :'Se cobra '+(L.prox&&L.prox.cierre?'':'completo ')+'por adelantado')+', según lo acordado',L.intProxMes,'var(--yellow)')),
     bloqueCond,
     // La casilla es compartida con CronogramaPdfModal (3.1.0): mismas palabras, misma cifra.
     // Con un periodo irregular en curso trae el campo de dias (3.2.0). Un credito abierto que se
@@ -248,7 +259,9 @@ export function LiquidarModal(props){
       : 'Al confirmar, las cuotas pendientes y en mora se marcarán como pagadas y el préstamo se cerrará.',
       condonacion?' Los '+money(condonacion.condonado)+' condonados quedan anotados en el préstamo y en el Historial; no cuentan como cobro.':''),
     h('button',{onClick:function(){_submitGuard(liqSending,setLiqSending,function(){
-        return onConfirm(cLoan.id,L.capitalPendiente,L.intExtra,{esperado:L.total,interesDe:L.intExtra>0?interesProxTxt(L):'',condonacion:condonacion,
+        return onConfirm(cLoan.id,L.capitalPendiente,L.intExtra,{esperado:L.total,interesDe:L.intExtra>0?interesProxTxt(L):'',
+          // Los dias que se cobran de un periodo irregular: los elige el usuario aqui y el Paz y salvo los nombra.
+          diasProx:L.intExtra>0&&L.periodoIrregular?L.diasCobrados:null,condonacion:condonacion,
           condonar:condonacion?(diario?{monto:condonado}:{monto:condonado,cuotas:elegidas.map(function(p){return p.id;})}):null});});},
       disabled:liqSending||!!error,className:'btn-primary',style:{background:liqSending?'var(--bg3)':undefined,border:'1px solid '+(liqSending?'var(--border)':'transparent'),color:liqSending?'var(--text3)':undefined,cursor:liqSending?'not-allowed':'pointer',marginBottom:6}},
       liqSending?'Procesando...':'Confirmar liquidación · '+money(L.total)),

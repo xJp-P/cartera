@@ -16,7 +16,7 @@
     ]
   },
   "valores": {
-    "bytes": 8598,
+    "bytes": 8607,
     "nFilas": 2,
     "nCeldas": 4,
     "celdasPorTr": [
@@ -26,7 +26,7 @@
     "nMontos": 6,
     "hashMontos": "dab623c1747b967b67a1f86e77c4dff68e093d61",
     "hashFname": "d639340eff2cb525e35427875fac47c0b42b9b9d",
-    "hashTexto": "bd729e1c4805fe31a49cb4ceb79a75ce582c9c16",
+    "hashTexto": "6e1b1c976cf7a39e6e0fb1c0a1830c58236504fb",
     "clases": [
       "n",
       "r-cab",

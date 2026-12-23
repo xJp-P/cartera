@@ -29,7 +29,7 @@
 
 import { fmt, fmtD, copToUsd, fmtUSD, mayusIni } from '../core/format.js';
 import { nowStr, properCase } from '../core/ui.js';
-import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, interesProxTxt, rotuloInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, listaCuotas, fechaPer, rangoPer } from '../core/dominio.js';
+import { computeLiquidacion, imputarCobros, esDiario, rotuloInteresProx, detalleInteresProx, interesProxTxt, rotuloInteresHoy, esCondonada, condonadoDe, dolaresPagadosFila, listaCuotas, fechaPer, rangoPer } from '../core/dominio.js';
 import { esAbono, esCorte } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { rbPaleta, rbTokens, rbImpresionPapel, rbMoneda, RB_LETRA, RB_LOGO, RB_MARCO_ABRE, RB_MARCO_CIERRA } from './recibo-estilo.js';
@@ -50,8 +50,8 @@ function esc(s){
 
 // ── LOS SUBTITULOS DEL DESGLOSE (2026-12-23, redaccion aprobada por el PO variante por variante) ──
 // Cada renglon explica su cifra con UNA frase que se lee de corrido y cabe en una linea: nunca pedazos
-// pegados con " · ". Hablan en tercera persona, como el resto del papel. Son propios de este documento: la
-// ventana de Liquidar deuda y el Paz y salvo conservan los suyos (`detalleInteresProx`, `textoDevengo`...).
+// pegados con " · ". Hablan en tercera persona, como el resto del papel. La ventana de Liquidar deuda dice las
+// MISMAS frases (lo que se ve es lo que se imprime); el Paz y salvo, las suyas en pasado (`pz*`, recibo-abono.js).
 var ELQ_ACUERDO = ', según lo acordado';
 function elqN(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
 
@@ -92,20 +92,9 @@ export function elqCondonados(CN, diario, money) {
 }
 // El interes por adelantado (la casilla). En un periodo irregular los dias son los que se COBRAN, no los que van.
 export function elqInteresProx(L, anioRef) {
-  if (!L.prox) return 'Es un periodo de interés al ' + L.tasaMensual + '% mensual sobre el capital, que se cobra por adelantado' + ELQ_ACUERDO;
-  if (L.prox.cierre) {
-    var fin = 'vence el ' + fechaPer(L.prox.hasta, anioRef) + ' y se cobra por adelantado' + ELQ_ACUERDO;
-    if (!(L.cierreDias > 0)) return mayusIni(fin);
-    return (L.cierreDias === 1 ? 'Es el día que corrió' : 'Son los ' + L.cierreDias + ' días que corrieron') + ' antes de congelar; ' + fin;
-  }
-  if (L.periodoIrregular) {
-    var rango = ' del periodo, que va ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef);
-    if (L.diasCobrados < L.diasPeriodo) return 'Cobra ' + L.diasCobrados + ' de los ' + L.diasPeriodo + ' días' + rango + ELQ_ACUERDO;
-    return 'Cobra ' + (L.diasPeriodo === 1 ? 'el único día' : 'los ' + L.diasPeriodo + ' días') + rango + ', por adelantado' + ELQ_ACUERDO;
-  }
-  var q = L.prox, van = q.corridos < 0 ? 'aún no empieza' : q.corridos === 0 ? 'empieza hoy'
-    : (q.corridos === 1 ? 'va 1' : 'van ' + q.corridos) + ' de ' + elqN(q.dias, 'día', 'días');
-  return 'Cubre ' + rangoPer(q.desde, q.hasta, anioRef) + ' (' + van + ') y se cobra completo por adelantado' + ELQ_ACUERDO;
+  var como = !L.prox ? ', que se cobra por adelantado' : L.prox.cierre ? ' y se cobra por adelantado'
+    : !L.periodoIrregular ? ' y se cobra completo por adelantado' : L.diasCobrados < L.diasPeriodo ? '' : ', por adelantado';
+  return detalleInteresProx(L, anioRef) + como + ELQ_ACUERDO;
 }
 // El interes acumulado de un credito abierto (`explicaDevengo`): dias x lo de cada dia, mas lo que quedo de un
 // corte anterior o menos lo condonado. El ultimo sumando absorbe el redondeo, como en `textoDevengo`.

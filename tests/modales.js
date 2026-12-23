@@ -786,7 +786,8 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     const appJs = leer('public/js/app.js');
     R.check('H3 App manda `esperado` y `condonar` al liquidar, y el Paz y salvo usa el estado condonado',
       /cuerpo\.esperado=Math\.round\(liqExtra\.esperado\)/.test(appJs) && /cuerpo\.condonar=liqExtra\.condonar/.test(appJs) &&
-      /if\(cn\) pre\.liq=computeLiquidacion\(cn\.loanD,/.test(appJs) && /condonacion:cn\?\{condonado:cn\.condonado,sub:cn\.sub,cobradas:cn\.cobradas\}:null/.test(appJs) &&
+      /if\(cn\) pre\.liq=computeLiquidacion\(cn\.loanD,/.test(appJs) && /condonacion:cn\?\{condonado:cn\.condonado,sub:cn\.sub,soloDe:cn\.soloDe,cobradas:cn\.cobradas\}:null/.test(appJs) &&
+      /intExtra:intExtra\|\|0,diasProx:\(liqExtra&&liqExtra\.diasProx\)\|\|null,/.test(appJs) &&
       /registrarAbono\(loanId,monto,nowStr\(\),obs,0,true,null,null,undefined,intExtra,0,liqExtra\)/.test(appJs));
     const excede = liq(L(INT_MORA), true, '99.999.999');
     R.check('H3 un monto mayor que lo condonable: el aviso y confirmar apagado',

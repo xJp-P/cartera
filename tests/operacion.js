@@ -1942,14 +1942,14 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       const lq = montar(X.LiquidarModal, { loan: lU, pays: paysU, onConfirm: () => {}, onClose: () => {} }, []);
       const filaHoy = conClase(lq.arbol, 'lqm-fila-hoy').map(n => junto(textos(n).join(' ')));
       R.check('U1 Liquidar deuda: la cuota de hoy tiene su línea, con su fecha y su periodo',
-        filaHoy.length === 1 && filaHoy[0].indexOf('Interés de la cuota ' + qHoy.cuotaN) === 0 && /Vence hoy · periodo del \d+ [a-z]+ al 31 jul, completo/.test(filaHoy[0]) && filaHoy[0].indexOf(junto(iHoy)) !== -1, filaHoy);
+        filaHoy.length === 1 && filaHoy[0].indexOf('Interés de la cuota ' + qHoy.cuotaN) === 0 && /Vence hoy y cubre el periodo completo, del \d+ [a-z]+ al 31 jul/.test(filaHoy[0]) && filaHoy[0].indexOf(junto(iHoy)) !== -1, filaHoy);
       R.check('U1 y la casilla es de la cuota que sigue: cuota, fechas, días y «el mes completo»', casilla.test(lq.todo) &&
-        lq.todo.indexOf('Del 31 jul al 31 ago · empieza hoy (0 de 31 días)') !== -1 && lq.todo.indexOf('Se cobra el mes completo. Márcala solo si lo pactaste.') !== -1 &&
+        lq.todo.indexOf('Cubre del 31 jul al 31 ago (empieza hoy)') !== -1 && lq.todo.indexOf('Se cobra el mes completo. Márcala solo si lo pactaste.') !== -1 &&
         lq.todo.indexOf(nota) !== -1 && junto(lq.todo).indexOf('+ ' + junto(iSig)) !== -1, junto(lq.todo).slice(0, 1200));
       R.check('U1 nada dice «en mora» ni «mes en curso»', !/mes en curso|periodo en curso/.test(lq.todo) && !new RegExp('[Cc]uota #?' + qHoy.cuotaN + ' (vencida|en mora)').test(lq.todo));
       // Marcada: la fila nombra la misma cuota.
       const lqM = montar(X.LiquidarModal, { loan: lU, pays: paysU, onConfirm: () => {}, onClose: () => {} }, [true]);
-      R.check('U1 marcada: la línea «Interés de la cuota ' + qSig.cuotaN + '», por adelantado', /Del 31 jul al 31 ago · empieza hoy \(0 de 31 días\) · por adelantado/.test(lqM.todo), junto(lqM.todo).slice(0, 900));
+      R.check('U1 marcada: la línea «Interés de la cuota ' + qSig.cuotaN + '», por adelantado', new RegExp('Interés de la cuota ' + qSig.cuotaN + ' Se cobra completo por adelantado, según lo acordado').test(lqM.todo), junto(lqM.todo).slice(0, 900));
 
       // U2 — el cronograma PDF y el Estado de liquidacion dicen lo mismo, y valen hasta la vispera.
       const cp = montar(X.CronogramaPdfModal, { loan: lU, pays: paysU, onClose: () => {} }, []);
@@ -1971,7 +1971,7 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       const rg = montar(X.ReciboGeneralModal, pg, [{}]), marca = {}; marca[lU.id] = true;
       const rgM = montar(X.ReciboGeneralModal, pg, [marca]);
       R.check('U3 la ventana del recibo general: la casilla con cuota y fechas, la de hoy ya está, y «Debe hoy» dice que no lleva la siguiente',
-        casilla.test(rg.todo) && rg.todo.indexOf('Del 31 jul al 31 ago · empieza hoy (0 de 31 días)') !== -1 &&
+        casilla.test(rg.todo) && rg.todo.indexOf('Cubre del 31 jul al 31 ago (empieza hoy)') !== -1 &&
         junto(rg.todo).indexOf('La cuota ' + qHoy.cuotaN + ' vence hoy: su interés (' + junto(iHoy) + ') ya está en "Debe hoy".') !== -1 &&
         rg.todo.indexOf('si liquida todo hoy, sin el interés de la cuota ' + qSig.cuotaN) !== -1, junto(rg.todo));
       R.check('U3 marcada: «Debe hoy» dice que sí la lleva, por adelantado', rgM.todo.indexOf('si liquida todo hoy, con el interés de la cuota ' + qSig.cuotaN + ' por adelantado') !== -1, junto(rgM.todo));
@@ -1997,13 +1997,13 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
       // U4 — un dia cualquiera: cuantos dias van.
       const dias = [['2026-08-01', 'va 1 de 31 días'], ['2026-08-27', 'van 27 de 31 días']];
       R.eq('U4 entre dos cuotas, la casilla dice cuántos días van', dias.map(d => X.detalleInteresProx(X.computeLiquidacion(lU, pU.map(p => p.id === qHoy.id ? Object.assign({}, p, { estadoPago: 'En Mora' }) : p), { hasta: d[0] }), 2026)),
-        dias.map(d => 'del 31 jul al 31 ago · ' + d[1]));
+        dias.map(d => 'Cubre del 31 jul al 31 ago (' + d[1] + ')'));
       // U5 — con varios creditos, cada fila dice su cuota y sus fechas.
       const nV = nombresRG.filter(n => activosRG(n).length >= 2 && preguntaN(n) >= 2)[0];
       const mV = montar(X.ReciboGeneralModal, { deudor: nV, hoy: HOY, loans: lsDe(nV), pays, onClose: () => {}, onGenerar: () => {} }, [{}]);
       const filasU = conClase(mV.arbol, 'rg-corr').map(n => junto(textos(n).join(' ')));
       R.check('U5 recibo general con varios créditos: una casilla por crédito con cuota, fechas y días',
-        filasU.length >= 2 && filasU.every(x => /^Crédito \d+ · .* · interés de la cuota \d+ (Del \d+ [a-z]+( \d{4})? al \d+ [a-z]+( \d{4})? · (va 1|van \d+|empieza hoy \(0) de \d+ días|\d+ de \d+ días · periodo del \d+ [a-z]+ al \d+ [a-z]+)/.test(x)), filasU);
+        filasU.length >= 2 && filasU.every(x => /^Crédito \d+ · .* · interés de la cuota \d+ (Cubre del \d+ [a-z]+( \d{4})? al \d+ [a-z]+( \d{4})? \((va 1 de \d+ días|van \d+ de \d+ días|empieza hoy)\)|Cobra \d+ de los \d+ días del periodo, que va del \d+ [a-z]+( \d{4})? al \d+ [a-z]+)/.test(x)), filasU);
     }
     // Ningun texto de la interfaz ni de los papeles vuelve a decir «interés del mes/periodo en curso».
     const fuentesU = ['componentes/CheckInteresMes.js', 'modales/LiquidarModal.js', 'modales/CronogramaPdfModal.js', 'modales/ReciboGeneralModal.js', 'modales/CobroModal.js', 'modales/CongelarModal.js',

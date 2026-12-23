@@ -22,6 +22,8 @@
 //      "solo por hoy" y la factura de una cuota vencida no amenaza con intereses de mora (la app no los cobra).
 //   H. Estado de liquidacion: la cuenta que dice debajo de cada renglon del desglose da la cifra de al lado, y
 //      cada variante lleva la redaccion aprobada por el PO: una frase, nunca pedazos pegados con « · ».
+//   I. La ventana de Liquidar deuda dice lo MISMO que ese papel, la casilla del interes por adelantado va con las
+//      mismas palabras en sus cuatro ventanas, y el Paz y salvo lo cuenta en pasado y de "tu" (aprobado por el PO).
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/textos-pdf.js
@@ -800,6 +802,134 @@ const R = new Reporter('textos-pdf');
     R.check('H3 los documentos reales llevan esas frases (' + lista.length + ' casos contra el servidor)', sin.length === 0, sin);
     const pegados = lista.flatMap(([n, r]) => r.filter(q => !q.s || / · |—/.test(q.s) || !/^[A-ZÁÉÍÓÚ\d]/.test(q.s) || /\bdeudor\b/.test(q.s)).map(q => n + ': ' + q.t + ' → ' + q.s));
     R.check('H4 ningún renglón del desglose pega pedazos con « · », empieza en minúscula o le habla del «deudor»', pegados.length === 0, pegados);
+  }
+
+  // ═══ I. LA VENTANA DE LIQUIDAR DEUDA Y EL PAZ Y SALVO ════════════════════════
+  {
+    R.seccion('I — Liquidar deuda y Paz y salvo: cada renglón se explica con una frase');
+    const N = s => String(s).replace(/\u00a0/g, ' '), MP = S.rbMoneda({ moneda: 'COP' }), $ = S.fmt, T3 = 300000, acuerdo = ', según lo acordado';
+    const prox = (o, L) => Object.assign({ tasaMensual: 10, prox: Object.assign({ desde: '2026-07-07', hasta: '2026-08-07', dias: 31, corridos: 24 }, o || {}) }, L || {});
+    const irr = (c, d) => prox({}, { periodoIrregular: true, periodoDesde: '2026-06-30', periodoHasta: '2026-08-15', diasCobrados: c, diasPeriodo: d });
+    const cas = L => S.detalleInteresProx(L, '2026'), pz = (L, dias) => S.pzInteresProx(L, dias || 0, '2026');
+    const at = (n, v, u, mod, cob) => S.pzAtrasados({ modalidad: mod || 'Intereses' }, { moraCount: n, moraValorMes: v, moraUniforme: u }, $, cob);
+    const hoy = o => S.pzCuotaHoy(Object.assign({ venceHoy: true, desde: '2026-06-30', hasta: '2026-07-31' }, o || {}), '2026');
+    const dv = (o, cn) => S.pzDevengo(Object.assign({ dias: 14, congelados: 0, capital: 600000, interesDia: 600, abierto: 8400, neto: 0, pendiente: 8400 }, o), MP, cn);
+    const nota = (CN, diario) => { const q = S.pzCondonado(CN, diario, $); return q.b + '|' + q.t; }, c = (n, parte) => ({ n, parte: !!parte });
+    const fin = ' No los pagaste ni los debes, por eso no están en el total recibido.';
+    const rep = por => S.lqDetalleCondonacion({ filas: Object.keys(por).map(k => ({ p: { cuotaN: +k.slice(1) }, condonar: por[k], parcial: por[k] < T3 })) }, $);
+    const V = [
+      // La linea de la casilla (Liquidar deuda, Cobro, Cronograma y Recibo general).
+      [cas(prox()), 'Cubre del 7 jul al 7 ago (van 24 de 31 días)'], [cas(prox({ corridos: 1 })), 'Cubre del 7 jul al 7 ago (va 1 de 31 días)'],
+      [cas(prox({ corridos: 0 })), 'Cubre del 7 jul al 7 ago (empieza hoy)'], [cas(prox({ corridos: -7 })), 'Cubre del 7 jul al 7 ago (aún no empieza)'],
+      [cas(irr(31, 46)), 'Cobra 31 de los 46 días del periodo, que va del 30 jun al 15 ago'], [cas(irr(46, 46)), 'Cobra los 46 días del periodo, que va del 30 jun al 15 ago'],
+      [cas(prox({ cierre: true }, { cierreDias: 24 })), 'Son los 24 días que corrieron antes de congelar; vence el 7 ago'],
+      [cas(prox({ cierre: true }, { cierreDias: 1 })), 'Es el día que corrió antes de congelar; vence el 7 ago'], [cas(prox({ cierre: true }, { cierreDias: 0 })), 'Vence el 7 ago'],
+      // La misma cuota dentro de una frase (cronograma, Estado de liquidacion y recibo general): no cambio.
+      [S.interesProxTxt(prox({ cuotaN: 8 }), '2026'), 'interés de la cuota 8 (del 7 jul al 7 ago)'], [S.interesProxTxt(prox({ cierre: true }, { cierreDias: 24 }), '2026'), 'interés de la cuota de cierre (24 días antes de congelar)'],
+      [S.interesProxTxt(prox({ cierre: true }, { cierreDias: 1 }), '2026'), 'interés de la cuota de cierre (1 día antes de congelar)'], [S.interesProxTxt(prox({ cierre: true }, { cierreDias: 0 }), '2026'), 'interés de la cuota de cierre (vence el 7 ago)'],
+      // El Paz y salvo.
+      [S.pzCapital(4000000, 2885494, $), 'De los $ 4.000.000 prestados ya habías devuelto $ 1.114.506'],
+      [S.pzCapital(3000000, 3000000, $), 'Devolviste completos los $ 3.000.000 prestados'], [S.pzCapital(3000000, 0, $), 'Ya habías devuelto los $ 3.000.000 prestados'],
+      [at(1, 40000, true), '1 cuota vencida, con $ 40.000 de interés'], [at(5, T3, true), '5 cuotas vencidas, cada una con $ 300.000 de interés'],
+      [at(2, 93550, false), '2 cuotas vencidas, con un promedio de $ 93.550 de interés cada una'],
+      [at(1, T3, true, 'Pago Unico'), 'Es la ganancia pactada de tu pago único, que ya había vencido'],
+      [at(9, T3, true, 0, [5, 6, 7, 8, 9, 10, 11, 12, 13].map(n => c(n))), 'Es el interés de las cuotas vencidas #5 a #13'], [at(1, T3, true, 0, [c(6)]), 'Es el interés de la cuota vencida #6'],
+      [at(3, T3, true, 0, [c(7, 1), c(8), c(9)]), 'Es el interés de las cuotas vencidas #7 a #9; de la #7, solo lo que no se condonó'],
+      [at(3, T3, true, 0, [c(4, 1), c(7, 1), c(9)]), 'Es el interés de las cuotas vencidas #4, #7 y #9; de las #4 y #7, solo lo que no se condonó'],
+      [at(1, T3, true, 0, [c(7, 1)]), 'Es el interés de la cuota vencida #7 que no se condonó'],
+      [hoy(), 'Vencía el día en que pagaste y cubre el periodo completo, del 30 jun al 31 jul'],
+      [hoy({ venceHoy: false }), 'Había vencido el 31 jul y cubre el periodo completo, del 30 jun al 31 jul'], [hoy({ cierre: true }), 'Vencía el día en que pagaste'],
+      [hoy({ ganancia: true }), 'Tu pago único vencía el día en que pagaste'], [hoy({ ganancia: true, venceHoy: false }), 'Tu pago único había vencido el 31 jul'],
+      [dv({}), '14 días de interés a $ 600 por día'], [dv({ congelados: 5 }), '14 días de interés a $ 600 por día, sin contar 5 días congelados'],
+      [dv({ neto: 3000, pendiente: 11400 }), '14 días a $ 600 por día suman $ 8.400, más $ 3.000 que venían de antes'],
+      [dv({ neto: -2000, pendiente: 6400 }, true), '14 días a $ 600 por día suman $ 8.400, menos $ 2.000 que se condonaron'],
+      [dv({ neto: 3000, pendiente: 11400 }, true), '14 días a $ 600 por día suman $ 8.400, más $ 3.000 que venían de antes, ya sin lo condonado'],
+      [dv({ dias: 0, abierto: 0, neto: 3000, pendiente: 3000 }), 'Es lo que había quedado por pagar en el último corte'],
+      [dv({ dias: 0, abierto: 0, neto: 3000, pendiente: 3000 }, true), 'Es lo que había quedado por pagar en el último corte, ya sin lo condonado'],
+      [pz(prox()), 'Cubre del 7 jul al 7 ago y lo pagaste completo por adelantado' + acuerdo],
+      [pz(irr(0, 46), 30), 'Cubre 30 de los 46 días del periodo, que va del 30 jun al 15 ago' + acuerdo],
+      [pz(irr(0, 46), 46), 'Cubre los 46 días del periodo, del 30 jun al 15 ago, y lo pagaste por adelantado' + acuerdo],
+      [pz(irr(0, 46)), 'Es interés del periodo que va del 30 jun al 15 ago y lo pagaste por adelantado' + acuerdo],
+      [pz(prox({ cierre: true }, { cierreDias: 24 })), 'Son los 24 días que corrieron antes de congelar y los pagaste por adelantado' + acuerdo],
+      [pz(prox({ cierre: true }, { cierreDias: 1 })), 'Es el día que corrió antes de congelar y lo pagaste por adelantado' + acuerdo],
+      [pz(prox({ cierre: true }, { cierreDias: 0 })), 'Vencía el 7 ago y lo pagaste por adelantado' + acuerdo],
+      [pz({ tasaMensual: 10, prox: null }), 'Es un periodo de interés al 10% mensual, que pagaste por adelantado' + acuerdo],
+      // La nota de lo condonado.
+      [rep({ q4: T3, q5: T3, q6: T3, q7: 150000 }), 'todo el interés de las cuotas #4 a #6 y $ 150.000 de la cuota #7'], [rep({ q4: T3, q5: T3, q6: 30000 }), 'todo el interés de las cuotas #4 y #5, y $ 30.000 de la cuota #6'],
+      [rep({ q4: T3, q5: 225000 }), 'todo el interés de la cuota #4 y $ 225.000 de la cuota #5'], [rep({ q4: 180000, q5: T3, q6: T3, q7: 180000 }), 'todo el interés de las cuotas #5 y #6, $ 180.000 de la cuota #4 y $ 180.000 de la cuota #7'],
+      [nota({ condonado: 1050000, sub: 'todo el interés de las cuotas #4 a #6 y $ 150.000 de la cuota #7' }), 'Por acuerdo se te condonaron $ 1.050.000 de intereses|: todo el interés de las cuotas #4 a #6 y $ 150.000 de la cuota #7.' + fin],
+      [nota({ condonado: 150000, sub: '$ 150.000 de la cuota #4', soloDe: 4 }), 'Por acuerdo se te condonaron $ 150.000 del interés de la cuota #4.|' + fin],
+      [nota({ condonado: 20000, sub: '' }, true), 'Por acuerdo se te condonaron $ 20.000 del interés acumulado.|' + fin],
+    ];
+    const distintas = V.filter(([d, q]) => N(d) !== q).map(([d, q]) => ({ dice: N(d), aprobado: q }));
+    R.check('I1 las ' + V.length + ' variantes dicen lo aprobado, palabra por palabra', distintas.length === 0, distintas);
+
+    // La ventana REAL, con la casilla (`mes`) y una condonacion (`monto`, como se escribe); su PDF; y, con lo que manda
+    // al confirmar, el Paz y salvo como lo arma App (`_doAbono`).
+    const abrir = (e, o) => {
+      const vals = [!!o.mes, false, false, o.dias, !!o.monto, o.monto || ''], orig = X.useState; let i = 0, a, conf = null;
+      X.useState = init => { const v = i < vals.length && vals[i] !== undefined ? vals[i] : (typeof init === 'function' ? init() : init); i++; return [v, () => {}]; };
+      try { a = pintar({ type: X.LiquidarModal, props: { loan: e.loan, pays: e.pays, datosPago: '', onConfirm: (...z) => { conf = z; return Promise.resolve(); }, onClose: () => {} }, children: [] }); } finally { X.useState = orig; }
+      const filas = nodos(a, 'div').filter(n => n.props.style && n.props.style.borderTop === '1px solid var(--bg3)' && n.props.style.display === 'flex')
+        .map(n => ({ t: sinEsp(tx(n.kids[0].kids[0])), s: sinEsp(tx(n.kids[0].kids[1] || '')), v: sinEsp(tx(n.kids[1])) }));
+      const [casilla, notaCas] = ['ci-periodo', 'ci-nota'].map(k => nodos(a, 'span').filter(n => n.props.className === k).map(n => sinEsp(tx(n)))[0] || '');
+      const pulsa = re => nodos(a, 'button').filter(b => re.test(tx(b)))[0].props.onClick();
+      const papel = [...emitir(() => pulsa(/Generar PDF/)).matchAll(/<div class="lq-d"><div><div class="t">([\s\S]*?)<\/div>(?:<div class="s">([\s\S]*?)<\/div>)?/g)].map(m => ({ t: sinTags(m[1]), s: sinTags(m[2] || '') }));
+      pulsa(/Confirmar liquidación/);
+      const [, monto, intExtra, ex] = conf, cn = ex.condonacion;
+      const pre = { liq: cn ? S.computeLiquidacion(cn.loanD, cn.paysD, {}) : S.computeLiquidacion(e.loan, e.pays, {}) };
+      const html = emitir(() => S.generateReciboAbono(Object.assign({}, e.loan, { estado: 'Finalizado' }), e.pays, { monto, fecha: HOY, liquidar: true, intExtra, diasProx: ex.diasProx, pre,
+        condonacion: cn ? { condonado: cn.condonado, sub: cn.sub, soloDe: cn.soloDe, cobradas: cn.cobradas } : null }));
+      const paz = [...html.matchAll(/<tr><td>([^<]*)(?:<span class="rc-sub">([\s\S]*?)<\/span>)?<\/td><td class="n">([\s\S]*?)<\/td>/g)].map(m => ({ t: sinTags(m[1]), s: sinTags(m[2] || ''), v: sinTags(m[3]) }));
+      return { filas, casilla, notaCas, papel, paz, nota: sinTags((/<div class="r-tip">[\s\S]*?<span>([\s\S]*?)<\/span><\/div>/.exec(html) || [])[1] || ''),
+        recibido: aU(new RegExp('Recibimos tu pago ' + MONTO).exec(sinTags(html))[1]) };
+    };
+    const enMemoria = (id, l) => { const e = estado(id); return { loan: Object.assign({}, e.loan, l), pays: e.pays }; };
+    const cInt = await crear(Object.assign({}, INTERESES, { fechaInicio: '2026-07-07', diaPago: 7 })), cHoy = await crear(VENCE_HOY), cAl = await alDia();
+    const cIrr = await crear({ fechaInicio: '2026-12-01', primerPago: '2027-02-15', primerPeriodo: 'proporcional', diaPago: 15 });
+    const cCon = await crear(MORA); await pedir('POST', '/api/loans/' + cCon + '/congelar', { desde: '2026-12-15', perdonar: false, observaciones: '' });
+    const cAb = await crear(MORA); await pedir('POST', '/api/payments/' + cuota(cAb, 1).id + '/partial', { monto: 200000, fecha: HOY, observaciones: '', montoUSD: 0 });
+    const cPU = await crear({ modalidad: 'Pago Unico', tasaMensual: 0, montoOrigen: 2000000, gananciaFija: 300000, fechaInicio: '2026-10-17', fechaDevolucion: HOY, plazoMeses: 1 });
+    const cPV = await crear({ modalidad: 'Pago Unico', tasaMensual: 0, montoOrigen: 2000000, gananciaFija: 300000, fechaInicio: '2026-10-01', fechaDevolucion: '2026-12-01', plazoMeses: 1 });
+    const cDi = await crear({ modalidad: 'Interes Diario', tasaMensual: 3, plazoMeses: 0, fechaInicio: '2026-12-01' }), cU = await alDia(USD), cUm = await crear(Object.assign({}, USD, MORA));
+    const F = (t, re) => x => x.filas.concat(x.paz).filter(q => q.t === t).some(q => re.test(q.s)), P = (t, re) => x => x.paz.some(q => q.t === t && re.test(q.s)), M = re => x => re.test(x.nota);
+    const nPr = 'Interés de la cuota ' + (estado(cAl).pays.filter(p => p.estadoPago === 'Pagado').length + 1);
+    const casos = [
+      ['solo intereses, 5 vencidas', estado(cInt), {}, [F('Capital pendiente', /^Aún no se ha devuelto nada de los \$ 6\.000\.000 prestados$/), P('Aplicado a capital', /^Devolviste completos los \$ 6\.000\.000 prestados$/), P('Intereses atrasados cubiertos', /^5 cuotas vencidas, cada una con \$ 300\.000 de interés$/)]],
+      ['condonando $ 700.000', estado(cInt), { monto: '700.000', mes: true }, [F('Intereses condonados', /^Se perdona todo el interés de las cuotas #1 y #2, y \$ 100\.000 de la cuota #3$/),
+        P('Intereses atrasados cubiertos', /^Es el interés de las cuotas vencidas #3 a #5; de la #3, solo lo que no se condonó$/), M(/^Por acuerdo se te condonaron \$ 700\.000 de intereses ?: todo el interés de las cuotas #1 y #2, y \$ 100\.000 de la cuota #3\. No los pagaste/)]],
+      ['condonando parte de una', estado(cInt), { monto: '100.000' }, [M(/^Por acuerdo se te condonaron \$ 100\.000 del interés de la cuota #1\. No los pagaste/)]],
+      ['condonando una cuota entera', estado(cInt), { monto: '300.000' }, [M(/^Por acuerdo se te condonaron \$ 300\.000 de intereses ?: todo el interés de la cuota #1\. No los pagaste/)]],
+      ['al día, con la casilla', estado(cAl), { mes: true }, [F('Capital pendiente', /^De los \$ 6\.000\.000 prestados ya se devolvieron \$ [\d.]+$/), P('Aplicado a capital', /^De los \$ 6\.000\.000 prestados ya habías devuelto \$ [\d.]+$/),
+        F(nPr, /^Se cobra completo por adelantado, según lo acordado$/), P(nPr, /^Cubre del 5 dic al 5 ene 2027 y lo pagaste completo por adelantado, según lo acordado$/), x => x.casilla === 'Cubre del 5 dic al 5 ene 2027 (van 12 de 31 días)']],
+      ['cuota que vence hoy', estado(cHoy), { mes: true }, [F('Interés de la cuota 3', /^Vence hoy y cubre el periodo completo, del 17 nov al 17 dic$/), P('Interés de la cuota 3', /^Vencía el día en que pagaste y cubre el periodo completo, del 17 nov al 17 dic$/)]],
+      ['periodo irregular, 30 días', estado(cIrr), { mes: true, dias: 30 }, [F('Interés de la cuota 1', /^Cobra 30 de los 76 días del periodo, según lo acordado$/), P('Interés de la cuota 1', /^Cubre 30 de los 76 días del periodo, que va del 1 dic al 15 feb 2027, según lo acordado$/),
+        x => x.casilla === 'Cobra 30 de los 76 días del periodo, que va del 1 dic al 15 feb 2027']],
+      ['congelado, con la cuota de cierre', estado(cCon), { mes: true }, [F('Interés de la cuota de cierre', /^Se cobra por adelantado, según lo acordado$/), P('Interés de la cuota de cierre', /^Son los 10 días que corrieron antes de congelar y los pagaste por adelantado, según lo acordado$/),
+        x => x.casilla === 'Son los 10 días que corrieron antes de congelar; vence el 5 ene 2027' && x.notaCas === 'Márcala solo si lo pactaste.']],
+      ['abono en vuelo', estado(cAb), {}, [F('Abonos parciales', /^Ya se pagaron, por eso se descuentan del total$/), P('Abonos parciales ya recibidos', /^Ya los habías pagado, por eso se descontaron del total$/)]],
+      ['pago único que vence hoy', estado(cPU), {}, [F('Ganancia pactada', /^El pago único vence hoy$/), P('Ganancia pactada', /^Tu pago único vencía el día en que pagaste$/)]],
+      ['pago único vencido', estado(cPV), {}, [F('Intereses atrasados', /^Es la ganancia pactada del pago único, que ya venció$/), P('Intereses atrasados cubiertos', /^Es la ganancia pactada de tu pago único, que ya había vencido$/)]],
+      ['interés diario', estado(cDi), {}, [F('Interés acumulado', /^16 días de interés a \$ 6\.000 por día$/), P('Interés acumulado cubierto', /^16 días de interés a \$ 6\.000 por día$/)]],
+      ['interés diario, condonando', estado(cDi), { monto: '20.000' }, [F('Intereses condonados', /^Se descuentan del interés acumulado$/), P('Interés acumulado cubierto', /^16 días a \$ 6\.000 por día suman \$ 96\.000, menos \$ 20\.000 que se condonaron$/), M(/^Por acuerdo se te condonaron \$ 20\.000 del interés acumulado\. No los pagaste/)]],
+      ['unificación', enMemoria(cAl, { cargaTrasladada: 90000, cargaCuotas: 3 }), {}, [F('Intereses de la unificación', /^Los traían los préstamos unificados y aún no se han cobrado$/), P('Intereses de la unificación', /^Los traían los préstamos unificados y aún no se habían cobrado$/)]],
+      ['mora consolidada', enMemoria(cAl, { periodoIrregularN: 4, periodoIrregularDesde: '2026-12-05', periodoIrregularMora: 90000 }), {}, [F('Intereses atrasados consolidados', /^Vencieron antes del cambio de día de cobro y quedaron dentro de la cuota del /), P('Intereses atrasados consolidados', /^Vencieron antes del cambio de día de cobro y estaban dentro de la cuota del /)]],
+      ['en dólares, al día', estado(cU), { mes: true }, [P('Aplicado a capital', /^De los USD \$1,600\.00 prestados ya habías devuelto USD \$[\d.,]+$/)]],
+      ['en dólares, sin devolver nada', estado(cUm), {}, [P('Aplicado a capital', /^Devolviste completos los USD \$1,600\.00 prestados$/)]],
+    ].map(([n, e, o, pide]) => ({ n, e, x: abrir(e, o), pide }));
+    const faltan = casos.flatMap(({ n, x, pide }) => pide.map((f, i) => f(x) ? null : { caso: n, frase: i + 1, ventana: x.filas.map(q => q.t + ' → ' + q.s), paz: x.paz.map(q => q.t + ' → ' + q.s), casilla: x.casilla, nota: x.nota })).filter(Boolean);
+    R.check('I2 la ventana, la casilla y el Paz y salvo reales llevan esas frases (' + casos.length + ' casos)', faltan.length === 0, faltan);
+    // Lo que se ve es lo que se imprime: salvo el interes por adelantado (la casilla ya dice sus fechas), y en pesos.
+    const otras = casos.filter(q => q.e.loan.moneda !== 'USD').flatMap(({ n, x }) => x.filas.length !== x.papel.length ? [n + ': ' + x.filas.length + ' renglones en la ventana y ' + x.papel.length + ' en el papel']
+      : x.filas.filter((q, i) => q.s !== x.papel[i].s && !/por adelantado|^Cobra /.test(q.s)).map(q => n + ': ' + q.t + ' → ' + q.s));
+    R.check('I3 la ventana dice las mismas frases que el Estado de liquidación que genera', otras.length === 0, otras);
+    const pegados = casos.flatMap(({ n, x }) => x.filas.concat(x.paz, [{ t: 'casilla', s: x.casilla || 'X' }, { t: 'nota', s: x.nota || 'X' }])
+      .filter(q => !q.s || / · |—/.test(q.s) || !/^[A-ZÁÉÍÓÚ\d]/.test(q.s) || /\bdeudor\b/.test(q.s)).map(q => n + ': ' + q.t + ' → ' + q.s));
+    R.check('I4 ninguna pega pedazos con « · », empieza en minúscula o le habla del «deudor»', pegados.length === 0, pegados);
+    const cuentas = casos.flatMap(({ n, x }) => { const f = x.paz[0], m = (f.s.match(new RegExp(MONTO, 'g')) || []).map(aU), malo = [];
+      if (m[0] - (m[1] || 0) !== aU(f.v)) malo.push(n + ': ' + f.s + ' no da ' + f.v);
+      if (x.paz.reduce((s, q) => s + (/^−/.test(q.v) ? -1 : 1) * aU(q.v), 0) !== x.recibido) malo.push(n + ': los renglones no suman lo recibido'); return malo; });
+    R.check('I5 en el Paz y salvo, lo prestado menos lo devuelto da la cifra de al lado y los renglones suman lo recibido', cuentas.length === 0, cuentas);
   }
 
   await new Promise(ok => srv.close(() => ok()));

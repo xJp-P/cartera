@@ -616,8 +616,8 @@ function App(){
           // `intExtra` (el mes en curso del checkbox) se persiste como `interesPeriodo` del
           // abono, asi que es caja real: sin el, el hero de la liquidacion se quedaria corto.
           _documento('pazYSalvo',loanId,fresh,[r.undoId],genRecibo!==false,function(){
-            return {abono:{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0,
-              condonacion:cn?{condonado:cn.condonado,sub:cn.sub,cobradas:cn.cobradas}:null}};
+            return {abono:{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0,diasProx:(liqExtra&&liqExtra.diasProx)||null,
+              condonacion:cn?{condonado:cn.condonado,sub:cn.sub,soloDe:cn.soloDe,cobradas:cn.cobradas}:null}};
           });
         });
       });

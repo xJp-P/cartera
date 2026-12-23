@@ -698,16 +698,14 @@ export function textoDevengo(x, M, desde) {
   return base + ' = ' + M.fmtUni(ab) + (otro >= 0 ? ', más ' + M.fmtUni(otro) + ' que quedaron de antes' : ', menos ' + M.fmtUni(-otro) + ' que se condonaron');
 }
 
-// Lo que vale cada cuota atrasada, dicho con SU periodo (2026-12-17): "por mes" salia tambien en quincenales y
-// semanales, y en un Pago Unico lo atrasado es su ganancia pactada, no un interes por mes. `fmtV` da la cifra en
-// la moneda visible. `cuotas` + `valor` para un desglose ("2 cuotas vencidas · $150.000 por quincena"), `corto`
-// para una linea ("2 cuotas a $150.000/quincena").
-export function moraDetalle(loan, L, fmtV) {
-  if (loan && loan.modalidad === 'Pago Unico') return { cuotas: 'tu pago venció', valor: 'su ganancia pactada', corto: 'la ganancia pactada' };
+// Lo que vale cada cuota atrasada, dicho con SU periodo (2026-12-17) y en corto, para la linea del pie del
+// cronograma: "2 cuotas a $150.000/quincena". "por mes" salia tambien en quincenales y semanales, y en un Pago
+// Unico lo atrasado es su ganancia pactada. `fmtV` da la cifra en la moneda visible. Los desgloses de una
+// liquidacion lo dicen con una frase entera (`elqAtrasados`, en pdf/estado-liquidacion.js).
+export function moraCorta(loan, L, fmtV) {
+  if (loan && loan.modalidad === 'Pago Unico') return 'la ganancia pactada';
   var f = loan && loan.frecuencia, per = f === 'Semanal' ? 'semana' : f === 'Quincenal' ? 'quincena' : 'mes', n = L.moraCount;
-  return { cuotas: n + (n === 1 ? ' cuota vencida' : ' cuotas vencidas'),
-    valor: fmtV(L.moraValorMes) + ' por ' + per + (L.moraUniforme ? '' : ' (promedio)'),
-    corto: n + (n === 1 ? ' cuota' : ' cuotas') + ' a ' + fmtV(L.moraValorMes) + '/' + per + (L.moraUniforme ? '' : ' prom.') };
+  return n + (n === 1 ? ' cuota' : ' cuotas') + ' a ' + fmtV(L.moraValorMes) + '/' + per + (L.moraUniforme ? '' : ' prom.');
 }
 
 // ── CONDONACION: el monto escrito y el estado «Condonada» (post-4.1.5) ────────────
@@ -1166,34 +1164,32 @@ export function rangoPer(desde, hasta, anioRef) {
   var mismo = String(desde).slice(0, 4) === String(hasta).slice(0, 4);
   return 'del ' + fechaPer(desde, mismo ? String(desde).slice(0, 4) : anioRef) + ' al ' + fechaPer(hasta, anioRef);
 }
-// "va 1 de 31 días" / "van 27 de 31 días" / "empieza hoy" / "empieza el 14 ene".
-export function diasDelPeriodoTxt(c, anioRef) {
-  if (c.corridos < 0) return 'empieza el ' + fechaPer(c.desde, anioRef);
-  if (c.corridos === 0) return 'empieza hoy (0 de ' + c.dias + ' días)';
-  return (c.corridos === 1 ? 'va 1' : 'van ' + c.corridos) + ' de ' + c.dias + ' días';
-}
-// La sub-linea: "del 7 ago al 7 sept · va 1 de 31 días". En un periodo irregular, los dias que se cobran;
-// en la cuota de cierre de un congelamiento, los dias que corrieron antes de congelar.
+// La linea de la casilla, en las cuatro ventanas que la ofrecen (2026-12-23, redaccion aprobada por el PO): "Cubre
+// del 7 ago al 7 sept (va 1 de 31 días)". En un periodo irregular, los dias que se COBRAN; en la cuota de cierre de
+// un congelamiento, los que corrieron antes de congelar. El Estado de liquidacion le agrega como se cobra
+// (`elqInteresProx`), asi la pantalla y el papel no pueden decir dos cosas.
 export function detalleInteresProx(L, anioRef) {
-  if (!L.prox) return 'un periodo de interés al ' + L.tasaMensual + '% mensual sobre el capital';
-  if (L.prox.cierre) return (L.cierreDias > 0 ? (L.cierreDias === 1 ? '1 día' : L.cierreDias + ' días') + ' antes de congelar · ' : '') + 'vence el ' + fechaPer(L.prox.hasta, anioRef);
-  if (L.periodoIrregular) return L.diasCobrados + ' de ' + L.diasPeriodo + ' días · periodo ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef);
-  return rangoPer(L.prox.desde, L.prox.hasta, anioRef) + ' · ' + diasDelPeriodoTxt(L.prox, anioRef);
+  var q = L.prox;
+  if (!q) return 'Es un periodo de interés al ' + L.tasaMensual + '% mensual sobre el capital';
+  if (q.cierre) return (L.cierreDias > 0 ? (L.cierreDias === 1 ? 'Es el día que corrió' : 'Son los ' + L.cierreDias + ' días que corrieron') +
+    ' antes de congelar; vence' : 'Vence') + ' el ' + fechaPer(q.hasta, anioRef);
+  if (L.periodoIrregular) return 'Cobra ' + (L.diasCobrados < L.diasPeriodo ? L.diasCobrados + ' de los ' + L.diasPeriodo + ' días'
+    : L.diasPeriodo === 1 ? 'el único día' : 'los ' + L.diasPeriodo + ' días') + ' del periodo, que va ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef);
+  return 'Cubre ' + rangoPer(q.desde, q.hasta, anioRef) + ' (' + (q.corridos < 0 ? 'aún no empieza' : q.corridos === 0 ? 'empieza hoy'
+    : (q.corridos === 1 ? 'va 1' : 'van ' + q.corridos) + ' de ' + q.dias + (q.dias === 1 ? ' día' : ' días')) + ')';
 }
 // Lo mismo dentro de una frase: "interés de la cuota 10 (del 7 ago al 7 sept)"; en un periodo irregular,
 // "interés de la cuota 1 (45 de 92 días, del 20 jul al 20 oct)".
 export function interesProxTxt(L, anioRef) {
-  return 'interés' + rotuloInteresProx(L).slice('Interés'.length) + (L.prox ? ' (' + (L.periodoIrregular && !L.prox.cierre
-    ? L.diasCobrados + ' de ' + L.diasPeriodo + ' días, ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef)
-    : detalleInteresProx(L, anioRef).split(' · ')[0]) + ')' : '');
+  var q = L.prox;
+  return 'interés' + rotuloInteresProx(L).slice('Interés'.length) + (!q ? '' : ' (' +
+    (q.cierre ? (L.cierreDias > 0 ? L.cierreDias + (L.cierreDias === 1 ? ' día' : ' días') + ' antes de congelar' : 'vence el ' + fechaPer(q.hasta, anioRef))
+      : L.periodoIrregular ? L.diasCobrados + ' de ' + L.diasPeriodo + ' días, ' + rangoPer(L.periodoDesde, L.periodoHasta, anioRef)
+      : rangoPer(q.desde, q.hasta, anioRef)) + ')');
 }
-// La cuota que vence hoy, que ya esta en el total: "Interés de la cuota 9" · "vence hoy · del 7 jul al 7 ago, completo".
+// La cuota que vence hoy, que ya esta en el total: "Interés de la cuota 9".
 export function rotuloInteresHoy(c) {
   return c.ganancia ? 'Ganancia pactada' : 'Interés de la cuota ' + (c.cierre ? 'de cierre' : c.cuotaN);
-}
-export function detalleInteresHoy(c, anioRef) {
-  var cuando = c.venceHoy ? 'vence hoy' : 'venció el ' + fechaPer(c.hasta, anioRef);
-  return c.ganancia || c.cierre ? cuando : cuando + ' · periodo ' + rangoPer(c.desde, c.hasta, anioRef) + ', completo';
 }
 // Dentro de una frase: "interés de la cuota 9, que vence hoy,".
 export function interesHoyTxt(c) {

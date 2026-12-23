@@ -897,7 +897,7 @@ const CASOS = [
     // literal: es el aserto que se pone rojo si el hero vuelve a declarar solo el capital.
     contiene: ['Recibimos tu pago', '480.000', 'Cómo se aplicó tu pago',
                'Aplicado a capital', 'Intereses atrasados cubiertos',
-               'Interés de la cuota 8', 'por adelantado, pactado con el deudor', 'PAZ Y SALVO'],
+               'Interés de la cuota 8', 'lo pagaste completo por adelantado, según lo acordado', 'PAZ Y SALVO'],
     // Lo que el titular dejo de decir. 'Saldo anterior' y 'Abono aplicado' son las dos filas
     // del Resumen viejo, que imprimian por tercera vez la misma cifra de capital y volvian a
     // insinuar que el capital fue todo lo que entro.
@@ -1726,7 +1726,7 @@ function loansDelCaso(caso) {
   R.check('M2 la casilla compartida aparece, marcada segun su estado',
           !!conMes.casilla && conMes.casilla.props.checked === true && !!sinMes.casilla && sinMes.casilla.props.checked === false);
   R.check('M2 la casilla usa el texto de Liquidar deuda: la cuota, sus fechas, sus dias y el mes completo', conMes.pantalla.indexOf('Cobrar el interés de la cuota 4') !== -1 &&
-          conMes.pantalla.indexOf('Del 14 jul al 14 ago · van 17 de 31 días') !== -1 && conMes.pantalla.indexOf('Se cobra el mes completo. Márcala solo si lo pactaste.') !== -1, conMes.pantalla.slice(0, 500));
+          conMes.pantalla.indexOf('Cubre del 14 jul al 14 ago (van 17 de 31 días)') !== -1 && conMes.pantalla.indexOf('Se cobra el mes completo. Márcala solo si lo pactaste.') !== -1, conMes.pantalla.slice(0, 500));
   R.check('M2 la pantalla muestra la cifra que va a imprimir (marcada)', conMes.pantalla.indexOf(S.fmt(liqCon.total)) !== -1, conMes.pantalla.slice(0, 400));
   R.check('M2 la pantalla muestra la cifra que va a imprimir (desmarcada)', sinMes.pantalla.indexOf(S.fmt(liqSin.total)) !== -1, sinMes.pantalla.slice(0, 400));
   R.check('M2 marcada: emite 1 PDF CON el interes del mes y su vigencia',

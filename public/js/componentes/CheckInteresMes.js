@@ -14,7 +14,7 @@
 // falso: Prestamo, Pago Unico, tasa 0) no se dibuja.
 
 import { h } from '../core/react.js';
-import { fmt, fmtD, mayusIni } from '../core/format.js';
+import { fmt, fmtD } from '../core/format.js';
 import { rotuloInteresProx, detalleInteresProx } from '../core/dominio.js';
 
 // "Interés de la cuota 10". Un credito abierto no tiene casilla (2026-12-10): liquidarlo es un corte con
@@ -48,7 +48,7 @@ export function CheckInteresMes(props) {
     h('span',{style:{flex:1}},
       cabezaCasilla(L),
       h('span',{className:'ci-nota',style:{display:'block',fontSize:11,color:'var(--text3)',marginTop:4,lineHeight:1.45}},
-        (L.prox&&L.prox.cierre?'Son los días de interés que corrieron antes de congelar.':'Se cobra '+completo+'.')+' Márcala solo si lo pactaste.'+
+        (L.prox&&L.prox.cierre?'':'Se cobra '+completo+'. ')+'Márcala solo si lo pactaste.'+
         notasCasilla(L))));
 }
 
@@ -57,7 +57,7 @@ function cabezaCasilla(L) {
   return [h('span',{key:'t',style:{display:'flex',justifyContent:'space-between',gap:8}},
       h('span',{style:{fontSize:13,color:'var(--text)',fontWeight:500}},'Cobrar el '+etiquetaInteresMes(L).replace(/^Interés/,'interés')),
       h('span',{className:'mono',style:{fontSize:12,color:'var(--yellow)',whiteSpace:'nowrap'}},'+ '+fmt(L.intProxMes))),
-    L.prox&&h('span',{key:'p',className:'ci-periodo',style:{display:'block',fontSize:12,color:'var(--text2)',marginTop:3}},mayusIni(detalleInteresProx(L)))];
+    L.prox&&h('span',{key:'p',className:'ci-periodo',style:{display:'block',fontSize:12,color:'var(--text2)',marginTop:3}},detalleInteresProx(L))];
 }
 // Lo que ya esta en el total: la cuota que vence hoy, y lo abonado a la propia cuota de la casilla.
 function notasCasilla(L) {

@@ -15,7 +15,7 @@
 // `computeLiquidacion`, que resta el parcial APARTE; migrarlo lo restaria dos veces.
 
 import { fmt, fmtUSD, fmtD, copToUsd } from '../core/format.js';
-import { esCondonada, condonadoDe, imputarCobros, computeLiquidacion, interesProxTxt, interesHoyTxt, congelamientosDe, congeladoAbierto, cierreDeCuota, diasEntre, moraDetalle } from '../core/dominio.js';
+import { esCondonada, condonadoDe, imputarCobros, computeLiquidacion, interesProxTxt, interesHoyTxt, congelamientosDe, congeladoAbierto, cierreDeCuota, diasEntre, moraCorta } from '../core/dominio.js';
 import { nowStr } from '../core/ui.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
@@ -215,7 +215,7 @@ export function generateCronogramaPDF(loan, payments, darkMode, opts) {
       // El total se explica en su propia linea: si incluye el interes del mes, lo dice
       // (un total que su desglose no explica fue el Bug #49).
       var detalle = 'Capital ' + fv(L.capitalPendiente) +
-        (L.intMora > 0 ? ' + mora ' + fv(L.intMora) + ' (' + moraDetalle(loan, L, fv).corto + ')' : '') +
+        (L.intMora > 0 ? ' + mora ' + fv(L.intMora) + ' (' + moraCorta(loan, L, fv) + ')' : '') +
         // La cuota que vence hoy ya esta en el total (2026-12-17): se nombra como las demas.
         L.cuotasHoy.map(function(c){ return ' + ' + interesHoyTxt(c) + ' ' + fv(c.interes); }).join('') +
         (L.moraConsolidada > 0 ? ' + mora consolidada ' + fv(L.moraConsolidada) : '') +

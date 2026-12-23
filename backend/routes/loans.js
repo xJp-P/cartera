@@ -1550,15 +1550,16 @@ module.exports = function crearRutasLoans(ctx) {
     return f.previa ? (f.previa + ' | ' + marca) : marca;
   }
   // El reparto dicho en una frase, como la ventana de Liquidar deuda (`lqDetalleCondonacion`):
-  // "todo el interés de las cuotas #4 a #6, y $100.000 de la cuota #7". Desde el 2026-12-23 (Bug #108)
+  // "todo el interés de las cuotas #4 a #6 y $100.000 de la cuota #7". Desde el 2026-12-23 (Bug #108)
   // nombra las cuotas: antes decia "de 3 cuotas" y no se sabia cuales.
   function fraseCondonacion(filas, plata) {
     const comp = filas.filter(f => !f.parcial), parte = filas.filter(f => f.parcial);
-    let t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota ' : 'las cuotas ') + listaCuotas(comp.map(f => f.cuotaN)) : '';
+    const lista = listaCuotas(comp.map(f => f.cuotaN));
+    let t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota ' : 'las cuotas ') + lista : '';
     const partes = parte.map(f => plata(f.condonar) + ' de la cuota #' + f.cuotaN);
     if (partes.length) {
       const pt = partes.length < 2 ? partes[0] : partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1];
-      t += t ? (partes.length >= 2 ? ', ' : comp.length >= 2 ? ', y ' : ' y ') + pt : pt;
+      t += t ? (partes.length >= 2 ? ', ' : lista.indexOf(' y ') !== -1 ? ', y ' : ' y ') + pt : pt;
     }
     return t;
   }

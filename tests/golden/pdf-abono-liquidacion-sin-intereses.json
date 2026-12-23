@@ -16,17 +16,17 @@
     ]
   },
   "valores": {
-    "bytes": 8592,
+    "bytes": 8596,
     "nFilas": 2,
     "nCeldas": 4,
     "celdasPorTr": [
       2,
       2
     ],
-    "nMontos": 6,
-    "hashMontos": "ce38f711f2336cb68be97d481fb90f1992053dc9",
+    "nMontos": 5,
+    "hashMontos": "93bc298e55ff17ee1029e9e0ad80683df967374d",
     "hashFname": "a51d0ee8df18c1ee4bf0e53aee0835aa34d54b5f",
-    "hashTexto": "d78efc0e4587aafa712c04389cd133bb0e35c2b8",
+    "hashTexto": "013e9f0bc407ab6b098fc4ab5dd7f904219df3c2",
     "clases": [
       "n",
       "r-cab",

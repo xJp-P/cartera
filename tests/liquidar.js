@@ -401,7 +401,7 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
       ' + intereses ' + pesos(500000) + ') — cobraste los intereses vencidos de las cuotas #' + mora[3].cuotaN + ' y #' + mora[4].cuotaN +
       ' — condonaste ' + pesos(1000000) + ' de intereses (' + X.lqDetalleCondonacion(x.plan, pesos) + ') — SALDADO');
     R.eq(etq + ' la frase de la ventana nombra las cuotas condonadas', X.lqDetalleCondonacion(x.plan, pesos),
-      'todo el interés de las cuotas #' + mora[0].cuotaN + ' a #' + mora[2].cuotaN + ', y $100.000 de la cuota #' + mora[3].cuotaN);
+      'todo el interés de las cuotas #' + mora[0].cuotaN + ' a #' + mora[2].cuotaN + ' y $100.000 de la cuota #' + mora[3].cuotaN);
     const cobE1 = X.moraCobradaTrasCondonar(x.paysD, x.plan, INT_MORA);
     R.eq(etq + ' las cuotas cobradas: la cuarta (lo que quedo) y la quinta', cobE1, [{ n: mora[3].cuotaN, parte: true }, { n: mora[4].cuotaN, parte: false }]);
 
@@ -413,12 +413,12 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     const [paz, pazSin] = FE.captura.pdfs.map(p => plano(p.html));
     R.check(etq + ' Paz y salvo: titula con lo que entro', !!paz && /PAZ Y SALVO/.test(paz) && paz.indexOf('Recibimos tu pago ' + fmtP(x.L.total)) !== -1, paz && paz.slice(0, 500));
     R.check(etq + ' Paz y salvo: nombra lo condonado fuera del total recibido, con las cuotas',
-      paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(1000000) + ' · ' + plano(sub)) !== -1 && paz.indexOf('no están en el total recibido') !== -1,
+      paz.indexOf('Por acuerdo se te condonaron ' + fmtP(1000000) + ' de intereses : ' + plano(sub) + '. No los pagaste ni los debes, por eso no están en el total recibido.') !== -1,
       paz.slice(0, 1600));
     R.check(etq + ' Paz y salvo: los intereses cubiertos son los de las cuotas cobradas, y de la cuarta lo que quedo',
-      paz.indexOf('Intereses atrasados cubiertos 2 cuotas vencidas (#' + mora[3].cuotaN + ' y #' + mora[4].cuotaN + ') · de la #' + mora[3].cuotaN +
-        ', lo que quedó tras la condonación ' + fmtP(500000)) !== -1, paz.slice(0, 1600));
-    R.check(etq + ' ANTI-TRIVIAL: sin la condonacion el Paz y salvo no la nombra', !!pazSin && pazSin.indexOf('condonados por acuerdo') === -1);
+      paz.indexOf('Intereses atrasados cubiertos Es el interés de las cuotas vencidas #' + mora[3].cuotaN + ' y #' + mora[4].cuotaN + '; de la #' + mora[3].cuotaN +
+        ', solo lo que no se condonó ' + fmtP(500000)) !== -1, paz.slice(0, 1600));
+    R.check(etq + ' ANTI-TRIVIAL: sin la condonacion el Paz y salvo no la nombra', !!pazSin && pazSin.indexOf('se te condonaron') === -1);
 
     // Un solo Deshacer devuelve todo: la condonacion y la liquidacion.
     await deshacer(etq, S, INT_MORA, x);
@@ -572,13 +572,13 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: x.condonado, sub, cobradas: cob } }));
     X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: x.condonado, sub } }));
     const [paz, pazSinCuotas] = FE.captura.pdfs.map(p => plano(p.html));
-    R.check(etq + ' Paz y salvo: «2 cuotas vencidas (#a y #b)» con el interes de esas dos, sin «lo que quedó» (no se condonaron)',
-      paz.indexOf('Intereses atrasados cubiertos 2 cuotas vencidas (#' + viejas[0].cuotaN + ' y #' + viejas[1].cuotaN + ') ' + fmtP(x.L.intMora)) !== -1 &&
+    R.check(etq + ' Paz y salvo: «las cuotas vencidas #a y #b» con el interes de esas dos, sin «solo lo que no se condonó»',
+      paz.indexOf('Intereses atrasados cubiertos Es el interés de las cuotas vencidas #' + viejas[0].cuotaN + ' y #' + viejas[1].cuotaN + ' ' + fmtP(x.L.intMora)) !== -1 &&
       paz.indexOf('5 cuotas vencidas') === -1, paz.slice(0, 1600));
-    R.check(etq + ' Paz y salvo: lo condonado, con las cuotas', paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(x.condonado) + ' · ' + frase) !== -1,
+    R.check(etq + ' Paz y salvo: lo condonado, con las cuotas', paz.indexOf('Por acuerdo se te condonaron ' + fmtP(x.condonado) + ' de intereses : ' + frase + '.') !== -1,
       paz.slice(0, 1600));
     R.check(etq + ' ANTI-TRIVIAL: sin las cuotas cobradas el papel vuelve a decir «5 cuotas vencidas» (el defecto)',
-      pazSinCuotas.indexOf('5 cuotas vencidas · lo que quedó tras la condonación') !== -1);
+      pazSinCuotas.indexOf('5 cuotas vencidas, ') !== -1);
     await deshacer(etq, S, CI_MORA, x);
   });
 
@@ -679,8 +679,8 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
         const filF = ((/Cómo se aplicó tu pago[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(pazF || '') || [])[1] || '').split('</tr>').filter(t => t.indexOf('<td') !== -1)
           .map(t => { const v = plF(t.slice(t.indexOf('class="n"'))).replace('class="n">', '').trim(); return { c: plF(t).trim(), v: (/[−-]/.test(v) ? -1 : 1) * valF(v) }; });
         const uTot = usdF ? Math.round(x.L.total / trmF * 100) : Math.round(x.L.total);
-        R.check(e2 + ' el Paz y salvo: titula con lo que entró, nombra la cuota de hoy («vencía el día de tu pago») y sus renglones suman el titular',
-          !!pazF && plF(pazF).indexOf('Recibimos tu pago ' + fmF(x.L.total)) !== -1 && filF.some(r => r.c.indexOf(nomF + ' vencía el día de tu pago') === 0) &&
+        R.check(e2 + ' el Paz y salvo: titula con lo que entró, nombra la cuota de hoy («vencía el día en que pagaste») y sus renglones suman el titular',
+          !!pazF && plF(pazF).indexOf('Recibimos tu pago ' + fmF(x.L.total)) !== -1 && filF.some(r => r.c.indexOf(nomF + (x.L.cuotasHoy[0].ganancia ? ' Tu pago único vencía el día en que pagaste' : ' Vencía el día en que pagaste y cubre el periodo completo, del ')) === 0) &&
           filF.reduce((s, r) => s + r.v, 0) === uTot, { filas: filF, total: uTot });
         await deshacer(e2, S, id, x);
       });

@@ -2106,7 +2106,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
         recT.indexOf('vale hasta el 30 ago') !== -1, recT.slice(0, 1800));
       const n = modal(await nuevoP({}), 500000, {});
       R.check('P4 ANTI-TRIVIAL: sin ella, la casilla está, con la cuota, sus fechas y que la de hoy no hay que marcarla',
-        n.t.indexOf('Cobrar el interés de la cuota 3') !== -1 && n.t.indexOf('Del 31 jul al 31 ago · empieza hoy (0 de 31 días)') !== -1 &&
+        n.t.indexOf('Cobrar el interés de la cuota 3') !== -1 && n.t.indexOf('Cubre del 31 jul al 31 ago (empieza hoy)') !== -1 &&
         n.t.indexOf('La cuota 2, que vence hoy, no hay que marcarla: se cobra antes, sola.') !== -1, n.t.slice(-1400));
     }
 

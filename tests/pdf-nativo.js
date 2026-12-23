@@ -294,6 +294,20 @@ for (const corto of [false, true]) CASOS.push({ doc: 'liquidacion-un-renglon' + 
   const pdf = CAP.pdfs[CAP.pdfs.length - 1], i = pdf.html.indexOf('<div class="lq-desg">'), j = pdf.html.indexOf('<div class="lq-total">');
   pdf.html = pdf.html.slice(0, i) + '<div class="lq-desg">' + frases.map((f, i) => '<div class="lq-d"><div><div class="t">Interés</div><div class="s">' + (corto ? 'x' : f) + '</div></div><div class="v">' + cifras[i] + '</div></div>').join('') + '</div>' + pdf.html.slice(j);
 } });
+// Lo mismo en el Paz y salvo: sus frases mas largas, en la tabla de "Cómo se aplicó tu pago" (un credito de USD 15.000).
+// La unica que ocupa dos renglones: interes diario con dias congelados Y condonacion a la vez.
+for (const corto of [false, true]) CASOS.push({ doc: 'paz-y-salvo-un-renglon' + (corto ? '-corto' : ''), tema: 'light', paginasMin: 1, v4: true, gen: () => {
+  const M = S.rbMoneda({ moneda: 'USD', trmAcordada: 1 }), usd = v => S.copToUsd(v, 1), A = '2026', prox = { desde: '2026-12-30', hasta: '2027-01-30', dias: 31, corridos: 24 };
+  const irr = { prox, periodoIrregular: true, diasPeriodo: 46, periodoDesde: '2026-12-15', periodoHasta: '2027-01-30' }, c = (n, parte) => ({ n, parte: !!parte });
+  const frases = [S.pzCapital(250000, 125000, usd), S.pzAtrasados({}, { moraCount: 12, moraUniforme: false, moraValorMes: 125000 }, usd), S.pzAtrasados({}, {}, usd, [c(13, 1), c(14), c(15), c(16)]),
+    S.pzCuotaHoy(Object.assign({}, prox, { venceHoy: false }), A), S.pzCuotaHoy(Object.assign({}, prox, { venceHoy: true }), A), S.pzInteresProx({ prox }, 0, A), S.pzInteresProx(irr, 30, A), S.pzInteresProx(irr, 46, A), S.pzInteresProx(irr, 0, A),
+    S.pzInteresProx({ prox: Object.assign({ cierre: true }, prox), cierreDias: 24 }, 0, A), S.pzInteresProx({ prox: null, tasaMensual: 12.5 }, 0, A),
+    S.pzDevengo({ dias: 114, congelados: 0, capital: 15000, interesDia: 50, abierto: 5700, neto: -2500, pendiente: 3200 }, M, true)];
+  const l = Object.assign({}, L(ID), { estado: 'Finalizado' });
+  S.generateReciboAbono(l, pays, { monto: 1000000, fecha: '2026-07-31', liquidar: true, pre: { liq: S.computeLiquidacion(L(ID), pays, {}) } });
+  const pdf = CAP.pdfs[CAP.pdfs.length - 1], i = pdf.html.indexOf('<tbody>', pdf.html.indexOf('Cómo se aplicó tu pago')) + 7, j = pdf.html.indexOf('</tbody>', i);
+  pdf.html = pdf.html.slice(0, i) + frases.map(f => '<tr><td>Interés<span class="rc-sub">' + (corto ? 'x' : f) + '</span></td><td class="n"><span class="r-i">' + usd(15000) + '</span></td></tr>').join('') + pdf.html.slice(j);
+} });
 // 2026-12-23: los papeles que se vuelven a generar desde el Historial. La marca va en la linea de la fecha y el
 // sello no suma alto, asi que cada uno ocupa las MISMAS hojas que su original —se toman los mas llenos de
 // arriba—, en los dos temas. Y en el de dos hojas, el sello tiene que salir en las dos.
@@ -373,7 +387,9 @@ for (const d of res.docs) {
 }
 { const alt = n => { const d = res.docs.find(x => x.doc === n); return d && d.alturas.map(a => a && a.max); }, largo = alt('liquidacion-un-renglon'), corto = alt('liquidacion-un-renglon-corto');
   R.check('estado de liquidación: las frases más largas del desglose caben en un renglón (todo queda a la misma altura que con una letra)',
-    !!largo && JSON.stringify(largo) === JSON.stringify(corto), { largo, corto }); }
+    !!largo && JSON.stringify(largo) === JSON.stringify(corto), { largo, corto });
+  const pzL = alt('paz-y-salvo-un-renglon'), pzC = alt('paz-y-salvo-un-renglon-corto');
+  R.check('Paz y salvo: sus frases más largas caben en un renglón', !!pzL && JSON.stringify(pzL) === JSON.stringify(pzC), { pzL, pzC }); }
 R.check('un documento que no se puede cargar rechaza la promesa', res.error && res.error.rechazo === true, res.error);
 R.eq('un documento que no se puede cargar tampoco deja la ventana oculta viva', res.error && res.error.ventanasVivas, 0);
 

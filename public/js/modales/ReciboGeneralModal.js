@@ -10,7 +10,7 @@
 import { h, useState } from '../core/react.js';
 import { Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { fmt, fmtD, fmtUSD, mayusIni } from '../core/format.js';
+import { fmt, fmtD, fmtUSD } from '../core/format.js';
 import { etiquetaInteresMes } from '../componentes/CheckInteresMes.js';
 import { detalleInteresProx } from '../core/dominio.js';
 import { generateReciboGeneral, modeloReciboGeneral, vigenciaGeneral } from '../pdf/recibo-general.js';
@@ -49,7 +49,7 @@ export function ReciboGeneralModal(props){
       h('input', { type: 'checkbox', checked: on, onChange: function(){ var o = Object.assign({}, marcas); o[m.l.id] = !on; setMarcas(o); } }),
       h('span', { className: 'rg-corr-t' },
         h('b', null, 'Crédito ' + (m.i + 1) + ' · ' + (m.mon.esUSD ? fmtUSD(m.l.montoOrigen) : fmt(m.l.montoOrigen)) + ' · ' + interesDe(L)),
-        h('small', null, mayusIni(detalleInteresProx(L))),
+        h('small', null, detalleInteresProx(L)),
         avisoHoy(m)),
       h('span', { className: 'rg-corr-v' }, '+ ' + M(m, m.mon.uni(m.mesPosible))));
   }
@@ -81,7 +81,7 @@ export function ReciboGeneralModal(props){
           ? h('span', null, h('b', null, 'Cobrar el interés de la próxima cuota de cada crédito'),
               h('small', null, 'Cada casilla dice su cuota y sus fechas. Solo es el interés: el capital ya está en "Debe hoy". Márcala solo si lo pactaste con el deudor.'))
           : h('span', null, h('b', null, 'Cobrar el ' + interesDe(conMes[0].L0) + (Mo.varios ? ' del crédito ' + (conMes[0].i + 1) : '')),
-              h('small', { className: 'rg-periodo' }, mayusIni(detalleInteresProx(conMes[0].L0))),
+              h('small', { className: 'rg-periodo' }, detalleInteresProx(conMes[0].L0)),
               avisoHoy(conMes[0]),
               h('small', null, 'Solo es el interés: el capital ya está en "Debe hoy". Márcala solo si lo pactaste con el deudor.')),
         h('span', { className: 'rg-corr-tot' }, '+ ' + Mo.monto(posT))),

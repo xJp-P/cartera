@@ -1316,10 +1316,10 @@ async function seccionM() {
   const lq = montar(X.LiquidarModal, propsS, [true, false, false, null]);      // [incluyeProxMes, liqSending, pdfBusy, dias]
   R.check('M4 la casilla: "Cobrar el interes de la cuota 1  + $ 92.379", con sus fechas, sus dias y que se cobra la semana completa',
     lq.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && lq.t.indexOf('+ ' + X.fmt(92379)) !== -1 &&
-    lq.t.indexOf('Del 28 jul al 4 ago · van 3 de 7 días') !== -1 &&
+    lq.t.indexOf('Cubre del 28 jul al 4 ago (van 3 de 7 días)') !== -1 &&
     lq.todo.indexOf('Se cobra la semana completa. Márcala solo si lo pactaste.') !== -1 && lq.todo.indexOf('en curso') === -1, lq.todo.slice(0, 600));
-  R.check('M4 el desglose: "Interes de la cuota 1", con sus fechas y por adelantado, y el total',
-    lq.t.indexOf('Interés de la cuota 1') !== -1 && lq.t.indexOf('Del 28 jul al 4 ago · van 3 de 7 días · por adelantado') !== -1 &&
+  R.check('M4 el desglose: "Interes de la cuota 1", por adelantado, y el total',
+    lq.todo.indexOf('Interés de la cuota 1 Se cobra completo por adelantado, según lo acordado') !== -1 &&
     lq.t.indexOf(X.fmt(K4 + 92379)) !== -1);
   boton(lq, /Confirmar liquidación/).props.onClick();
   await new Promise(r => setTimeout(r, 0));
@@ -1331,7 +1331,7 @@ async function seccionM() {
   const lqQ = montar(X.LiquidarModal, Object.assign({}, propsS, { loan: QUI, pays: buildSchedule(QUI) }), [true, false, false, null]);
   R.check('M4 quincenal: "Cobrar el interes de la cuota 1  + $ 200.000", van 3 de 14 dias, la quincena completa',
     lqQ.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && lqQ.t.indexOf('+ ' + X.fmt(200000)) !== -1 &&
-    lqQ.t.indexOf('Del 28 jul al 11 ago · van 3 de 14 días') !== -1 && lqQ.todo.indexOf('Se cobra la quincena completa.') !== -1, lqQ.todo.slice(0, 600));
+    lqQ.t.indexOf('Cubre del 28 jul al 11 ago (van 3 de 14 días)') !== -1 && lqQ.todo.indexOf('Se cobra la quincena completa.') !== -1, lqQ.todo.slice(0, 600));
   const cr = montar(X.CronogramaPdfModal, { loan: SEM, pays: buildSchedule(SEM), onClose: () => {} }, [true, false, null]);
   R.check('M4 el modal del cronograma: misma casilla y la misma cifra en el valor que va al PDF',
     cr.t.indexOf('Cobrar el interés de la cuota 1') !== -1 && cr.todo.indexOf('+ interés de la cuota 1 (del 28 jul al 4 ago) ' + X.fmt(92379)) !== -1, cr.todo.slice(0, 900));
@@ -1381,7 +1381,7 @@ async function seccionM() {
         const paz = pdfDe(() => X.generateReciboAbono(loanDe(S, id), tras, { monto: Lb.capitalPendiente, fecha: '2026-07-31', liquidar: true, intExtra: Lb.intExtra,
           pre: { saldo: K4, saldoCaja: K4, cuota: pDb[0].cuotaTotal, cuotas: pDb.length, intereses: 0, plazo: 8, liq: liqPre } }));
         R.check('M6 el Paz y Salvo rotula el interes como de la cuota 1, con sus fechas y por adelantado',
-          paz.indexOf('Interés de la cuota 1') !== -1 && paz.indexOf('28 jul al 4 ago') !== -1 && /por adelantado/.test(paz) &&
+          paz.indexOf('Interés de la cuota 1') !== -1 && paz.indexOf('Cubre del 28 jul al 4 ago y lo pagaste completo por adelantado, según lo acordado') !== -1 &&
           paz.indexOf('en curso') === -1 && paz.indexOf(X.fmt(K4 + interes)) !== -1, paz.length);
       }
     }
@@ -1485,7 +1485,7 @@ async function seccionI() {
 
   R.seccion('I3 — Liquidar deuda (modal REAL): el campo de dias');
   const confirmados = [];
-  const props = { loan, pays, datosPago: '', onConfirm: (id, monto, intExtra) => { confirmados.push({ id, monto, intExtra }); }, onClose: () => {} };
+  const props = { loan, pays, datosPago: '', onConfirm: (id, monto, intExtra, ex) => { confirmados.push({ id, monto, intExtra, ex }); }, onClose: () => {} };
   // Orden de useState en LiquidarModal: [incluyeProxMes, liqSending, pdfBusy, diasProxMes]
   const lq = montar(X.LiquidarModal, props, [true, false, false, 45]);
   const numero = lq.inputs.filter(n => n.props.type === 'number')[0];
@@ -1496,7 +1496,8 @@ async function seccionI() {
   R.check('I3 campo numerico de dias: vale 45, de 0 a 92', !!numero && numero.props.value === 45 && numero.props.min === 0 && numero.props.max === 92, numero && numero.props);
   R.check('I3 atajos "Hasta hoy (11)" y "Todo el periodo (92)"', !!boton(lq, /^Hasta hoy \(11\)$/) && !!boton(lq, /^Todo el periodo \(92\)$/));
   R.check('I3 el desglose dice cuantos dias y de que periodo',
-    lq.t.indexOf('Interés de la cuota 1') !== -1 && lq.t.indexOf('45 de 92 días · periodo del 20 jul al 20 oct · por adelantado') !== -1);
+    lq.todo.indexOf('Interés de la cuota 1 Cobra 45 de los 92 días del periodo, según lo acordado') !== -1 &&
+    lq.t.indexOf('Cobra 45 de los 92 días del periodo, que va del 20 jul al 20 oct') !== -1);
   R.check('I3 TOTAL A LIQUIDAR = capital + 45 dias', lq.t.indexOf(X.fmt(10750000)) !== -1);
   numero.props.onChange({ target: { value: '30' } });
   boton(lq, /^Todo el periodo/).props.onClick();
@@ -1506,6 +1507,13 @@ async function seccionI() {
   await new Promise(r => setTimeout(r, 0));
   R.check('I3 confirmar manda al backend el capital y el interes de los 45 dias', confirmados.length === 1 &&
     confirmados[0].monto === 10000000 && confirmados[0].intExtra === 750000, confirmados);
+  // El Paz y salvo tiene que decir cuantos dias se cobraron: los eligio el usuario en la ventana, asi que viajan.
+  const pazI = dias => { CAP.pdfs.length = 0; X.generateReciboAbono(Object.assign({}, loan, { estado: 'Finalizado' }), pays, { monto: 10000000, fecha: '2026-07-31', liquidar: true,
+    intExtra: 750000, diasProx: dias, pre: { liq: X.computeLiquidacion(loan, pays, {}) } }); return CAP.pdfs[0] ? CAP.pdfs[0].html : ''; };
+  R.check('I3 confirmar manda los dias y el Paz y salvo los nombra (45 de los 92)', confirmados[0].ex.diasProx === 45 &&
+    pazI(confirmados[0].ex.diasProx).indexOf('Cubre 45 de los 92 días del periodo, que va del 20 jul al 20 oct, según lo acordado') !== -1, confirmados[0].ex.diasProx);
+  R.check('I3 ANTI-TRIVIAL: sin el dato (un papel guardado antes) solo dice el periodo, sin inventar dias',
+    pazI(null).indexOf('Es interés del periodo que va del 20 jul al 20 oct y lo pagaste por adelantado, según lo acordado') !== -1);
   CAP.pdfs.length = 0;
   boton(lq, /Generar PDF de liquidación/).props.onClick();
   const est = CAP.pdfs[0] ? CAP.pdfs[0].html : '';
@@ -1819,7 +1827,7 @@ async function seccionJ() {
     /var moraCons=\(liquidar&&pre\.liq\)\?Math\.max\(0,Math\.round\(pre\.liq\.moraConsolidada\|\|0\)\)/.test(app));
   R.check('J5 la peticion de abono la suma al interes', /intExtra:\(intExtra\|\|0\)\+moraCons/.test(app));
   R.check('J5 al recibo se le pasa `intExtra` a secas: `pre.liq.total` ya la lleva dentro',
-    /liquidar:!!liquidar,intExtra:intExtra\|\|0,\s*condonacion:/.test(app));
+    /liquidar:!!liquidar,intExtra:intExtra\|\|0,diasProx:[^\n]*\s*condonacion:/.test(app));
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

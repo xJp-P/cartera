@@ -51,7 +51,7 @@ import { Ico } from '../componentes/iconos.js';
 import { cobrableTotal, pendientesTras, planCascada, proyeccionCobro } from '../core/cascada.js';
 import { generatePropuestaAbono } from '../pdf/propuesta-abono.js';
 import { _tasaPeriodo, aplicarCargaPreview, aplicarTransitoriaPreview, filasPreview, previewRecalculo } from '../core/calculo.js';
-import { fmt, fmtD, mayusIni, fmtNumInput, fmtUSD, parseDecimalInput, parseIntInput, parseNum } from '../core/format.js';
+import { fmt, fmtD, fmtNumInput, fmtUSD, parseDecimalInput, parseIntInput, parseNum } from '../core/format.js';
 import { h, useState } from '../core/react.js';
 import { _submitGuard, nowStr } from '../core/ui.js';
 import { estaCongelado, cierreDeCuota, computeLiquidacion, rotuloInteresProx, detalleInteresProx } from '../core/dominio.js';
@@ -93,7 +93,7 @@ export function CobroModal(props){
   var rotProx=Lp&&Lp.prox?rotuloInteresProx(Lp):'';
   // En un periodo irregular Liquidar deuda deja escoger los dias; aqui se cobra el interes ENTERO de esa
   // cuota, asi que se dicen sus fechas y cuantos dias van, no "11 de 46 días".
-  var detProx=rotProx?mayusIni(detalleInteresProx(Object.assign({},Lp,{periodoIrregular:false}))):'';
+  var detProx=rotProx?detalleInteresProx(Object.assign({},Lp,{periodoIrregular:false})):'';
   var unicaHoy=loan.modalidad==='Prestamo'||loan.modalidad==='Pago Unico';
   // "Cuota #9" o "Pago único" (una sola cuota).
   var nomCuota=function(p){ return unicaHoy?'Pago único':'Cuota #'+p.cuotaN; };
