@@ -394,22 +394,30 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
 
     R.eq(etq + ' UN solo movimiento en el Historial', x.nuevas, 1);
     const capital = x.L.total - 500000;
-    R.eq(etq + ' el Historial: lo que entro, como se reparte y lo condonado (en las mismas palabras que la ventana)', x.hist.mensaje,
+    R.check(etq + ' ANTI-VACIO: las cinco cuotas vencidas son seguidas', mora.every((p, i) => i === 0 || p.cuotaN === mora[i - 1].cuotaN + 1), mora.map(p => p.cuotaN));
+    // 2026-12-23 (Bug #108): el Historial dice de que cuotas se cobro el interes y cuales se condonaron.
+    R.eq(etq + ' el Historial: lo que entro, como se reparte, las cuotas cobradas y lo condonado (en las mismas palabras que la ventana)', x.hist.mensaje,
       'Liquidaste el préstamo de ' + x.antes.loan.nombre + ': entraron ' + pesos(x.L.total) + ' (capital ' + pesos(capital) +
-      ' + intereses ' + pesos(500000) + ') — condonaste ' + pesos(1000000) + ' de intereses (' +
-      X.lqDetalleCondonacion(x.plan, pesos) + ') — SALDADO');
-    R.check(etq + ' ANTI-VACIO: la frase de la ventana es la esperada', X.lqDetalleCondonacion(x.plan, pesos) === 'todo el interés de 3 cuotas y $100.000 de la cuota #' + mora[3].cuotaN);
+      ' + intereses ' + pesos(500000) + ') — cobraste los intereses vencidos de las cuotas #' + mora[3].cuotaN + ' y #' + mora[4].cuotaN +
+      ' — condonaste ' + pesos(1000000) + ' de intereses (' + X.lqDetalleCondonacion(x.plan, pesos) + ') — SALDADO');
+    R.eq(etq + ' la frase de la ventana nombra las cuotas condonadas', X.lqDetalleCondonacion(x.plan, pesos),
+      'todo el interés de las cuotas #' + mora[0].cuotaN + ' a #' + mora[2].cuotaN + ', y $100.000 de la cuota #' + mora[3].cuotaN);
+    const cobE1 = X.moraCobradaTrasCondonar(x.paysD, x.plan, INT_MORA);
+    R.eq(etq + ' las cuotas cobradas: la cuarta (lo que quedo) y la quinta', cobE1, [{ n: mora[3].cuotaN, parte: true }, { n: mora[4].cuotaN, parte: false }]);
 
     // El Paz y salvo de la app: `pre.liq` sobre el estado condonado y la condonacion aparte.
     FE.captura.pdfs.length = 0;
     const optsPaz = { monto: x.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0, observaciones: 'Liquidación total', pre: { liq: x.L } };
-    X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: 1000000, sub } }));
+    X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: 1000000, sub, cobradas: cobE1 } }));
     X.generateReciboAbono(x.despues.loan, x.despues.pays, optsPaz);
     const [paz, pazSin] = FE.captura.pdfs.map(p => plano(p.html));
     R.check(etq + ' Paz y salvo: titula con lo que entro', !!paz && /PAZ Y SALVO/.test(paz) && paz.indexOf('Recibimos tu pago ' + fmtP(x.L.total)) !== -1, paz && paz.slice(0, 500));
-    R.check(etq + ' Paz y salvo: nombra lo condonado fuera del total recibido',
-      paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(1000000)) !== -1 && paz.indexOf('no están en el total recibido') !== -1 &&
-      paz.indexOf('lo que quedó tras la condonación') !== -1);
+    R.check(etq + ' Paz y salvo: nombra lo condonado fuera del total recibido, con las cuotas',
+      paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(1000000) + ' · ' + plano(sub)) !== -1 && paz.indexOf('no están en el total recibido') !== -1,
+      paz.slice(0, 1600));
+    R.check(etq + ' Paz y salvo: los intereses cubiertos son los de las cuotas cobradas, y de la cuarta lo que quedo',
+      paz.indexOf('Intereses atrasados cubiertos 2 cuotas vencidas (#' + mora[3].cuotaN + ' y #' + mora[4].cuotaN + ') · de la #' + mora[3].cuotaN +
+        ', lo que quedó tras la condonación ' + fmtP(500000)) !== -1, paz.slice(0, 1600));
     R.check(etq + ' ANTI-TRIVIAL: sin la condonacion el Paz y salvo no la nombra', !!pazSin && pazSin.indexOf('condonados por acuerdo') === -1);
 
     // Un solo Deshacer devuelve todo: la condonacion y la liquidacion.
@@ -514,6 +522,64 @@ const agregado = (S, id) => leer(S, d => JSON.stringify({
     R.check(etq + ' el Historial nombra lo condonado del interes acumulado',
       x.hist.mensaje.indexOf(' — condonaste ' + pesos(mitad) + ' de intereses (del interés acumulado) — SALDADO') !== -1, x.hist.mensaje);
     await deshacer(etq, S, DIARIO, x);
+  });
+
+  // ── E5 — el caso que vio el PO (2026-12-17, Bug #108) ─────────────────────
+  // Capital + intereses con cinco cuotas vencidas y todo el interes de las TRES MAS NUEVAS condonado. En
+  // C+I una cuota condonada entera sigue En Mora (con su capital) e interes 0, y el Paz y salvo contaba
+  // las cinco: «5 cuotas vencidas · lo que quedó tras la condonación» por el interes de solo dos. Y ni el
+  // papel ni el Historial decian que cuotas se condonaron.
+  const util = require('../backend/core/util');
+  for (const ns of [[], [5], [4, 5], [4, 5, 6], [2, 6, 7, 8, 10], [9, 1, 3, 2], [3, 3, 4], [1, 2, 4, 5]]) {
+    R.eq('E5 la lista de cuotas sale igual en la ventana y en el Historial: ' + JSON.stringify(ns), X.listaCuotas(ns), util.listaCuotas(ns));
+  }
+  R.eq('E5 ANTI-VACIO: tres o mas seguidas van en rango, dos seguidas no', X.listaCuotas([2, 6, 7, 8, 10, 11]), '#2, #6 a #8, #10 y #11');
+  INSTANTE_FIJO = new RelojReal(2026, 11, 31, 12, 0, 0); HOY = '2026-12-31';
+  await conCopia('E5', async S => {
+    const etq = 'E5 capital + intereses, cinco vencidas y todo el interes de las tres mas nuevas';
+    const e0 = await estado(S, CI_MORA);
+    const mora = e0.pays.filter(p => p.estadoPago === 'En Mora' && !esAbono(p)).sort((a, b) => a.cuotaN - b.cuotaN);
+    R.check(etq + ' ANTI-VACIO: cinco cuotas vencidas seguidas, con interes y capital',
+      mora.length === 5 && mora.every((p, i) => p.interesPeriodo > 0 && p.abonoCapital > 0 && (i === 0 || p.cuotaN === mora[i - 1].cuotaN + 1)),
+      mora.map(p => [p.cuotaN, p.estadoPago, p.interesPeriodo]));
+    const viejas = mora.slice(0, 2), nuevas = mora.slice(2);
+    const x = await liquidarCond(S, CI_MORA, { cuotas: nuevas.map(p => p.id) });
+    R.eq(etq + ' se condona todo el interes de las tres', x.condonado, nuevas.reduce((s, p) => s + Math.round(p.interesPeriodo), 0));
+    propiedades(etq, S, CI_MORA, x);
+    const cob = X.moraCobradaTrasCondonar(x.paysD, x.plan, CI_MORA);
+    R.check(etq + ' ANTI-VACIO (el defecto): tras condonar siguen vencidas las cinco, pero solo dos con interes',
+      x.L.moraCount === 5 && x.L.intMora === viejas.reduce((s, p) => s + Math.round(p.interesPeriodo), 0), [x.L.moraCount, x.L.intMora]);
+    R.eq(etq + ' las cuotas cobradas son las dos mas viejas, enteras', cob, viejas.map(p => ({ n: p.cuotaN, parte: false })));
+    const frase = 'todo el interés de las cuotas #' + nuevas[0].cuotaN + ' a #' + nuevas[2].cuotaN;
+    R.eq(etq + ' la ventana nombra las cuotas condonadas', X.lqDetalleCondonacion(x.plan, pesos), frase);
+    R.eq(etq + ' UN solo movimiento en el Historial', x.nuevas, 1);
+    R.eq(etq + ' el Historial: las cuotas cobradas y las condonadas, por su numero', x.hist.mensaje,
+      'Liquidaste el préstamo de ' + x.antes.loan.nombre + ': entraron ' + pesos(x.L.total) + ' (capital ' + pesos(x.L.total - x.L.intMora) +
+      ' + intereses ' + pesos(x.L.intMora) + ') — cobraste los intereses vencidos de las cuotas #' + viejas[0].cuotaN + ' y #' + viejas[1].cuotaN +
+      ' — condonaste ' + pesos(x.condonado) + ' de intereses (' + frase + ') — SALDADO');
+
+    // El Estado de liquidacion que se manda ANTES: la linea de lo condonado nombra las cuotas.
+    const sub = X.lqDetalleCondonacion(x.plan, X.fmt);
+    const por = {}; x.plan.filas.forEach(f => { if (f.condonar > 0) por[f.p.id] = f.condonar; });
+    FE.captura.pdfs.length = 0;
+    X.generateEstadoLiquidacion(x.loanD, x.paysD, '', { hasta: HOY, condonacion: { condonado: x.condonado, sub, L0: x.L0, paysAntes: x.antes.pays, por } });
+    const lq = plano(FE.captura.pdfs[0].html);
+    R.check(etq + ' Estado de liquidacion: la linea de lo condonado nombra las cuotas', lq.indexOf(frase + ' · no se cobran') !== -1, lq.slice(0, 1600));
+
+    // El Paz y salvo: cuenta y nombra las cuotas cobradas; lo condonado aparte, tambien por su numero.
+    FE.captura.pdfs.length = 0;
+    const optsPaz = { monto: x.L.capitalPendiente, fecha: HOY, liquidar: true, intExtra: 0, observaciones: 'Liquidación total', pre: { liq: x.L } };
+    X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: x.condonado, sub, cobradas: cob } }));
+    X.generateReciboAbono(x.despues.loan, x.despues.pays, Object.assign({}, optsPaz, { condonacion: { condonado: x.condonado, sub } }));
+    const [paz, pazSinCuotas] = FE.captura.pdfs.map(p => plano(p.html));
+    R.check(etq + ' Paz y salvo: «2 cuotas vencidas (#a y #b)» con el interes de esas dos, sin «lo que quedó» (no se condonaron)',
+      paz.indexOf('Intereses atrasados cubiertos 2 cuotas vencidas (#' + viejas[0].cuotaN + ' y #' + viejas[1].cuotaN + ') ' + fmtP(x.L.intMora)) !== -1 &&
+      paz.indexOf('5 cuotas vencidas') === -1, paz.slice(0, 1600));
+    R.check(etq + ' Paz y salvo: lo condonado, con las cuotas', paz.indexOf('Intereses condonados por acuerdo: ' + fmtP(x.condonado) + ' · ' + frase) !== -1,
+      paz.slice(0, 1600));
+    R.check(etq + ' ANTI-TRIVIAL: sin las cuotas cobradas el papel vuelve a decir «5 cuotas vencidas» (el defecto)',
+      pazSinCuotas.indexOf('5 cuotas vencidas · lo que quedó tras la condonación') !== -1);
+    await deshacer(etq, S, CI_MORA, x);
   });
 
   // ── F — la cuota que vence hoy ────────────────────────────────────────────

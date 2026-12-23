@@ -42,7 +42,7 @@ const express = require('express');
 const { esAbono, esCuotaRegular } = require('../core/ids');
 const { diasEntre, sumarDias, interesPeriodoParcial, cargaDeCuota, congelamientosDe, congeladoAbierto,
   primeraCongelada, textoCierre, inicioCuenta, interesDeTramo, esQuincenaCal } = require('../core/engine');
-const { nfc, pesosLog, usdLog } = require('../core/util');
+const { nfc, pesosLog, usdLog, listaCuotas } = require('../core/util');
 
 module.exports = function crearRutasLoans(ctx) {
   const {
@@ -781,7 +781,13 @@ module.exports = function crearRutasLoans(ctx) {
     // se condono en el mismo paso (que no es caja).
     if (liquidar) {
       const intHoy = intRemHoy + abonoInt;
+      // Con una condonacion, de que cuotas vencidas SI se cobro el interes (2026-12-23, Bug #108): las que
+      // siguen En Mora con interes tras condonar en memoria. Una de C+I condonada entera sigue En Mora con
+      // interes 0, asi que no cuenta.
+      const cobradas = cond ? allPays.filter(p => p.estadoPago === 'En Mora' && !esAbono(p) && Math.round(p.interesPeriodo || 0) > 0)
+        .map(p => p.cuotaN) : [];
       logBase = 'Liquidaste el préstamo de ' + loan.nombre + ': entraron ' + plata(entraron) + repartoLiquidacion(loan, entraron, intHoy) +
+        (cobradas.length ? ' — cobraste los intereses vencidos de ' + (cobradas.length === 1 ? 'la cuota ' : 'las cuotas ') + listaCuotas(cobradas) : '') +
         (cond ? ' — condonaste ' + plata(cond.condonado) + ' de intereses (' + fraseCondonacion(cond.filas, plata) + ')' : '') +
         ' — SALDADO';
     }
@@ -1543,12 +1549,17 @@ module.exports = function crearRutasLoans(ctx) {
       (nota ? ' — ' + nota : '');
     return f.previa ? (f.previa + ' | ' + marca) : marca;
   }
-  // El reparto dicho en una frase, como la ventana de Liquidar deuda (`detalleCondonacion`):
-  // "todo el interés de 3 cuotas y $100.000 de la cuota #7".
+  // El reparto dicho en una frase, como la ventana de Liquidar deuda (`lqDetalleCondonacion`):
+  // "todo el interés de las cuotas #4 a #6, y $100.000 de la cuota #7". Desde el 2026-12-23 (Bug #108)
+  // nombra las cuotas: antes decia "de 3 cuotas" y no se sabia cuales.
   function fraseCondonacion(filas, plata) {
     const comp = filas.filter(f => !f.parcial), parte = filas.filter(f => f.parcial);
-    let t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota #' + comp[0].cuotaN : comp.length + ' cuotas') : '';
-    parte.forEach((f, i) => { t += (t ? (i === parte.length - 1 ? ' y ' : ', ') : '') + plata(f.condonar) + ' de la cuota #' + f.cuotaN; });
+    let t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota ' : 'las cuotas ') + listaCuotas(comp.map(f => f.cuotaN)) : '';
+    const partes = parte.map(f => plata(f.condonar) + ' de la cuota #' + f.cuotaN);
+    if (partes.length) {
+      const pt = partes.length < 2 ? partes[0] : partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1];
+      t += t ? (partes.length >= 2 ? ', ' : comp.length >= 2 ? ', y ' : ' y ') + pt : pt;
+    }
     return t;
   }
   // "(capital X + intereses Y)" de lo que entro al liquidar. En dolares el capital se reconcilia en la

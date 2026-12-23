@@ -746,6 +746,40 @@ export function planCondonacion(cuotas, monto) {
   return { total: total, condonado: error ? 0 : objetivo, filas: filas, error: error };
 }
 
+// Numeros de cuota dichos en palabras (2026-12-23, Bug #108): "#4", "#4 y #5", "#4, #6 y #9"; tres o mas
+// seguidas van en rango: "#6 a #8", "#2, #6 a #8 y #10". La usan la frase de lo condonado (ventana de
+// Liquidar deuda, Estado de liquidacion y Paz y salvo) y las cuotas cobradas del Paz y salvo. Su espejo
+// del servidor es `listaCuotas` (backend/core/util.js), para el Historial; la suite `liquidar` E los ata.
+export function listaCuotas(nums) {
+  var ns = [];
+  (nums || []).forEach(function (n) { n = +n; if (isFinite(n) && ns.indexOf(n) === -1) ns.push(n); });
+  ns.sort(function (a, b) { return a - b; });
+  var piezas = [];
+  for (var i = 0; i < ns.length;) {
+    var j = i;
+    while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+    if (j - i >= 2) piezas.push('#' + ns[i] + ' a #' + ns[j]);
+    else for (var k = i; k <= j; k++) piezas.push('#' + ns[k]);
+    i = j + 1;
+  }
+  return piezas.length < 2 ? piezas.join('') : piezas.slice(0, -1).join(', ') + ' y ' + piezas[piezas.length - 1];
+}
+
+// Las cuotas vencidas cuyo interes SI se cobra al liquidar con una condonacion (2026-12-23, Bug #108): las
+// que siguen En Mora con interes en el estado YA condonado (`pays` = `aplicarCondonacion(...)`). En «Solo
+// intereses» una cuota condonada entera queda Pagada, pero en C+I sigue En Mora con interes 0: contarla
+// era lo que hacia decir al Paz y salvo «5 cuotas vencidas» por el interes de 2. `parte`: a esa cuota se
+// le condono una parte y se cobra lo que quedo.
+export function moraCobradaTrasCondonar(pays, plan, loanId) {
+  var por = {};
+  ((plan && plan.filas) || []).forEach(function (f) { if (f.condonar > 0) por[f.p.id] = true; });
+  return (pays || []).filter(function (p) {
+    return String(p.prestamoId) === String(loanId) && p.estadoPago === 'En Mora' && !esAbono(p) && Math.round(+p.interesPeriodo || 0) > 0;
+  }).sort(function (a, b) {
+    return String(a.fechaPago).localeCompare(String(b.fechaPago)) || ((a.cuotaN || 0) - (b.cuotaN || 0));
+  }).map(function (p) { return { n: p.cuotaN, parte: !!por[p.id] }; });
+}
+
 // El plan aplicado a una COPIA de las cuotas: el "despues" que muestra el modal, sin escribir nada.
 export function aplicarCondonacion(pays, plan) {
   var por = {};

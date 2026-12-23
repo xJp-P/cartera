@@ -771,12 +771,19 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     R.check('H3 confirmar manda el total que se ve y la condonacion (monto y cuotas marcadas)',
       !!ex && ex.esperado === total && ex.condonar.monto === 1000000 && ex.condonar.cuotas.length === moraI.length &&
       ex.condonacion.condonado === 1000000, ex && { esperado: ex.esperado, condonar: ex.condonar });
+    // 2026-12-23 (Bug #108): tambien las cuotas cuyo interes SI entra hoy (la cuarta, lo que quedo, y las
+    // que el monto no alcanzo), para que el Paz y salvo las nombre; y la frase nombra las condonadas.
+    const ordI = moraI.slice().sort((a, b) => String(a.fechaPago).localeCompare(String(b.fechaPago)) || a.cuotaN - b.cuotaN);
+    R.eq('H3 confirmar manda las cuotas cobradas: la cuarta en parte y las que no alcanzo el monto', ex && ex.condonacion.cobradas,
+      ordI.slice(3).map((p, i) => ({ n: p.cuotaN, parte: i === 0 })));
+    R.check('H3 la frase de lo condonado nombra las cuotas', !!ex && ex.condonacion.sub.indexOf('todo el interés de las cuotas #' + ordI[0].cuotaN) === 0 &&
+      ex.condonacion.sub.indexOf('de la cuota #' + ordI[3].cuotaN) !== -1, ex && ex.condonacion.sub);
     // El cable de App (estatico: el arnes no monta App): la peticion lleva lo que la ventana mando, y el
     // Paz y salvo titula con el estado ya condonado y nombra la condonacion aparte.
     const appJs = leer('public/js/app.js');
     R.check('H3 App manda `esperado` y `condonar` al liquidar, y el Paz y salvo usa el estado condonado',
       /cuerpo\.esperado=Math\.round\(liqExtra\.esperado\)/.test(appJs) && /cuerpo\.condonar=liqExtra\.condonar/.test(appJs) &&
-      /if\(cn\) pre\.liq=computeLiquidacion\(cn\.loanD,/.test(appJs) && /condonacion:cn\?\{condonado:cn\.condonado,sub:cn\.sub\}:null/.test(appJs) &&
+      /if\(cn\) pre\.liq=computeLiquidacion\(cn\.loanD,/.test(appJs) && /condonacion:cn\?\{condonado:cn\.condonado,sub:cn\.sub,cobradas:cn\.cobradas\}:null/.test(appJs) &&
       /registrarAbono\(loanId,monto,nowStr\(\),obs,0,true,null,null,undefined,intExtra,0,liqExtra\)/.test(appJs));
     const excede = liq(L(INT_MORA), true, '99.999.999');
     R.check('H3 un monto mayor que lo condonable: el aviso y confirmar apagado',

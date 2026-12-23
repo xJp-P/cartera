@@ -7,7 +7,7 @@
 
 import { Fld, Modal } from '../componentes/base.js';
 import { Ico } from '../componentes/iconos.js';
-import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, esDiario, estadoDiario, diasEntre, textoDevengo, DV_PESOS, moraDetalle } from '../core/dominio.js';
+import { computeLiquidacion, detalleInteresProx, interesProxTxt, rotuloInteresHoy, detalleInteresHoy, planCondonacion, aplicarCondonacion, listaCuotas, moraCobradaTrasCondonar, esDiario, estadoDiario, diasEntre, textoDevengo, DV_PESOS, moraDetalle } from '../core/dominio.js';
 import { copToUsd, fmt, fmtD, mayusIni, fmtNumInput, parseNum, parseDecimalInput } from '../core/format.js';
 import { opModalidad } from '../core/operacion.js';
 import { esAbono } from '../core/ids.js';
@@ -18,12 +18,17 @@ import { CheckInteresMes, etiquetaInteresMes } from '../componentes/CheckInteres
 import { usdLinea } from '../componentes/CifraUSD.js';
 
 // El reparto de una condonacion dicho en una frase, igual que el Historial (`fraseCondonacion` en
-// backend/routes/loans.js): "todo el interés de 3 cuotas y $100.000 de la cuota #7".
+// backend/routes/loans.js): "todo el interés de las cuotas #4 a #6, y $100.000 de la cuota #7". Desde el
+// 2026-12-23 (Bug #108) nombra las cuotas: antes decia "de 3 cuotas" y no se sabia cuales.
 export function lqDetalleCondonacion(plan, money) {
   var fil = plan.filas.filter(function (f) { return f.condonar > 0; });
   var comp = fil.filter(function (f) { return !f.parcial; }), parte = fil.filter(function (f) { return f.parcial; });
-  var t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota #' + comp[0].p.cuotaN : comp.length + ' cuotas') : '';
-  parte.forEach(function (f, i) { t += (t ? (i === parte.length - 1 ? ' y ' : ', ') : '') + money(f.condonar) + ' de la cuota #' + f.p.cuotaN; });
+  var t = comp.length ? 'todo el interés de ' + (comp.length === 1 ? 'la cuota ' : 'las cuotas ') + listaCuotas(comp.map(function (f) { return f.p.cuotaN; })) : '';
+  var partes = parte.map(function (f) { return money(f.condonar) + ' de la cuota #' + f.p.cuotaN; });
+  if (partes.length) {
+    var pt = partes.length < 2 ? partes[0] : partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1];
+    t += t ? (partes.length >= 2 ? ', ' : comp.length >= 2 ? ', y ' : ' y ') + pt : pt;
+  }
   return t;
 }
 
@@ -96,8 +101,10 @@ export function LiquidarModal(props){
   var porId={}; if(plan) plan.filas.forEach(function(f){porId[f.p.id]=f;});
   var subCond=diario?'Del interés acumulado':(plan?lqDetalleCondonacion(plan,money):'');
   // Lo que viaja con la confirmacion y al PDF: lo que el servidor tiene que repetir y lo que los papeles nombran.
+  // `cobradas` (2026-12-23, Bug #108): las cuotas vencidas cuyo interes SI entra hoy; el Paz y salvo las nombra.
   var condonacion=condonado>0?{condonado:L0.total-L.total,sub:subCond,L0:L0,loanD:loanD,paysD:paysD,paysAntes:pays,
-    por:plan?plan.filas.reduce(function(o,f){if(f.condonar>0)o[f.p.id]=f.condonar;return o;},{}):{}}:null;
+    por:plan?plan.filas.reduce(function(o,f){if(f.condonar>0)o[f.p.id]=f.condonar;return o;},{}):{},
+    cobradas:plan?moraCobradaTrasCondonar(paysD,plan,cLoan.id):null}:null;
 
   var aplicaInteres=L.aplicaInteres;
   // El interes opcional se nombra por su cuota (ver `etiquetaInteresMes`).

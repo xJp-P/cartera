@@ -30,14 +30,14 @@
 
 import { fmt, fmtUSD, fmtD } from '../core/format.js';
 import { nowStr } from '../core/ui.js';
-import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy, textoDevengo, moraDetalle } from '../core/dominio.js';
+import { saldoConCaja, esDiario, rotuloInteresProx, detalleInteresProx, rotuloInteresHoy, detalleInteresHoy, textoDevengo, moraDetalle, listaCuotas } from '../core/dominio.js';
 import { esAbono } from '../core/ids.js';
 import { opModalidad } from '../core/operacion.js';
 import { nombrePdf, prestamoArchivo } from './nombres.js';
 import { rbCss, rbPaleta, rbCabecera, rbLarga, rbEsc, rbCampoValido, rbPrimerNombre, rbIniciales, rbMoneda,
          rbEmitir, RB_ICONO_OK, RB_ICONO_TIP, RB_MARCO_ABRE, RB_MARCO_CIERRA, rbPazYSalvo, RB_PAZ_CSS } from './recibo-estilo.js';
 
-// opts = { monto, montoUSD, fecha, pre: { liq }, liquidar, intExtra, condonacion: { condonado, sub } }
+// opts = { monto, montoUSD, fecha, pre: { liq }, liquidar, intExtra, condonacion: { condonado, sub, cobradas } }
 export function generateReciboAbono(loan, allPays, opts) {
   opts = opts || {};
   if (!loan) return;
@@ -83,7 +83,18 @@ export function generateReciboAbono(loan, allPays, opts) {
   var uCap = uTotal - uMora - uMoraC - uCarga - uExtra - uDev + uPart - hoyL.reduce(function(s, x){ return s + x.u; }, 0);
   filas.push({ c: 'Aplicado a capital', sub: fmtUni(uOrig) + ' prestados − ' + fmtUni(Math.max(0, uOrig - uCap)) + ' ya amortizados', u: uCap, cls: 'r-k' });
   if (uMora > 0) filas.push({ c: 'Intereses atrasados cubiertos', cls: 'r-i', u: uMora,
-    sub: (function(){ var md = moraDetalle(loan, liq, function(v){ return fmtUni(uni(v)); });
+    sub: (function(){
+      // Con una condonacion (2026-12-23, Bug #108): las cuotas cuyo interes SI se cobro, por su numero. Antes
+      // contaba todas las que seguian vencidas, tambien las de C+I condonadas enteras (En Mora con interes 0):
+      // «5 cuotas vencidas» por el interes de 2. A la que se le condono una parte, «lo que quedó».
+      var cob = CN && CN.cobradas;
+      if (cob && cob.length) {
+        var partes = cob.filter(function(x){ return x.parte; });
+        return cob.length + (cob.length === 1 ? ' cuota vencida' : ' cuotas vencidas') + ' (' + listaCuotas(cob.map(function(x){ return x.n; })) + ')' +
+          (!partes.length ? '' : ' · ' + (partes.length === cob.length ? '' : 'de ' + (partes.length === 1 ? 'la ' : 'las ') +
+            listaCuotas(partes.map(function(x){ return x.n; })) + ', ') + 'lo que quedó tras la condonación');
+      }
+      var md = moraDetalle(loan, liq, function(v){ return fmtUni(uni(v)); });
       return md.cuotas + ' · ' + (CN ? 'lo que quedó tras la condonación' : md.valor); })() });
   if (uMoraC > 0) filas.push({ c: 'Intereses atrasados consolidados', cls: 'r-i', u: uMoraC,
     sub: 'vencidos antes del cambio de día de cobro · estaban dentro de la cuota del ' + fmtD(liq.moraConsolidadaFecha) });

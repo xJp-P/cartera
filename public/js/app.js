@@ -606,7 +606,7 @@ function App(){
             // `intExtra` (el mes en curso del checkbox) se persiste como `interesPeriodo` del
             // abono, asi que es caja real: sin el, el hero de la liquidacion se quedaria corto.
             if(fl&&genRecibo!==false) generateReciboAbono(fl,fp,{monto:monto,montoUSD:montoUSD,fecha:fecha,observaciones:obs,pre:pre,recalcMode:recalcMode,liquidar:!!liquidar,intExtra:intExtra||0,
-              condonacion:cn?{condonado:cn.condonado,sub:cn.sub}:null});
+              condonacion:cn?{condonado:cn.condonado,sub:cn.sub,cobradas:cn.cobradas}:null});
           }catch(e){}
         });
       });

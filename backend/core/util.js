@@ -49,4 +49,20 @@ function usdLog(x) {
   return 'USD $' + (Math.round((+x || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-module.exports = { hoyStr, ahoraLocal, genId, nfc, pesosLog, usdLog };
+// Numeros de cuota dichos en palabras (2026-12-23, Bug #108), para el Historial: "#4", "#4 y #5", "#4, #6 y
+// #9"; tres o mas seguidas, en rango ("#6 a #8"). Espejo de `listaCuotas` (public/js/core/dominio.js), que
+// dice lo mismo en la ventana y en los papeles; la suite `liquidar` E los ata.
+function listaCuotas(nums) {
+  const ns = [...new Set((nums || []).map(Number).filter(n => isFinite(n)))].sort((a, b) => a - b);
+  const piezas = [];
+  for (let i = 0; i < ns.length;) {
+    let j = i;
+    while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+    if (j - i >= 2) piezas.push('#' + ns[i] + ' a #' + ns[j]);
+    else for (let k = i; k <= j; k++) piezas.push('#' + ns[k]);
+    i = j + 1;
+  }
+  return piezas.length < 2 ? piezas.join('') : piezas.slice(0, -1).join(', ') + ' y ' + piezas[piezas.length - 1];
+}
+
+module.exports = { hoyStr, ahoraLocal, genId, nfc, pesosLog, usdLog, listaCuotas };
