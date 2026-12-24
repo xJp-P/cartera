@@ -29,7 +29,12 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",
-      "artifactName": "Instalador-Windows-${version}.${ext}"
+      "artifactName": "Instalador-Windows-${version}.${ext}",
+      "electronLanguages": [
+        "es",
+        "es-419",
+        "en-US"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -64,23 +69,10 @@
     "files": [
       "desktop/**/*",
       "backend/**/*",
-      "public/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": ".",
-        "to": ".",
-        "filter": [
-          "!cartera.db",
-          "!node_modules",
-          "!dist",
-          "!.git",
-          "!.claude",
-          "!.github",
-          "!tests",
-          "!CLAUDE.md"
-        ]
-      }
+      "public/**/*",
+      "!node_modules/better-sqlite3/{deps,src}/**/*",
+      "!node_modules/{react,react-dom}/cjs/**/*",
+      "!node_modules/{react,react-dom}/umd/!(react.production.min.js|react-dom.production.min.js)"
     ]
   }
 }
