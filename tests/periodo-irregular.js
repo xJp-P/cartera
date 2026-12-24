@@ -736,11 +736,10 @@ async function seccionG() {
     R.seccion('G3 — Intereses con tiempo muerto');
     const L3 = await crear(S, { nombre: 'G3', montoOrigen: 5000000, montoCOP: 5000000, tasaMensual: 4, plazoMeses: 0, modalidad: 'Intereses',
       fechaInicio: '2026-07-20', diaPago: 20, primerPago: '2026-10-20', primerPeriodo: 'proporcional' });
-    await pedir(S, 'GET', '/api/payments');   // auto-extend + auto-mora, como la app
     const f3 = filasDe(S, L3);
     R.check('G3 cuota 1 el 20-oct con 92 dias (613.333); la 2 el 20-nov con 200.000',
       f3[0].fechaPago === '2026-10-20' && f3[0].interesPeriodo === 613333 && f3[1].fechaPago === '2026-11-20' && f3[1].interesPeriodo === 200000, f3.map(clave));
-    R.check('G3 el auto-extend no la toca y sigue habiendo al menos 3 cuotas futuras',
+    R.check('G3 y nace con al menos 3 cuotas por venir',
       f3.filter(p => p.fechaPago > '2026-07-31' && p.estadoPago === 'Pendiente').length >= 3);
 
     R.seccion('G4 — la fecha regular explicita == no elegir fecha');
@@ -2176,7 +2175,7 @@ async function seccionN() {
   R.check('N3 ANTI-VACIO: hay regulares, con dias de sobra, cortos y dias 31 (rechazados)',
     conteo.regular >= 5 && conteo.gracia >= 300 && conteo.sinGracia >= 5 && d31 >= 3, { conteo, d31 });
 
-  const S = await arrancar(bdVacia('periodo-irregular-n'));
+  let S = await arrancar(bdVacia('periodo-irregular-n'));
   try {
     R.seccion('N4 — el server: un quincenal nuevo nace de calendario; uno viejo conserva sus 14 dias');
     const BQ = { montoOrigen: 2000000, montoCOP: 2000000, tasaMensual: 10, plazoMeses: 6, modalidad: 'Capital + Intereses',
@@ -2217,7 +2216,7 @@ async function seccionN() {
     R.seccion('N6 — un quincenal de solo intereses: la extension automatica sigue el calendario');
     const idI = await crear(S, Object.assign({ nombre: 'N6' }, BQ, { modalidad: 'Intereses', plazoMeses: 0, fechaInicio: '2026-06-10', diaPago: 10 }));
     escribir(S.dbPath, d => d.prepare("DELETE FROM payments WHERE prestamoId = ? AND cuotaN > 2").run(idI));
-    await pedir(S, 'GET', '/api/payments');
+    await cerrar(S); S = await arrancar(S.dbPath);   // las cuotas automaticas se generan al abrir la app, no al leer
     const fi = filasDe(S, idI);
     R.check('N6 las cuotas caen el 10 y el 25 y quedan 3 por venir despues de hoy',
       fi.every(p => /-(10|25)$/.test(p.fechaPago)) && fi.filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > '2026-07-31').length === 3 &&

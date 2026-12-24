@@ -30,6 +30,7 @@ import { h, useState, useEffect, useMemo, useCallback, createRoot } from './core
 import { API, setErrorHandler } from './core/api.js';
 import { fmt, fmtD } from './core/format.js';
 import { properCase, nowStr, addDays } from './core/ui.js';
+import { vigilarDia } from './core/reloj.js';
 import { cobrosDe, imputarCobros, pendCuota, computeLiquidacion, gananciaDe, ratioCapitalizado, preguntaInteresMes, rotuloInteresHoy, previoCobro, pasoDePago } from './core/dominio.js';
 import { Ico } from './componentes/iconos.js';
 import { generateCronogramaPDF } from './pdf/cronograma.js';
@@ -232,16 +233,25 @@ function App(){
     },2000);
   }
 
+  // El dia en que se pidio lo que esta en pantalla. Se toma al PEDIR, no al recibir: una carga que cruza la
+  // medianoche cuenta como de ayer y se repite.
+  var diaDatos=React.useRef(null);
   var reload=useCallback(function(){
+    var dia=nowStr();
     return Promise.all([API.get('/api/loans'),API.get('/api/payments'),API.get('/api/config')])
       .then(function(res){
         if(res[0]) setLoans(res[0]);
         if(res[1]) setPays(res[1]);
         if(res[2]) setCfg(res[2]);
+        if(res[0]&&res[1]) diaDatos.current=dia;
         setLoading(false);
         return res; // v1.17.0: expone los datos frescos (el Recibo de Abono los necesita)
       });
   },[]);
+  // Bug #112 — con la app abierta de un dia para otro, los datos se vuelven a pedir solos (core/reloj.js).
+  useEffect(function(){
+    return vigilarDia(function(){ return diaDatos.current!==null&&diaDatos.current!==nowStr(); },reload);
+  },[reload]);
 
   // Guarda pares clave/valor en config (PUT /api/config) y refresca el estado local.
   var saveConfig=useCallback(function(patch){

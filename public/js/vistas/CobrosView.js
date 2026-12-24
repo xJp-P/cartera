@@ -72,7 +72,7 @@ export function CobrosView(props){
   var _t = useState(props.tramo || 'todo'); var tramo = _t[0], setTramo = _t[1];
   var _q = useState(''); var q = _q[0], setQ = _q[1];
   var _s = useState(null); var sel = _s[0], setSel = _s[1];
-  var _mes = useState(hoy.slice(0, 7)); var mes = _mes[0], setMes = _mes[1];
+  var _mes = useState(null); var mes = _mes[0] || hoy.slice(0, 7), setMes = _mes[1];   // null = el mes en curso, tambien si cambia con la app abierta
   var _w = useState(window.innerWidth); var ancho = _w[0], setAncho = _w[1];
   var _d = useState(false); var verDespues = _d[0], setVerDespues = _d[1];
   // Creditos con 2+ cuotas vencidas: plegados por defecto (decision del PO). { loanId: true } = abierto.

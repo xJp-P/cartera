@@ -38,7 +38,7 @@
 //      con el paso del tiempo. Se normaliza todo estado != 'Pagado' a "<PEND_AUTO>"
 //      y, aparte, se AFIRMA EN VIVO la regla (toda cuota vencida no pagada esta En
 //      Mora). El golden queda estable entre dias y la regla igual queda blindada.
-//   4. AUTO-EXTEND de la modalidad 'Intereses': GET /api/payments genera cuotas
+//   4. AUTO-EXTEND de la modalidad 'Intereses': al abrir, la app genera cuotas
 //      futuras segun la fecha de hoy, asi que su numero crece con el tiempo. Esas
 //      filas (Intereses + no pagadas + fechaPago > hoy) salen del cuerpo del golden y
 //      se resumen como el contrato observable ">=3 pendientes futuras" por prestamo.
@@ -304,8 +304,11 @@ async function faseLectura() {
     const pays = rPays.json || [];
     R.check('GET /api/payments devuelve el cronograma completo', Array.isArray(pays) && pays.length >= 140, 'n=' + pays.length);
 
-    // Idempotencia real: el 2o GET (auto-mora + auto-extend ya aplicados) es identico.
+    // Leer SOLO lee (Bug #112): la base queda igual y la 2a lectura es identica. Hasta la 4.3.6 esta ruta marcaba en
+    // mora y creaba cuotas; ahora es una tarea aparte (suite `tareas-del-dia`).
+    const antesDeLeer = hashBD(S.dbPath);
     const rPays2 = await pedir(S, 'GET', '/api/payments');
+    R.check('GET /api/payments no escribe nada en la base', hashBD(S.dbPath) === antesDeLeer);
     R.eq('GET /api/payments es idempotente (2a llamada identica)',
       JSON.stringify(rPays2.json), JSON.stringify(pays));
 
@@ -1256,14 +1259,16 @@ async function faseHistorialDolares() {
 // ═════════════════════════════════════════════════════════════════════════════
 // FASE I — LA EXTENSION AUTOMATICA DE LOS CREDITOS DE SOLO INTERESES (bloque 5, decisiones del PO)
 // ═════════════════════════════════════════════════════════════════════════════
-// Cada GET /api/payments deja 3 cuotas por vencer DESPUES de hoy, en una sola pasada, y las calcula sobre
-// el saldo del motor (el de Sincronizar). Antes: (a) el saldo era `montoCOP - abonos`, pero /abono ya
-// rebaja `montoCOP`, asi que tras un abono las cuotas nuevas restaban el abono dos veces; (b) se generaban
-// 3 desde la ultima, y en un credito atrasado nacian todas vencidas sin dejar ninguna por venir.
+// La app deja 3 cuotas por vencer DESPUES de hoy, en una sola pasada, y las calcula sobre el saldo del motor (el
+// de Sincronizar). Antes: (a) el saldo era `montoCOP - abonos`, pero /abono ya rebaja `montoCOP`, asi que tras
+// un abono las cuotas nuevas restaban el abono dos veces; (b) se generaban 3 desde la ultima, y en un credito
+// atrasado nacian todas vencidas sin dejar ninguna por venir. Aqui el disparador es volver a abrir la app; los
+// otros (el cambio de dia y cada movimiento) los fija la suite `tareas-del-dia`.
 async function faseExtensionIntereses() {
   R.seccion('FASE I — extension automatica de solo intereses: el saldo del motor y 3 cuotas por venir');
-  const S = await arrancar(copiaDeProduccion('e2e-extension'));
+  let S = await arrancar(copiaDeProduccion('e2e-extension'));
   const DB = S.dbPath;
+  const reabrir = async () => { await cerrar(S); S = await arrancar(DB); };
   const hoy = hoyStr();
   const base = { cedula: '', telefono: '', moneda: 'COP', trmAcordada: 4100, tasaMensual: 10, plazoMeses: 12,
     modalidad: 'Intereses', estado: 'Activo', notas: '', frecuencia: 'Mensual' };
@@ -1281,10 +1286,10 @@ async function faseExtensionIntereses() {
       conDb(DB, d => d.prepare('SELECT montoCOP FROM loans WHERE id=?').get(id1).montoCOP), 500000);
     // Se quitan las Pendientes para que la extension tenga que generarlas ella.
     conDbW(DB, d => d.prepare("DELETE FROM payments WHERE prestamoId=? AND estadoPago='Pendiente' AND id NOT LIKE '%-ab-%'").run(id1));
-    R.eq('I1 control: sin cuotas por venir antes del GET', porVenir(id1).length, 0);
-    await pedir(S, 'GET', '/api/payments');
+    R.eq('I1 control: sin cuotas por venir antes de volver a abrir la app', porVenir(id1).length, 0);
+    await reabrir();
     const v1 = porVenir(id1);
-    R.eq('I1 tras el GET quedan 3 cuotas por venir (antes: ninguna, el saldo daba 0)', v1.length, 3);
+    R.eq('I1 al abrir la app quedan 3 cuotas por venir (antes: ninguna, el saldo daba 0)', v1.length, 3);
     R.check('I1 cada una cobra el interes de $500.000 (= $50.000), no el de un saldo restado dos veces',
       v1.length === 3 && v1.every(p => p.interesPeriodo === 50000 && p.cuotaTotal === 50000),
       v1.map(p => p.cuotaN + ': ' + p.interesPeriodo).join(', '));
@@ -1298,7 +1303,7 @@ async function faseExtensionIntereses() {
     const ult = regulares(id2);
     R.check('I2 precondicion: la ultima cuota (la 2) vencio hace mas de un año', ult.length === 2 && ult[1].fechaPago < '2025-07-31',
       ult.map(p => p.cuotaN + ' ' + p.fechaPago).join(', '));
-    await pedir(S, 'GET', '/api/payments');
+    await reabrir();
     const todas2 = regulares(id2);
     R.eq('I2 una sola pasada deja exactamente 3 cuotas por venir (antes: 3 nuevas, todas vencidas)', porVenir(id2).length, 3);
     R.check('I2 los numeros de cuota quedan seguidos, sin huecos', todas2.every((p, i) => p.cuotaN === i + 1),
@@ -1309,10 +1314,10 @@ async function faseExtensionIntereses() {
     R.check('I2 todas cobran el interes del capital entero ($200.000)', todas2.every(p => p.interesPeriodo === 200000),
       todas2.filter(p => p.interesPeriodo !== 200000).map(p => p.cuotaN + ': ' + p.interesPeriodo).join(', '));
 
-    // I3 — ANTI-TRIVIAL: con 3 por venir no se agrega nada (otro GET no cambia el conteo).
+    // I3 — ANTI-TRIVIAL: con 3 por venir no se agrega nada (abrir otra vez no cambia el conteo).
     const antes = regulares(id2).length;
-    await pedir(S, 'GET', '/api/payments');
-    R.eq('I3 un segundo GET no agrega cuotas', regulares(id2).length, antes);
+    await reabrir();
+    R.eq('I3 abrir la app otra vez no agrega cuotas', regulares(id2).length, antes);
   } finally { await cerrar(S); }
 }
 
@@ -1598,7 +1603,7 @@ async function faseRegresiones() {
   const d5b = reservarConMora('control del techo del abono normal');
   pre.close();
 
-  const S  = await arrancar(rutaD);
+  let S = await arrancar(rutaD);
   const DB = S.dbPath;
   try {
     // ── D1 — AUTO-MORA, afirmada donde se puede observar ────────────────────
@@ -1607,13 +1612,17 @@ async function faseRegresiones() {
       vencida.fechaPago < hoy, 'fechaPago=' + vencida.fechaPago + ' hoy=' + hoy);
     R.eq('D1 el housekeeping de ARRANQUE marca En Mora la cuota vencida',
       conDb(DB, d => d.prepare('SELECT estadoPago FROM payments WHERE id=?').get(vencida.id).estadoPago), 'En Mora');
-    // Y ahora la otra ruta: la del propio GET /api/payments.
+    // Leer no marca nada (Bug #112): con la cuota devuelta a Pendiente a mano, la lectura la entrega tal cual y la
+    // base no cambia; es la siguiente apertura la que la marca. (El cambio de dia: suite `tareas-del-dia`.)
     conDbW(DB, d => d.prepare("UPDATE payments SET estadoPago='Pendiente' WHERE id=?").run(vencida.id));
-    R.eq('D1 control: la cuota volvio a Pendiente antes del GET',
-      conDb(DB, d => d.prepare('SELECT estadoPago FROM payments WHERE id=?').get(vencida.id).estadoPago), 'Pendiente');
+    const antesD1 = hashBD(DB);
+    const leidoD1 = (await pedir(S, 'GET', '/api/payments')).json;
+    R.eq('D1 GET /api/payments entrega la cuota como esta guardada',
+      (leidoD1.find(p => p.id === vencida.id) || {}).estadoPago, 'Pendiente');
+    R.check('D1 y leer no cambia la base', hashBD(DB) === antesD1);
+    await cerrar(S); S = await arrancar(DB);
     const paysD1 = (await pedir(S, 'GET', '/api/payments')).json;
-    R.eq('D1 GET /api/payments marca En Mora la cuota vencida',
-      (paysD1.find(p => p.id === vencida.id) || {}).estadoPago, 'En Mora');
+    R.eq('D1 al volver a abrir la app queda En Mora', (paysD1.find(p => p.id === vencida.id) || {}).estadoPago, 'En Mora');
     R.eq('D1 el cambio quedo PERSISTIDO, no solo en la respuesta',
       conDb(DB, d => d.prepare('SELECT estadoPago FROM payments WHERE id=?').get(vencida.id).estadoPago), 'En Mora');
     // Control negativo: una cuota futura NO puede caer en mora.

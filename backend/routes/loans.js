@@ -47,7 +47,7 @@ const { nfc, pesosLog, usdLog, listaCuotas } = require('../core/util');
 module.exports = function crearRutasLoans(ctx) {
   const {
     db, logAction, insPayment, runPayment, insertSchedule, mutacionAtomica, snapshotGrupo,
-    snapshotCobros, restaurarCobros, abortarSiHuerfanos, cuotaCerradaPorLoAbonado,
+    snapshotCobros, restaurarCobros, abortarSiHuerfanos, cuotaCerradaPorLoAbonado, ponerAlDiaPrestamo,
     buildSchedule, buildScheduleFixedPMT, getPayDate, tasaPeriodo, cuotasHastaHoy,
     transitoriaDe, aplicarPeriodoIrregular, resolverPrimerPago,
     MODALIDAD_DIARIA, devengoDiario,
@@ -202,6 +202,7 @@ module.exports = function crearRutasLoans(ctx) {
           @fechaBaseCronograma,@periodoIrregularN,@periodoIrregularDesde,@periodoIrregularMora,@fechaInicioIntereses,@quincenaCalendario)
       `).run(loan);
       insertSchedule(schedule);
+      ponerAlDiaPrestamo(loan.id);   // uno creado con fecha vieja nace con sus cuotas vencidas En Mora
     })();
     var detalleLog = (loan.moneda === 'USD' ? 'USD $' + loan.montoOrigen : '$' + Math.round(loan.montoCOP).toLocaleString('es-CO')) + ' (' + loan.modalidad + ')';
     if (loan.modalidad === 'Pago Unico' && loan.gananciaFija > 0) {
@@ -1024,7 +1025,7 @@ module.exports = function crearRutasLoans(ctx) {
       cuotaTotal: total,
       saldoFinal: Math.max(0, dev.capitalVivo - abonoCap),
       // Un corte nace 'Pagado' y no vuelve a cambiar (invariante I1). Es lo que lo
-      // deja fuera de las 4 copias de la auto-mora, que filtran por 'Pendiente'.
+      // deja fuera de la auto-mora, que filtra por 'Pendiente'.
       estadoPago: 'Pagado',
       fechaRecaudo: fechaCorte,
       observaciones: observaciones || '',
@@ -1699,8 +1700,8 @@ module.exports = function crearRutasLoans(ctx) {
 
           // Auto-finalizacion, releida DESPUES de escribir (dentro de la transaccion).
           // Sin esto un credito cuyo capital ya estaba pagado quedaria 'Activo' sin nada
-          // que deber — y en modalidad Intereses `autoExtendSoloIntereses` seguiria
-          // generando cuotas de $0 en cada GET /api/payments.
+          // que deber — y en modalidad Intereses las cuotas automaticas (`extenderIntereses`,
+          // db/housekeeping.js) seguirian naciendo en $0.
           const post = db.prepare('SELECT * FROM payments WHERE prestamoId = ?').all(req.params.id);
           const origCOP = loan.moneda === 'USD'
             ? Math.round(loan.montoOrigen * loan.trmAcordada) : Math.round(loan.montoOrigen);
@@ -1827,7 +1828,7 @@ module.exports = function crearRutasLoans(ctx) {
     // en la formula canonica de saldo -> la deuda del cliente SUBIA sola.
     // (Defecto preexistente detectado en la auditoria adversarial de la Fase 1 de undo; reproducido
     //  sobre la BD real: un pago de $265.000 destruido y el saldo inflado en $162.761.)
-    // Se saltan esos ids. Mismo patron defensivo que autoExtendSoloIntereses, que ya comprueba
+    // Se saltan esos ids. Mismo patron defensivo que `extenderIntereses` (db/housekeeping.js), que ya comprueba
     // la existencia antes de insertar. NO cambia la doctrina financiera del prorrateo: el filtro
     // se aplica ANTES de marcar la cuota transitoria, de modo que la transitoria siempre recae
     // sobre una fila que si se va a insertar.

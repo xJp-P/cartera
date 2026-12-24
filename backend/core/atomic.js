@@ -10,7 +10,7 @@
 //   FASE 0  snapshot del agregado (solo lectura) + pre_hash
 //   FASE 1  compute() valida y computa TODO en memoria; si lanza ClientError -> 4xx
 //           con la BD intacta (ni una escritura)
-//   FASE 2  UNA transaccion: aplicar() + INSERT journal + activity_log + poda
+//   FASE 2  UNA transaccion: aplicar() + el prestamo al dia + INSERT journal + activity_log + poda
 //
 // El journal se escribe DENTRO de la misma transaccion que la mutacion. Fuera de
 // ella hay dos fallos irrecuperables: mutacion sin journal (imposible deshacer) o
@@ -31,7 +31,7 @@ const { ClientError } = require('./errors');
 const { ahoraLocal } = require('./util');
 const { genId } = require('./util');
 
-function crearAtomic({ db, insUndo, logActionUndo, appVersion }) {
+function crearAtomic({ db, insUndo, logActionUndo, appVersion, ponerAlDiaPrestamo }) {
 
   // Serializacion canonica (claves ordenadas, recursiva) -> hash estable e
   // independiente del orden de columnas que devuelva el driver.
@@ -167,6 +167,9 @@ function crearAtomic({ db, insUndo, logActionUndo, appVersion }) {
     const run = db.transaction(() => {
       payload = computed.aplicar() || computed.payload || { ok: true };
       const desc = typeof computed.descripcion === 'function' ? computed.descripcion() : computed.descripcion;
+      // Lo que la app hace sola tras el movimiento (reponer las cuotas automaticas, marcar lo vencido) va en la MISMA
+      // transaccion y antes del `post_hash`: el journal guarda el estado final de verdad (db/housekeeping.js).
+      if (meta.scopeTipo === 'loan') ponerAlDiaPrestamo(meta.scopeId);
       const postHash = hashSnapshot(tomar());
       const ujId = 'uj-' + genId();
       // afectaCaja lo declara compute() (puede depender de los datos: PUT /payments solo mueve

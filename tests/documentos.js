@@ -32,36 +32,20 @@ const path = require('path');
 const { Reporter }          = require('./lib/report');
 const { copiaDeProduccion } = require('./lib/db');
 const { cargarFrontend }    = require('./lib/load-frontend');
+const { montarApp, fetchVigilado } = require('./lib/montar-app');   // App entera, con estado y efectos
 const createApp             = require('../backend/server');
 const R = new Reporter('documentos');
 const HOY = '2026-07-31';
 
-// ── La app: un React minimo con memoria ─────────────────────────────────────────
-function montarApp(X) {
-  const celdas = []; let i = 0, efectos = [], arbol = null;
-  const igual = (a, b) => a && b && a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
-  const memo = (hacer, deps) => { const k = i++; if (!celdas[k] || !igual(celdas[k].deps, deps)) celdas[k] = { v: hacer(), deps }; return celdas[k].v; };
-  X.useState = init => { const k = i++; if (!celdas[k]) celdas[k] = { v: typeof init === 'function' ? init() : init };
-    return [celdas[k].v, v => { celdas[k].v = typeof v === 'function' ? v(celdas[k].v) : v; }]; };
-  X.useMemo = memo;
-  X.useCallback = (fn, deps) => memo(() => fn, deps);
-  X.useRef = X.React.useRef = init => { const k = i++; if (!celdas[k]) celdas[k] = { v: { current: init } }; return celdas[k].v; };
-  X.useEffect = (fn, deps) => { const k = i++; if (!celdas[k] || !igual(celdas[k].deps, deps)) { celdas[k] = { deps }; efectos.push(fn); } };
-  const pintar = () => { i = 0; efectos = []; arbol = X.App({}); efectos.forEach(f => f()); return arbol; };
-  const buscar = (n, tipo) => { if (!n || typeof n !== 'object') return null; if (n.type === tipo) return n;
-    for (const c of n.children || []) { const r = buscar(c, tipo); if (r) return r; } return null; };
-  return { pintar, el: tipo => buscar(pintar(), tipo), toast: () => { const f = n => !n || typeof n !== 'object' ? null
-    : /^toast/.test((n.props || {}).className || '') ? n.children.join('') : (n.children || []).map(f).filter(Boolean)[0]; return f(pintar()) || ''; } };
-}
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const S = await new Promise((ok, mal) => { const srv = createApp(copiaDeProduccion('documentos')).listen(0, '127.0.0.1', () => ok({ srv, base: 'http://127.0.0.1:' + srv.address().port })); srv.on('error', mal); });
   const pedir = async (m, u, b) => { const r = await fetch(S.base + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) }); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (_) {} return { status: r.status, json: j, text: t }; };
-  const peticiones = []; let cortar = null;   // cortar(metodo, url): simula que esa peticion no llega
-  const fe = cargarFrontend({ silenciarConsola: true, fetch: (u, o) => {
-    const m = (o && o.method) || 'GET'; peticiones.push(m + ' ' + u);
-    return cortar && cortar(m, u) ? Promise.reject(new Error('sin conexión')) : fetch(S.base + u, o); } });
+  let cortar = null;   // cortar(metodo, url): simula que esa peticion no llega
+  // `quieto`: la App ya recibio todo lo que pidio (guardar el documento no se espera a proposito).
+  const { fetch: fetchApp, quieto } = fetchVigilado((u, o) => cortar && cortar((o && o.method) || 'GET', u) ? Promise.reject(new Error('sin conexión')) : fetch(S.base + u, o));
+  const fe = cargarFrontend({ silenciarConsola: true, fetch: fetchApp });
   const X = fe.sandbox, pdfs = fe.captura.pdfs;
   X.Date = Date;
   let alGuardar = () => Promise.resolve({ ok: true });
@@ -69,11 +53,9 @@ const esperar = ms => new Promise(r => setTimeout(r, ms));
   await pedir('PUT', '/api/config', { datos_pago: 'Banco Viejo 111' });
   const app = montarApp(X);
   app.pintar();
-  for (let k = 0; k < 100 && !app.el(X.DashView); k++) await esperar(20);
+  for (let k = 0; k < 500 && !app.el(X.DashView); k++) await esperar(20);
 
   const docs = async () => (await pedir('GET', '/api/documentos')).json;
-  // Quieto: sin peticiones nuevas y con lo pendiente resuelto (guardar el documento no se espera a proposito).
-  const quieto = async () => { let n = -1; while (n !== peticiones.length) { n = peticiones.length; await esperar(60); } };
   const estado = async id => { const l = (await pedir('GET', '/api/loans')).json, p = (await pedir('GET', '/api/payments')).json; return { loan: l.find(x => x.id === id), pays: p.filter(x => x.prestamoId === id), todas: p }; };
   // Hace una accion y dice que papel salio y que documento quedo guardado.
   async function accion(fn) {

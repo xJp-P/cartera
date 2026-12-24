@@ -105,7 +105,7 @@ const suma = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
   const S = await arrancar(dbPath);
   let loans, pays, historial, journal, historial100;
   try {
-    // GET /api/payments corre la auto-mora a la fecha congelada: es el estado que ve la app.
+    // Al abrir, el server corre la auto-mora a la fecha congelada: es el estado que ve la app.
     loans = await traer(S, '/api/loans');
     pays  = await traer(S, '/api/payments');
     // El historial COMPLETO, como lo pide App desde 3.7.0 (seccion K), y el de siempre para comparar.

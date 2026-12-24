@@ -105,9 +105,15 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
 (async function main() {
   const D = cargarDominio();
   const DB = copiaDeProduccion('congelar');
-  const app = require(path.join(REPO, 'backend', 'server.js'))(DB);
-  const srv = http.createServer(app);
-  await new Promise(ok => srv.listen(PORT, '127.0.0.1', ok));
+  // `reabrir`: cerrar la app y volver a abrirla. Es lo que dispara las cuotas automaticas y la auto-mora (leer los pagos
+  // no escribe nada desde el Bug #112), asi que es lo que prueba que un congelado no las recibe.
+  let srv = null;
+  const reabrir = async () => {
+    if (srv) { http.globalAgent.destroy(); await new Promise(ok => srv.close(ok)); }   // sin conexiones viejas que reusar
+    srv = http.createServer(require(path.join(REPO, 'backend', 'server.js'))(DB));
+    await new Promise(ok => srv.listen(PORT, '127.0.0.1', ok));
+  };
+  await reabrir();
   const Database = require(path.join(REPO, 'node_modules', 'better-sqlite3'));
   const conDb = fn => { const d = new Database(DB, { readonly: true }); try { return fn(d); } finally { d.close(); } };
   const loanDe = id => conDb(d => d.prepare('SELECT * FROM loans WHERE id = ?').get(id));
@@ -123,8 +129,6 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
     const e = (r.json || []).find(x => x.estado === 'disponible');
     return e ? pedir('POST', '/api/undo/' + e.id) : { status: 0 };
   };
-
-  await pedir('GET', '/api/payments');   // auto-mora y extension, como al abrir la app
 
   // ══ A — SOLO INTERESES: congelar, mantener, abonar, descongelar ══════════════════════
   // El credito de solo intereses del fixture: 3.000.000 al 10%, dia 7; al 31-jul, 4 a 8 vencidas y
@@ -158,7 +162,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
   const congelado = huellaCuotas(ID);
   await pedir('POST', '/api/recalculate');
   R.check('A3 /recalculate (el arranque) deja el cronograma congelado idéntico', huellaCuotas(ID) === congelado);
-  await pedir('GET', '/api/payments');
+  await reabrir();
   R.check('A3 la extensión automática no crea cuotas mientras está congelado', huellaCuotas(ID) === congelado);
   {
     const l = loanDe(ID), lp = paysDe(ID);
@@ -211,7 +215,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
   const descongelado = huellaCuotas(ID);
   await pedir('POST', '/api/recalculate');
   R.check('A8 /recalculate tras descongelar: la cuota de cierre conserva su fecha y su monto y nada cambia', huellaCuotas(ID) === descongelado);
-  await pedir('GET', '/api/payments');
+  await reabrir();
   R.check('A8 la extensión automática tampoco lo cambia', huellaCuotas(ID) === descongelado);
 
   // Deshacer: descongelar, el abono y congelar, en orden; el prestamo vuelve byte a byte.
@@ -362,7 +366,6 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
   };
   const idQI = await nuevoQ({ nombre: 'Quincena Intereses', modalidad: 'Intereses', plazoMeses: 0, fechaInicio: '2026-07-10', diaPago: 10 });
   const idQC = await nuevoQ({ nombre: 'Quincena Capital', modalidad: 'Capital + Intereses', plazoMeses: 8, fechaInicio: '2026-06-20', diaPago: 20 });
-  await pedir('GET', '/api/payments');
   const casos = [
     { id: idQI, desde: '2026-07-28', perdonar: false, primer: null, n: 'quincena de calendario · solo intereses · cobrar' },
     { id: idQC, desde: '2026-07-25', perdonar: true, primer: '2026-08-20', n: 'quincena de calendario · capital + intereses · perdonar, primer pago elegido' },
@@ -508,7 +511,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs) {
       L.intProxMes === 0 && L.congelado === true && L.diasDevengados === 15 && L.liqDespues === undefined && plan.liqDespues === 2030000, JSON.stringify(L));
     // El arranque y la extension no tocan nada.
     const tras2 = huella(IDD);
-    await pedir('POST', '/api/recalculate'); await pedir('GET', '/api/payments');
+    await pedir('POST', '/api/recalculate'); await reabrir();
     R.check('H5 /recalculate y el arranque no cambian nada', huella(IDD) === tras2);
     // Condonar durante el congelamiento: baja lo devengado y se deshace.
     const rK = await pedir('POST', '/api/loans/' + IDD + '/condonar-intereses', { monto: 10000 });

@@ -114,7 +114,7 @@ function metricsComoApp(X, loans, pays) {
   const S = await arrancar(dbPath);
   let loans, pays, debts;
   try {
-    // GET /api/payments corre la auto-mora a la fecha congelada: es el estado que ve la app.
+    // Al abrir, el server corre la auto-mora a la fecha congelada: es el estado que ve la app.
     loans = await traer(S, '/api/loans');
     pays  = await traer(S, '/api/payments');
     debts = await traer(S, '/api/debts');

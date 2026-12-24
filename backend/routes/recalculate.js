@@ -29,7 +29,7 @@ const { inicioCuenta, esQuincenaCal } = require('../core/engine');
 module.exports = function crearRutasRecalculate(ctx) {
   const {
     db, insertSchedule, snapshotCobros, restaurarCobros, abortarSiHuerfanos,
-    buildSchedule, buildScheduleFixedPMT, cuotasHastaHoy, hoyStr, ClientError,
+    buildSchedule, buildScheduleFixedPMT, cuotasHastaHoy, tareasDelDia, ClientError,
   } = ctx;
   const router = express.Router();
 
@@ -133,9 +133,8 @@ module.exports = function crearRutasRecalculate(ctx) {
         omitidos.push({ id: loan.id, nombre: loan.nombre, motivo: e.message });
       }
     }
-    // Re-aplicar auto-mora a Pendientes que cruzaron la fecha
-    db.prepare(`UPDATE payments SET estadoPago='En Mora' WHERE estadoPago='Pendiente' AND fechaPago < ?`)
-      .run(hoyStr());
+    // Las cuotas automaticas que falten y la auto-mora de las Pendientes que cruzaron la fecha.
+    tareasDelDia();
     // Fix cuotas en mora de Prestamo (sin intereses): cuotaTotal = saldo actual
     // v1.10.0 fix housekeeping: tambien saldoInicial y abonoCapital para mantener
     // consistencia interna de la cuota tras abonos previos.

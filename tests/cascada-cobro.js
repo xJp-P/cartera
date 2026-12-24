@@ -427,7 +427,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
       loans: conDbF(d => d.prepare('SELECT * FROM loans').all()),
       pays:  conDbF(d => d.prepare('SELECT * FROM payments').all()),
     });
-    await pedir('GET', '/api/payments', null, PORT_F);   // auto-mora, como en la app real
+    await pedir('GET', '/api/payments', null, PORT_F);   // la lectura de la app al abrirse
 
     // Se prueban las DOS formas en que el modal llega al preview: con mora previa
     // (donde `regularConsumed` y `saldoTrasCascada` los fija la cascada) y sin ella
@@ -536,7 +536,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
       loans: conDbG(d => d.prepare('SELECT * FROM loans').all()),
       pays:  conDbG(d => d.prepare('SELECT * FROM payments').all()),
     });
-    await pedir('GET', '/api/payments', null, PORT_G);   // auto-mora, como en la app real
+    await pedir('GET', '/api/payments', null, PORT_G);   // la lectura de la app al abrirse
 
     // PRIMER importe de un fragmento. Varias celdas llevan dos cifras (la caja y la TRM
     // del dia), asi que barrer todos los digitos las concatenaria en un numero absurdo.
@@ -1273,7 +1273,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     const PORT_I = 3975;
     await new Promise(ok => srvI.listen(PORT_I, '127.0.0.1', ok));
     const conDbI = fn => { const d = new Database(DB_I, { readonly: true }); try { return fn(d); } finally { d.close(); } };
-    await pedir('GET', '/api/payments', null, PORT_I);   // auto-mora, como en la app real
+    await pedir('GET', '/api/payments', null, PORT_I);   // la lectura de la app al abrirse
 
     const loansI = conDbI(d => d.prepare('SELECT * FROM loans').all());
     const paysI  = conDbI(d => d.prepare('SELECT * FROM payments').all());
@@ -1905,7 +1905,7 @@ async function ejecutarPlan(loanId, plan, fecha, obs, port) {
     const malos = [];
     let saldadas = 0, enParte = 0;
     for (const c of casos) {
-      await pedir('GET', '/api/payments', null, PORT_O);   // auto-mora, como al abrir la app
+      await pedir('GET', '/api/payments', null, PORT_O);   // la lectura de la app al abrirse
       const a = leer();
       const loanA = a.loans.find(l => l.id === c.loan), lpA = a.pays.filter(p => p.prestamoId === c.loan);
       const antes = lpA.find(p => p.cuotaN === c.n && reg(p));

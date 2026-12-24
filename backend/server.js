@@ -71,10 +71,13 @@ module.exports = function createApp(dbPath) {
   // columnas que nombra `insPayment` solo existen tras los ALTER.
   const { logAction, insPayment, runPayment, insertSchedule, insUndo, logActionUndo } = crearStatements(db);
 
-  // Normalizaciones deterministas de arranque (auto-mora + cuotas en mora de Prestamo).
-  const { aplicarHousekeepingArranque, reHousekeepLoan } = crearHousekeeping(db);
+  // Lo que la app hace sola porque paso el tiempo: cuotas automaticas de solo intereses, auto-mora y cuotas en mora de
+  // `Prestamo` (db/housekeeping.js). Al abrir, y con la primera peticion de cada dia nuevo ANTES de atenderla: con la
+  // app abierta de un dia para otro, ningun movimiento puede calcular sobre los estados de ayer (Bug #112).
+  const { aplicarHousekeepingArranque, reHousekeepLoan, ponerAlDiaPrestamo, tareasDelDia, siCambioElDia } = crearHousekeeping(db, runPayment);
 
   aplicarHousekeepingArranque();
+  app.use('/api', (_req, _res, next) => { siCambioElDia(); next(); });
 
   let APP_VERSION = 'desconocida';
   try { APP_VERSION = require('../package.json').version; } catch (_) {}
@@ -84,7 +87,7 @@ module.exports = function createApp(dbPath) {
   // ser por instancia de createApp (una cache de columnas por BD), no de modulo.
   const {
     hashSnapshot, snapshotScope, snapshotUnif, snapshotGrupo, snapshotActual, restoreScope, podarJournal, mutacionAtomica,
-  } = crearAtomic({ db, insUndo, logActionUndo, appVersion: APP_VERSION });
+  } = crearAtomic({ db, insUndo, logActionUndo, appVersion: APP_VERSION, ponerAlDiaPrestamo });
   podarJournal();
 
   // ── Montaje de los routers ────────────────────────────────────────────────
@@ -93,7 +96,7 @@ module.exports = function createApp(dbPath) {
   const ctx = {
     db, logAction, insPayment, runPayment, insertSchedule,
     mutacionAtomica, hashSnapshot, snapshotScope, snapshotUnif, snapshotGrupo, snapshotActual, restoreScope, podarJournal,
-    snapshotCobros, restaurarCobros, abortarSiHuerfanos, cuotaCerradaPorLoAbonado, reHousekeepLoan,
+    snapshotCobros, restaurarCobros, abortarSiHuerfanos, cuotaCerradaPorLoAbonado, reHousekeepLoan, ponerAlDiaPrestamo, tareasDelDia,
     buildSchedule, buildScheduleFixedPMT, getPayDate, tasaPeriodo, cuotasHastaHoy,
     transitoriaDe, aplicarPeriodoIrregular, resolverPrimerPago,
     MODALIDAD_DIARIA, devengoDiario,

@@ -37,6 +37,7 @@ const SUITES = [
   { nombre: 'pdf-render',    archivo: 'pdf-render.js',    desc: 'estructura de los generadores de PDF (golden master)' },
   { nombre: 'pdf-nativo',    archivo: 'pdf-nativo.js',    desc: 'HTML -> PDF en un proceso Electron real, sin ventanas offscreen (Bug #69)' },
   { nombre: 'e2e-api',       archivo: 'e2e-api.js',       desc: 'todos los endpoints contra el server.js real' },
+  { nombre: 'tareas-del-dia', archivo: 'tareas-del-dia.js', desc: 'cuotas automaticas y auto-mora como tarea aparte: leer no escribe, y la pantalla cambia con el dia (Bug #112)' },
   { nombre: 'cascada-cobro', archivo: 'cascada-cobro.js', desc: 'orquestador de cobro en cascada (mora -> abono) contra el server real' },
   { nombre: 'condonacion',   archivo: 'condonacion.js',   desc: 'condonar intereses: la obligacion baja sin mover un peso de caja' },
   { nombre: 'periodo-irregular', archivo: 'periodo-irregular.js', desc: 'cuota transitoria derivada en el motor sobre el capital vivo (3.2.0)' },

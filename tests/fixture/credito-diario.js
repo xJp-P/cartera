@@ -72,7 +72,7 @@ function inyectarCreditoDiario(db) {
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         `${DIARIO_ID}-ct-${n}`, DIARIO_ID, DIARIO_NOMBRE, n, fecha,
         saldoIni, interes, abono, total, saldoFin,
-        'Pagado',                  // I1: nace Pagado -> la auto-mora (4 copias) no lo toca
+        'Pagado',                  // I1: nace Pagado -> la auto-mora no lo toca
         fecha, '',
         total, 0, total,           // caja real == composicion (credito en COP, sin efecto TRM)
         `${fecha} 12:00:00`,

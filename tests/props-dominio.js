@@ -1090,8 +1090,8 @@ function main() {
       cortes.length >= PISO.cortes);
 
     if (cortes.length) {
-      // I1 — nace 'Pagado' y NUNCA cambia. Es lo que apaga por construccion las 4 copias de
-      // la auto-mora (que filtran estadoPago='Pendiente') y los DELETE de las 5 rutas que
+      // I1 — nace 'Pagado' y NUNCA cambia. Es lo que lo deja por construccion fuera de la
+      // auto-mora (que filtra estadoPago='Pendiente') y de los DELETE de las 5 rutas que
       // regeneran. Si un corte apareciera como Pendiente, la auto-mora lo marcaria En Mora
       // y contaminaria el KPI de mora, computeLiquidacion y el Reporte de Activos.
       const noPagado = cortes.filter(function (p) { return p.estadoPago !== 'Pagado'; });

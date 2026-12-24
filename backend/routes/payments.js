@@ -3,13 +3,9 @@
 // Extraido de `server.js` en la Etapa 2 (A5) del refactor. Codigo VERBATIM
 // (unica sustitucion: `app.X` -> `router.X`).
 //
-// Se lleva consigo `autoExtendSoloIntereses`, que es su unico consumidor: la
-// modalidad `Intereses` tiene plazo infinito y genera cuotas sobre la marcha, asi
-// que cada GET /api/payments comprueba si quedan menos de 3 pendientes y extiende.
-// Ojo con el patron defensivo que usa —comprobar si el id ya existe antes de
-// insertar—: `insPayment` es INSERT OR REPLACE con ids deterministas
-// (`${loanId}-${cuotaN}`), asi que sin esa guarda pisaria cuotas ya pagadas. Es la
-// misma clase de fallo del Bug #38.
+// GET /api/payments SOLO LEE (2026-12-24, Bug #112). Las cuotas automaticas de los prestamos de solo intereses y la
+// auto-mora vivian aqui, dentro de la lectura; ahora son una tarea aparte con sus momentos fijos
+// (db/housekeeping.js): al abrir, al cambiar el dia y despues de cada movimiento.
 //
 // Doctrina que sostienen estos endpoints y que no cambia al moverlos:
 //   - El ledger `recibos` es la fuente de verdad del flujo de caja: /partial hace
@@ -34,7 +30,7 @@ const { cierraEnDolares } = require('../core/cobros');
 const { pesosLog, usdLog } = require('../core/util');
 
 module.exports = function crearRutasPayments(ctx) {
-  const { db, mutacionAtomica, ClientError, hoyStr, buildSchedule, runPayment } = ctx;
+  const { db, mutacionAtomica, ClientError, hoyStr } = ctx;
   const router = express.Router();
 
   // Dolares del pago que salda una cuota por PUT (el boton "Pagado" del formulario): los que declara el
@@ -50,59 +46,7 @@ module.exports = function crearRutasPayments(ctx) {
   }
 
   // ── API: Payments ─────────────────────────────────────────────────────────
-  // Auto-extender cuotas de Intereses: siempre quedan 3 cuotas por vencer DESPUES de hoy.
-  //
-  // Bloque 5 (post-4.1.7, decisiones del PO):
-  //   - El saldo es el del MOTOR, el mismo de Sincronizar (/recalculate): capital prestado menos el
-  //     capital de los abonos Pagados y de las cuotas Pagadas o En Mora. Antes era `montoCOP - abonos`,
-  //     pero /abono YA rebaja `montoCOP`: tras un abono, las cuotas que se extendian restaban el abono
-  //     DOS veces (un abono de la mitad dejaba el interes en cero) hasta que el arranque siguiente las
-  //     regeneraba con Sincronizar.
-  //   - Se generan las que hagan falta para dejar 3 cuotas con fecha posterior a hoy, en UNA pasada.
-  //     Antes se generaban 3 desde la ultima: en un credito muy atrasado las 3 nacian ya vencidas y no
-  //     quedaba ninguna por venir hasta el siguiente GET. Las que caen en el pasado se generan igual
-  //     (son meses que corrieron y se deben) y la auto-mora las marca En Mora, como hace Sincronizar.
-  function autoExtendSoloIntereses() {
-    const hoy = hoyStr();
-    // Un credito congelado (post-4.1.6) no genera cuotas: no se extiende.
-    const activeIndefinidos = db.prepare("SELECT * FROM loans WHERE estado = 'Activo' AND modalidad = 'Intereses' AND congeladoDesde IS NULL").all();
-    for (const loan of activeIndefinidos) {
-      const allPays = db.prepare('SELECT * FROM payments WHERE prestamoId = ? ORDER BY cuotaN DESC').all(loan.id);
-      const regulares = allPays.filter(p => esCuotaRegular(p));
-      const porVenir = regulares.filter(p => p.estadoPago === 'Pendiente' && p.fechaPago > hoy).length;
-      if (porVenir >= 3) continue;
-      const originalCOP = loan.moneda === 'USD' ? Math.round(loan.montoOrigen * loan.trmAcordada) : Math.round(loan.montoOrigen);
-      const capAbonos = allPays.filter(p => esAbono(p) && p.estadoPago === 'Pagado').reduce((s, p) => s + p.abonoCapital, 0);
-      const capCuotas = regulares.filter(p => p.estadoPago === 'Pagado' || p.estadoPago === 'En Mora').reduce((s, p) => s + p.abonoCapital, 0);
-      const saldo = Math.max(0, originalCOP - capAbonos - capCuotas);
-      if (!(saldo > 0)) continue;
-      const maxN = regulares.length > 0 ? Math.max(...regulares.map(p => p.cuotaN)) : 0;
-      const faltan = 3 - porVenir;
-      // Cuantas generar: se agranda de a 3 hasta que alcancen las que faltan por venir, y se corta justo
-      // en la ultima que hace falta (las fechas son deterministas por numero de cuota). Tope de seguridad.
-      let nuevas = [];
-      for (let k = faltan; k <= 1200; k += 3) {
-        const gen = buildSchedule({ ...loan, montoCOP: saldo }, maxN + 1, saldo, k);
-        const futuras = gen.filter(p => p.fechaPago > hoy);
-        if (futuras.length >= faltan) {
-          const corte = gen.indexOf(futuras[faltan - 1]);
-          nuevas = gen.slice(0, corte + 1);
-          break;
-        }
-        if (gen.length < k) break;   // el motor no genera mas: nada que hacer
-      }
-      // Solo insertar si no existen ya: insPayment es INSERT OR REPLACE con ids deterministas (Bug #38).
-      nuevas.forEach(p => {
-        const exists = db.prepare('SELECT id FROM payments WHERE id = ?').get(p.id);
-        if (!exists) runPayment(p);
-      });
-    }
-  }
-
   router.get('/api/payments', (_req, res) => {
-    autoExtendSoloIntereses();
-    db.prepare(`UPDATE payments SET estadoPago='En Mora' WHERE estadoPago='Pendiente' AND fechaPago < ?`)
-      .run(hoyStr());
     res.json(db.prepare('SELECT * FROM payments ORDER BY fechaPago, nombreCliente').all());
   });
 

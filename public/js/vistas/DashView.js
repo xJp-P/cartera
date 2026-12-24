@@ -387,7 +387,7 @@ function V4PorCobrar(p){
 
 // ── 3b. META DEL MES ─────────────────────────────────────────────────────────────
 function V4Meta(p){
-  var _m = useState(rzYm(p.hoy)); var mes = _m[0], setMes = _m[1];
+  var _m = useState(null); var mes = _m[0] || rzYm(p.hoy), setMes = _m[1];   // null = el mes en curso, tambien si cambia con la app abierta
   var M = p.M;
   var r = useMemo(function(){ return rzMetaDelMes(p.pays, mes); }, [p.pays, mes]);
   var recibido = r.cobrado + r.moraRec;
