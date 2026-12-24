@@ -880,5 +880,16 @@ export const CHANGELOGS = {
   ],
   '4.3.6': [
     'Recibo de cobro general más directo: si no incluyes el interés de la próxima cuota, la nota de «Debes hoy» solo dice hasta qué día vale y qué cuota vence ese día, sin anunciar su interés. La ventana previa dice lo mismo.'
+  ],
+  '4.4.0': [
+    'Volver a generar un PDF desde el Historial: cada pago, cobro, liquidación, corte, condonación y unificación que hagas desde esta versión lleva un botón para volver a generar su recibo, paz y salvo o constancia, aunque no lo hayas generado ese día. Conserva las cifras y la fecha originales y lleva la marca «Generado de nuevo el…»; si deshiciste la acción, sale con el sello «ANULADO».',
+    'La app se pone al día sola al cambiar la fecha: si la dejas abierta de un día para otro, la pantalla se actualiza sin recargar, y el primer movimiento del día ya encuentra vencida la cuota que venció anoche. Antes, un abono con todo a capital podía recalcularle el interés a esa cuota.',
+    'Deshacer, más preciso: ya no advierte de cambios que hizo la propia app. Y pagar por adelantado todas las cuotas a la vista de un préstamo de solo intereses no lo cierra mientras deba el capital.',
+    'Documentos más fáciles de leer: en las tarjetas de los recibos, la propuesta de abono y las constancias, cada dato va en su propio renglón. En el Estado de liquidación, el Paz y salvo y la ventana de Liquidar deuda, cada valor se explica con una frase completa.',
+    'Recibo de pago: el «Capital pendiente» sale siempre en el avance del préstamo.',
+    'Liquidar con condonación: el Paz y salvo y el Historial nombran las cuotas cuyos intereses se cobraron y las que se condonaron, y el Estado de liquidación muestra bien el capital ya devuelto.',
+    'Recibo de cobro general en dólares: los intereses condonados salen completos (antes se imprimía la centésima parte), y se corrigió un centavo de diferencia entre cifras del mismo papel.',
+    'Historial: los montos salen con punto de miles también en un computador en inglés.',
+    'Instalador de Windows más liviano (unos 11 MB menos de descarga). Al desinstalar, si eliges borrar tus datos, ahora se borra la carpeta correcta; la opción marcada es «No» y se muestra qué se va a borrar.'
   ]
 };
