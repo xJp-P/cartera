@@ -39,6 +39,7 @@ App de escritorio para gestionar tu cartera de credito personal en ambos sentido
 - **Volver a generar un PDF desde el Historial:** cada pago, cobro, liquidacion, corte de interes diario, condonacion y unificacion hecho desde la version 4.4.0 lleva un boton para volver a generar su documento (recibo de pago, paz y salvo, recibo de corte o constancia), aunque no se haya generado ese dia. Conserva las cifras, la fecha y las vigencias originales, con el diseño actual, y lleva la marca "Generado de nuevo el..."; si la accion se deshizo, sale con el sello **ANULADO**
 - **Se pone al dia sola:** la app marca las cuotas vencidas y genera las siguientes de los prestamos de solo intereses al abrirse, al cambiar la fecha y despues de cada movimiento; si queda abierta de un dia para otro, la pantalla se actualiza sin recargar
 - **Diseño V4 (4.0.0):** toda la aplicacion — pestañas, modales, calculadora y pantalla de arranque — y los **12 documentos PDF** comparten un mismo sistema visual, en claro y en oscuro: la letra Inter, el logo del maletin y una paleta donde el color solo aparece donde informa (pagado en verde, vencido en rojo, abonos en azul). Los PDF incorporan la letra en el documento y pesan cerca de la mitad; ninguna cifra, fila ni regla de negocio cambio con el rediseño
+- **Novedades de cada version:** la version que corre se ve en el encabezado; al hacer clic se abre el historial completo de cambios, que tambien aparece solo una vez despues de cada actualizacion y esta en [CHANGELOG.md](CHANGELOG.md)
 - **Tema claro/oscuro** (PDFs se generan con el tema activo)
 - **Buscador que no distingue tildes:** en Cartera, en Cobros y en la busqueda general, "jose", "José" y "JOSÉ" encuentran a la misma persona. La busqueda general tambien reconoce los **codigos de factura (FC-...)**, escritos con o sin tilde: encuentra la cuota aunque ya este pagada y lleva directo a su prestamo
 - **Creditos en dolares, en dolares:** los documentos PDF de un credito en USD (cronograma, facturas, recibos, propuestas, liquidaciones, estado de cuenta) muestran **solo dolares**, sin equivalencias en pesos ni la TRM: es la moneda que el cliente paga y entiende. En la app, la cifra en dolares que acompana a los pesos va en gris, con el codigo "US$" mas tenue, para no competir con el resto de la pantalla. Los pagos recibidos en dolares (ultimos movimientos, cobrado del mes, el Estado de Liquidacion y el historial) muestran los **dolares que entrego el cliente**, no los pesos divididos entre la TRM pactada
@@ -111,6 +112,7 @@ Al **desinstalar en Windows**, la app pregunta si quieres borrar tambien los dat
 │       ├── modales/      # Los 13 modales
 │       ├── pdf/          # Los 9 generadores de documentos
 │       └── datos/        # changelogs
+├── CHANGELOG.md          # Novedades de cada version (sale de public/js/datos/changelogs.js)
 ├── tests/                # Suite de verificacion (ver tests/README.md)
 ├── build/
 │   ├── icon.ico          # Icono Windows

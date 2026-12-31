@@ -10,6 +10,8 @@
 //   node tests/serve.js              -> puerto 3421 sobre copia de la BD productiva
 //   node tests/serve.js --puerto 4000
 //   node tests/serve.js --bd-vacia   -> esquema desde cero, sin datos heredados
+//   node tests/serve.js --electron   -> simula `window.electronAPI` (la version de package.json, sin PDF ni
+//                                       actualizaciones): sin el no hay pildora ni ventana «Novedades»
 //
 // Se auto-relanza bajo `ELECTRON_RUN_AS_NODE` porque better-sqlite3 esta
 // compilado para el ABI de Electron y no carga en Node standalone.
@@ -41,6 +43,7 @@ const args   = process.argv.slice(2);
 const iP     = args.indexOf('--puerto');
 const PUERTO = iP !== -1 ? Number(args[iP + 1]) : 3421;
 const VACIA  = args.includes('--bd-vacia');
+const SIMULA = args.includes('--electron');
 
 const dbPath = VACIA ? bdVacia('serve') : copiaDeProduccion('serve');
 console.log('BD (copia de trabajo):', dbPath);
@@ -64,6 +67,18 @@ if (app._router && Array.isArray(app._router.stack)) {
   app._router.stack.unshift(app._router.stack.pop());
 } else {
   console.warn('AVISO: no se pudo anteponer la capa no-store; puede haber cache de modulos.');
+}
+
+// En el navegador no existe el puente de Electron (desktop/preload.js), que es quien dice la version. Con
+// --electron se escribe uno minimo en el <head> de la pagina, antes de cualquier script.
+if (SIMULA) {
+  const version = require('../package.json').version;
+  const puente = `<script>window.electronAPI = { getAppVersion: () => Promise.resolve(${JSON.stringify(version)}), getPlatform: () => Promise.resolve('win32'),
+    getDbPath: () => Promise.resolve('(copia de pruebas)'), getStartupErrors: () => Promise.resolve([]), checkForUpdates: () => Promise.resolve({ status: 'dev' }),
+    onUpdateStatus: () => () => {}, guardarTema: () => {} };</script>`;
+  const pagina = require('fs').readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8').replace('<head>', '<head>' + puente);
+  app.get('/', (_req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pagina); });
+  app._router.stack.unshift(app._router.stack.pop());
 }
 
 const srv = app.listen(PUERTO, '127.0.0.1', () => {

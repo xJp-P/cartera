@@ -46,7 +46,7 @@ const SUITES = [
   { nombre: 'deudas',        archivo: 'deudas.js',        desc: 'Mis deudas: la cuenta de cada deuda contra el saldo del backend, y la vista v4' },
   { nombre: 'desarrollador', archivo: 'desarrollador.js', desc: 'Desarrollador: el cable con Electron (preload) y con el backend real, y la vista v4' },
   { nombre: 'modales',       archivo: 'modales.js',       desc: 'los modales v4: la base comun, la confirmacion y los 17 modales con sus clases propias' },
-  { nombre: 'arranque',      archivo: 'arranque.js',      desc: 'el arranque v4: la ventana de arranque, la carga dentro de la app y las novedades' },
+  { nombre: 'arranque',      archivo: 'arranque.js',      desc: 'el arranque v4: la ventana de arranque, la carga dentro de la app, la ventana de novedades y sus textos' },
   { nombre: 'instalador',    archivo: 'instalador.js',    desc: 'que viaja en el instalador: nada repetido y nada que falte (el filtro real de electron-builder)' },
   { nombre: 'desinstalador', archivo: 'desinstalador.js', desc: 'lo unico que borra datos del usuario: que borre la carpeta de la app y nada mas (se compila y se ejecuta)' },
   { nombre: 'calculadora',   archivo: 'calculadora.js',   desc: 'la Calculadora v4: calculos identicos a los de antes y al motor, y la vista nueva' },

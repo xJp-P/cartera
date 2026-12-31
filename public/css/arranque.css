@@ -1,9 +1,9 @@
-/* public/css/arranque.css — la ENTRADA a la app y las NOVEDADES (rediseño v4, diseño de Control TC v7).
- * Se carga despues de modales.css (las novedades usan su ventana: .v4m-overlay, .v4m-sheet, .v4m-x).
+/* public/css/arranque.css — la ENTRADA a la app (rediseño v4) y la ventana «Novedades».
+ * Se carga al final, despues de modales.css.
  *   1. la pantalla de carga dentro de la ventana (V4Arranque, componentes/arranque.js): continua la
  *      ventana de arranque (desktop/splash.js), con la misma marca y la misma barra fina;
  *   2. la entrada del marco de la app: un fundido corto cuando llegan los datos;
- *   3. las novedades de la version (NovedadesModal). */
+ *   3. la ventana «Novedades» (NovedadesModal). La pildora que la abre, .cab-version, vive en base.css. */
 
 /* ── 1. CARGA DENTRO DE LA VENTANA ─────────────────────────────────────────────── */
 @keyframes v4a-aparece { from { opacity: 0; } to { opacity: 1; } }
@@ -26,29 +26,43 @@
 /* Se anima el CONTENIDO del menu, no el menu: el menu se pliega con su propio transform y una animacion
    sobre el se repetiria cada vez que se despliega. */
 .app-layout { animation: v4a-app .42s ease both; }
-.app-layout .sidebar-header, .app-layout .sidebar-nav, .app-layout .sidebar-footer { animation: v4a-menu .5s var(--ease) .04s both; }
+.app-layout .sidebar-header, .app-layout .sidebar-nav { animation: v4a-menu .5s var(--ease) .04s both; }
 .app-layout .main-header { animation: v4a-cab .5s var(--ease) .08s both; }
 
-/* ── 3. NOVEDADES DE LA VERSION ────────────────────────────────────────────────── */
-@keyframes v4n-li { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.v4n { max-width: 560px; max-height: min(680px, 84vh); }
-.v4n-cab { padding: 26px 70px 0 28px; flex-shrink: 0; }
-.v4n-t { font-size: 19px; font-weight: 650; letter-spacing: -.02em; line-height: 1.3; color: var(--ink); }
-.v4n-sub { margin-top: 3px; font-size: 13px; color: var(--ink-3); }
-.v4n-lista { list-style: none; margin: 0; padding: 22px 28px 26px; display: grid; gap: 16px; align-content: start; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.v4n-lista li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; font-size: 13.5px; line-height: 1.55; color: var(--ink-2);
-  animation: v4n-li .42s var(--ease) both; animation-delay: calc(160ms + var(--i, 0) * 40ms); }
-.v4n-lista li > svg { margin-top: 2px; stroke: var(--ink-3); }
-.v4n-lista b { display: block; font-weight: 600; color: var(--ink); }
-.v4n-pie { flex-shrink: 0; display: flex; justify-content: flex-end; padding: 16px 22px 18px 28px; border-top: 1px solid var(--line); background: var(--surface); }
-.v4n-ok { height: 38px; padding: 0 18px; border: 0; border-radius: 11px; background: var(--inverse-bg); color: var(--inverse-ink); font: 600 13.5px var(--font); cursor: pointer;
-  transition: opacity .15s, transform .15s var(--ease); }
-.v4n-ok:hover { opacity: .88; }
-.v4n-ok:active { transform: scale(.98); }
-.v4n-ok:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* ── 3. LA VENTANA «NOVEDADES» ─────────────────────────────────────────────────── */
+/* Las medidas son las del diseño que el PO usa en sus otras apps; los colores, los de Cartera en cada tema. */
+:root { --nv-tarjeta: var(--surface); --nv-borde: var(--line-strong); --nv-boton: var(--surface-3); --nv-boton2: var(--bg4); --nv-texto: var(--ink); --nv-texto2: var(--ink-2); --nv-foco: var(--accent); }
+@keyframes nv-aparece { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nv-sube { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.nv-fondo { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .7);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: nv-aparece .2s ease; }
+.nv, .nv * { box-sizing: border-box; margin: 0; }
+.nv { position: relative; display: flex; flex-direction: column; width: 92%; max-width: 600px; max-height: min(740px, 86vh); overflow: hidden; background: var(--nv-tarjeta); color: var(--nv-texto);
+  border: 1px solid var(--nv-borde); border-radius: 20px; box-shadow: 0 8px 32px rgba(0, 0, 0, .4); animation: nv-sube .25s cubic-bezier(.32, .72, 0, 1); }
+.nv-cab { position: relative; z-index: 1; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 26px 26px 12px 32px; }
+.nv-cab h2 { font-size: 22px; font-weight: 700; line-height: 1.3; }
+.nv-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 50%; background: var(--nv-boton); color: var(--nv-texto2); cursor: pointer; }
+.nv-x:hover { background: var(--nv-boton2); color: var(--nv-texto); }
+.nv-x:focus-visible { outline: 2px solid var(--nv-foco); outline-offset: 1px; }
+/* Solo se desplaza el texto: el titulo y la × quedan quietos. */
+.nv-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 32px 34px; outline: none; }
+.nv-cuerpo::-webkit-scrollbar { width: 6px; }
+.nv-cuerpo::-webkit-scrollbar-track { background: transparent; }
+.nv-cuerpo::-webkit-scrollbar-thumb, .nv-cuerpo::-webkit-scrollbar-thumb:hover, .nv-cuerpo::-webkit-scrollbar-thumb:active { background: var(--nv-boton2); border: 0; border-radius: 99px; }
+/* El texto se desvanece en los dos bordes; la barra de desplazamiento queda libre. */
+.nv-cab::after, .nv::after { content: ""; position: absolute; left: 0; right: 12px; pointer-events: none; }
+.nv-cab::after { top: 100%; height: 12px; background: linear-gradient(var(--nv-tarjeta), transparent); }
+.nv::after { bottom: 0; height: 28px; background: linear-gradient(transparent, var(--nv-tarjeta)); }
+.nv-version + .nv-version { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--nv-borde); }
+.nv-version h3 { font-size: 17px; font-weight: 700; line-height: 1.4; }
+.nv-seccion { margin-top: 16px; }
+.nv-seccion h4 { font-size: 14px; font-weight: 600; line-height: 1.5; }
+.nv-seccion p { font-size: 14px; line-height: 1.55; color: var(--nv-texto2); }
+.nv-seccion p + p { margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .v4a-c, .v4a-barra i, .app-layout, .app-layout .sidebar-header, .app-layout .sidebar-nav, .app-layout .sidebar-footer,
-  .app-layout .main-header, .v4n-lista li { animation: none; }
+  .v4a-c, .v4a-barra i, .app-layout, .app-layout .sidebar-header, .app-layout .sidebar-nav,
+  .app-layout .main-header { animation: none; }
   .v4a-barra i { left: 0; width: 40%; }
+  .nv-fondo, .nv { animation-duration: .01s; }
 }

@@ -11,8 +11,11 @@
 //      base de datos sigue sin tocarse antes de decidir la actualizacion, y el paso a la app es un fundido.
 //   C. LA CARGA DENTRO DE LA APP (V4Arranque): la misma marca y barra, con 280 ms de retardo; index.html ya no
 //      trae el circulo verde; el marco de la app entra con un fundido.
-//   D. LAS NOVEDADES (NovedadesModal): titulo, "Ya está instalada", la lista con los titulos en negrita, el
-//      cierre (X, Entendido, fondo, Escape), y que App las abre MEDIO SEGUNDO despues de cargar.
+//   D. LA VENTANA «NOVEDADES» (NovedadesModal) Y LA PILDORA DE LA VERSION: que versiones muestra y en que orden,
+//      que SOLO la × la cierra, el foco y el teclado, que App la abre sola una vez por version MEDIO SEGUNDO
+//      despues de cargar, y que la pildora va en el encabezado, junto al boton del tema.
+//   E. LOS TEXTOS (datos/changelogs.js): la version que corre tiene los suyos, el orden, los limites de cada
+//      texto, y que el CHANGELOG.md es exactamente el que sale de ellos.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/arranque.js
@@ -178,56 +181,112 @@ function domDe(html) {
     /\.v4a-barra i \{[^}]*animation: v4a-barra 1\.5s cubic-bezier\(\.2, \.7, \.2, 1\) infinite;/.test(acss));
   R.check('C4 el marco entra con un fundido (la app, el menu y el encabezado)', acss.indexOf('.app-layout { animation: v4a-app .42s ease both; }') !== -1 &&
     acss.indexOf('.app-layout .main-header { animation: v4a-cab .5s var(--ease) .08s both; }') !== -1 && /className:'app-layout'/.test(APP) && /className:'main-header'/.test(APP));
-  R.check('C5 "reducir movimiento" apaga la entrada y deja la barra quieta', /@media \(prefers-reduced-motion: reduce\) \{ \.v4a-c, \.v4a-barra i, \.app-layout,[^}]*\{ animation: none; \} \.v4a-barra i \{ left: 0; width: 40%; \} \}/.test(acss));
+  R.check('C5 "reducir movimiento" apaga la entrada y deja la barra quieta', /@media \(prefers-reduced-motion: reduce\) \{ \.v4a-c, \.v4a-barra i, \.app-layout,[^}]*\{ animation: none; \} \.v4a-barra i \{ left: 0; width: 40%; \} /.test(acss));
   R.check('C6 index.html carga arranque.css al final, despues de modales.css', /href="\/css\/modales\.css">\s*<link[^>]*href="\/css\/arranque\.css">\s*<\/head>/.test(INDEX));
 
-  R.seccion('D — las novedades de la version');
-  const cierres = [];
-  const efectos = [];
-  const usaEf = X.useEffect;
+  // ── D — LA VENTANA «NOVEDADES» ────────────────────────────────────────────
+  R.seccion('D — la ventana «Novedades»: que muestra y como se cierra');
+  const MUESTRA = { '1.9.0': [['Nueve', 'Parrafo nueve.']], '2.0.0': [['Dos', 'Uno.', 'Otro.'], ['Mas', 'Tercero.']], '1.10.0': [['Diez', 'Parrafo diez.']], '1.9.5': [['Medio', 'Parrafo medio.']], '2.1.0': [['Futura', 'A medio escribir.']] };
+  R.check('D1 de la que corre hacia atras y por NUMERO: la 1.10 va despues de la 1.9', X.nvHistorial('2.0.0', MUESTRA).map(v => v.version).join(' ') === '2.0.0 1.10.0 1.9.5 1.9.0',
+    X.nvHistorial('2.0.0', MUESTRA).map(v => v.version));
+  R.check('D1 una version mas nueva que la que corre no se muestra', X.nvHistorial('1.10.0', MUESTRA).map(v => v.version).join(' ') === '1.10.0 1.9.5 1.9.0');
+  R.check('D2 se abre sola si la version que corre no se ha visto (tambien en el primer arranque), y solo entonces',
+    X.nvPorMostrar('2.0.0', '1.10.0', MUESTRA) === '2.0.0' && X.nvPorMostrar('2.0.0', null, MUESTRA) === '2.0.0' && X.nvPorMostrar('2.0.0', '2.0.0', MUESTRA) === null &&
+    X.nvPorMostrar('', null, MUESTRA) === null && X.nvPorMostrar('3.0.0', null, MUESTRA) === null);
+
+  // El componente real, con un DOM minimo: el foco, el teclado y el cierre.
+  const cierres = [], efectos = [], refs = [], usaEf = X.useEffect, usaRef = X.useRef;
   X.useEffect = fn => efectos.push(fn);
-  const items = ['EL HISTORIAL, RENOVADO. Se lee como un diario.', 'Recibo de cobro: ahora con el detalle de cada cuota.', 'Mejoras y correcciones generales'];
+  X.useRef = v => { const r = { current: v }; refs.push(r); return r; };
   let nv;
-  try { nv = pintar({ type: X.NovedadesModal, props: { version: '3.8.0', items, onClose: () => cierres.push(1) }, children: [] }); } finally { X.useEffect = usaEf; }
-  R.check('D1 la ventana de los modales: fondo, tarjeta y la X', clsDe(nv).join(' ') === 'v4m-overlay v4n-fondo' && clsDe(nv.kids[0]).join(' ') === 'v4m-sheet v4n' &&
-    nv.kids[0].props.role === 'dialog' && conClase(nv, 'v4m-x').length === 1);
-  R.check('D1 "Novedades de la versión 3.8.0" y "Ya está instalada"', unir(conClase(nv, 'v4n-t')[0]) === 'Novedades de la versión 3.8.0' && unir(conClase(nv, 'v4n-sub')[0]) === 'Ya está instalada');
-  const lis = nodos(nv, n => n.tag === 'li');
-  R.check('D2 un renglon por novedad, con su marca gris (el visto) y el titulo en negrita cuando lo trae', lis.length === 3 &&
-    lis.every(li => nodos(li, n => n.tag === 'svg').length === 1) && unir(nodos(lis[0], n => n.tag === 'b')[0]) === 'El historial, renovado.' &&
-    unir(lis[0]).indexOf('Se lee como un diario.') !== -1 && unir(nodos(lis[1], n => n.tag === 'b')[0]) === 'Recibo de cobro.' &&
-    unir(lis[1]).indexOf('Ahora con el detalle de cada cuota.') !== -1 && nodos(lis[2], n => n.tag === 'b').length === 0 && unir(lis[2]) === 'Mejoras y correcciones generales');
-  R.check('D2 las siglas se respetan y un texto sin titulo no se parte', X.v4nPartir('LOS PDF, MAS CLAROS. Todo.').titulo === 'Los PDF, mas claros.' &&
-    X.v4nPartir('Una frase larga con mas de ocho palabras antes de los dos puntos: x').titulo === null &&
-    X.v4nPartir('Sin titulo, en minusculas. Y sigue.').titulo === null);
-  boton(nv, 'Entendido').props.onClick(); conClase(nv, 'v4m-x')[0].props.onClick(); nv.props.onClick();
-  let parado = 0; nv.kids[0].props.onClick({ stopPropagation: () => parado++ });
-  R.check('D3 cierran Entendido, la X y el fondo; la tarjeta no', cierres.length === 3 && parado === 1);
-  const oyentes = {};
-  const winAnt = X.window.addEventListener, winQuita = X.window.removeEventListener;
-  X.window.addEventListener = (t, f) => { oyentes[t] = f; };
-  X.window.removeEventListener = (t, f) => { if (oyentes[t] === f) delete oyentes[t]; };
-  let limpiar;
-  try { limpiar = efectos[0](); oyentes.keydown({ key: 'Escape' }); oyentes.keydown({ key: 'Enter' }); } finally { X.window.addEventListener = winAnt; }
-  R.check('D3 y la tecla Escape (y solo ella); al cerrarse deja de escuchar', cierres.length === 4 && typeof limpiar === 'function' && (limpiar(), !oyentes.keydown));
-  X.window.removeEventListener = winQuita;
-  R.check('D4 App abre las novedades MEDIO SEGUNDO despues de cargar, no mientras carga', X.NOVEDADES_RETARDO_MS === 500 &&
-    /setNovedadesPend\(\{version:ver, items:CHANGELOGS\[ver\]\}\)/.test(APP) && !/setChangelogDlg\(\{version:ver/.test(APP) &&
-    /if\(loading\|\|!novedadesPend\) return;\s*var t=setTimeout\(function\(\)\{ setChangelogDlg\(novedadesPend\); setNovedadesPend\(null\); \},NOVEDADES_RETARDO_MS\);\s*return function\(\)\{ clearTimeout\(t\); \};\s*\},\[loading,novedadesPend\]\);/.test(APP));
-  R.check('D4 con el modal nuevo, y sin el dialogo viejo (circulo verde de "sparkle")', /changelogDlg&&h\(NovedadesModal,\{version:changelogDlg\.version,items:changelogDlg\.items,onClose:/.test(APP) &&
-    !/name:'sparkle'/.test(APP));
+  try { nv = pintar({ type: X.NovedadesModal, props: { desde: '2.0.0', changelogs: MUESTRA, onClose: () => cierres.push(1) }, children: [] }); } finally { X.useEffect = usaEf; X.useRef = usaRef; }
+  const equis = conClase(nv, 'nv-x')[0], cuerpoNv = conClase(nv, 'nv-cuerpo')[0], botones = nodos(nv, n => n.tag === 'button');
+  R.check('D3 fondo y tarjeta: el titulo «Novedades» y un solo boton, la ×', clsDe(nv).join(' ') === 'nv-fondo' && nv.kids.length === 1 && nv.kids[0].props.role === 'dialog' &&
+    unir(nodos(nv, n => n.tag === 'h2')[0]) === 'Novedades' && botones.length === 1 && botones[0] === equis && equis.props['aria-label'] === 'Cerrar' && unir(equis) === '');
+  R.check('D3 un solo icono (el de la ×): ni vistos, ni tarjetas dentro, ni «Entendido»', nodos(nv, n => n.tag === 'svg').length === 1 && nodos(equis, n => n.tag === 'svg').length === 1 && !/Entendido|Ya está instalada/.test(unir(nv)));
+  const vers = conClase(nv, 'nv-version');
+  R.check('D4 cada version: su numero, y cada seccion con su subtitulo y sus parrafos', vers.map(v => unir(v.kids[0])).join(' ') === '2.0.0 1.10.0 1.9.5 1.9.0' &&
+    conClase(vers[0], 'nv-seccion').map(q => q.kids.length && nodos(q, n => n.tag === 'h4' || n.tag === 'p').map(n => n.tag + ':' + unir(n)).join('|')).join(' / ') === 'h4:Dos|p:Uno.|p:Otro. / h4:Mas|p:Tercero.');
+  R.check('D4 solo se desplaza el texto: el titulo y la × van fuera de `.nv-cuerpo`', nodos(cuerpoNv, n => n.tag === 'h2' || n.tag === 'button').length === 0 && vers.length === conClase(cuerpoNv, 'nv-version').length);
+  const conClic = nodos(nv, n => Object.keys(n.props || {}).some(k => /^on[A-Z]/.test(k) && typeof n.props[k] === 'function'));
+  R.check('D5 SOLO la × cierra: nada mas escucha clics (ni el fondo ni la tarjeta)', conClic.length === 1 && conClic[0] === equis && (equis.props.onClick(), cierres.length === 1));
+
+  const doc = X.document, guardado = { a: Object.getOwnPropertyDescriptor(doc, 'activeElement'), add: doc.addEventListener, rem: doc.removeEventListener, con: doc.contains };
+  const enfocar = o => Object.assign(o, { focus(op) { doc.activeElement = o; o.con = op; } });
+  const elCuerpo = enfocar({ n: 'cuerpo' }), elX = enfocar({ n: 'x' }), elAntes = enfocar({ n: 'pildora' });
+  let oyente = null, captura = null;
+  const tecla = k => { const e = { key: k, paro: 0, previno: 0, stopPropagation() { e.paro++; }, preventDefault() { e.previno++; } }; oyente(e); return e; };
+  try {
+    Object.defineProperty(doc, 'activeElement', { value: elAntes, writable: true, configurable: true });
+    doc.addEventListener = (t, f, c) => { if (t === 'keydown') { oyente = f; captura = c; } };
+    doc.removeEventListener = (t, f, c) => { if (f === oyente && c === captura) oyente = null; };
+    doc.contains = () => true;
+    refs[0].current = elCuerpo; refs[1].current = elX;
+    const limpiar = efectos[0]();
+    R.check('D6 al abrir, el foco entra en el texto (las flechas ya lo desplazan) y sin saltos', cuerpoNv.props.tabIndex === 0 && doc.activeElement === elCuerpo && elCuerpo.con && elCuerpo.con.preventScroll === true);
+    const esc = tecla('Escape');
+    R.check('D5 Escape NO la cierra ni llega a lo que hay detras (se escucha en la captura)', cierres.length === 1 && esc.paro === 1 && captura === true);
+    const t1 = tecla('Tab'), en1 = doc.activeElement, t2 = tecla('Tab'), en2 = doc.activeElement, fl = tecla('ArrowDown');
+    R.check('D6 Tab alterna entre la × y el texto; las flechas pasan sin tocarse', en1 === elX && en2 === elCuerpo && t1.previno === 1 && t2.previno === 1 && fl.previno === 0 && fl.paro === 0);
+    limpiar();
+    R.check('D6 al cerrar deja de escuchar y el foco vuelve a donde estaba', oyente === null && doc.activeElement === elAntes);
+  } finally {
+    if (guardado.a) Object.defineProperty(doc, 'activeElement', guardado.a); else delete doc.activeElement;
+    doc.addEventListener = guardado.add; doc.removeEventListener = guardado.rem; doc.contains = guardado.con;
+  }
+
+  const plana = APP.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ');
+  R.check('D7 App la abre sola MEDIO SEGUNDO despues de cargar, y espera si hay un aviso de inicio delante', X.NOVEDADES_RETARDO_MS === 500 &&
+    plana.indexOf('var novedadesListas=!loading&&!errorDlg;') !== -1 && plana.indexOf('if(!novedadesListas||!appVersion) return;') !== -1 && plana.indexOf('},NOVEDADES_RETARDO_MS);') !== -1 &&
+    plana.indexOf('},[novedadesListas,appVersion]);') !== -1);
+  R.check('D7 la anota como vista AL ABRIRLA, con clave propia, y ?novedades la abre siempre', X.NV_CLAVE_VISTA === 'cartera.ultima-version-vista' &&
+    /var t=setTimeout\(function\(\)\{ setNovedades\(desde\); try\{ localStorage\.setItem\(NV_CLAVE_VISTA,appVersion\); \}catch/.test(plana) && (plana.match(/setItem\(NV_CLAVE_VISTA/g) || []).length === 1 &&
+    plana.indexOf('var desde=forzar?appVersion:nvPorMostrar(appVersion,vista,CHANGELOGS);') !== -1 && plana.indexOf('/[?&]novedades(&|$)/.test(window.location.search)') !== -1);
+  R.check('D7 es la MISMA ventana sola y desde la pildora, y solo hay una', (plana.match(/h\(NovedadesModal,/g) || []).length === 1 &&
+    plana.indexOf('novedades&&h(NovedadesModal,{desde:novedades,changelogs:CHANGELOGS,onClose:function(){setNovedades(null);}})') !== -1 && !/changelogDlg|lastSeenVersion|_appVersion/.test(APP));
+  R.check('D8 la pildora: «v» + la version que dice Electron, en el encabezado comun y justo antes del boton del tema',
+    /window\.electronAPI\.getAppVersion\(\)\.then\(setAppVersion\);/.test(plana) &&
+    /h\('div',\{className:'mh-acciones'\},.*appVersion&&h\('button',\{type:'button',className:'cab-version',onClick:function\(\)\{setNovedades\(appVersion\);\},[^}]*\},'v'\+appVersion\), h\('button',\{className:'mh-btn',onClick:toggleTheme,/.test(plana));
+  const bcss = leer('public/css/base.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+  R.check('D8 la pildora nunca se encoge ni se parte: si falta sitio se acorta el titulo', /\.cab-version \{ flex: none; [^}]*white-space: nowrap; \}/.test(bcss) && /\.mh-acciones \{[^}]*flex: none; \}/.test(bcss) &&
+    /\.mh-titulo \{[^}]*min-width: 0;/.test(bcss) && /\.mh-titulo > span \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/.test(bcss));
+  R.check('D8 la version ya no se repite al pie del menu', ['public/js/app.js', 'public/css/base.css', 'public/css/styles.css', 'public/css/arranque.css'].every(f => leer(f).indexOf('sidebar-footer') === -1));
+  R.check('D9 la hoja: medidas del diseño, los colores de Cartera y nada de la ventana vieja',
+    acss.indexOf(':root { --nv-tarjeta: var(--surface); --nv-borde: var(--line-strong); --nv-boton: var(--surface-3); --nv-boton2: var(--bg4); --nv-texto: var(--ink); --nv-texto2: var(--ink-2); --nv-foco: var(--accent); }') !== -1 &&
+    /\.nv \{[^}]*max-width: 600px; max-height: min\(740px, 86vh\);[^}]*border-radius: 20px;/.test(acss) && /\.nv-cuerpo \{[^}]*overflow-y: auto; overscroll-behavior: contain;/.test(acss) &&
+    /\.nv-cab::after, \.nv::after \{[^}]*pointer-events: none; \}/.test(acss) && /\.nv-fondo, \.nv \{ animation-duration: \.01s; \}/.test(acss) && !/v4n-/.test(acss + leer('public/js/componentes/arranque.js')));
+  const usadasNv = Array.from(new Set((leer('public/js/componentes/arranque.js').match(/'nv(-[a-z]+)?'/g) || []).map(c => c.slice(1, -1)))).filter(c => c !== 'nv-titulo');
+  R.check('D9 cada clase que pinta la ventana tiene su PROPIA regla (' + usadasNv.length + ')', usadasNv.length === 7 && usadasNv.every(c => new RegExp('\\.' + c + '(?: \\+ \\.' + c + ')? \\{').test(acss)), usadasNv);
+  R.check('D9 nada del prototipo en produccion', ['v4-forzar', 'proto-chip', 'v4-embebido', 'PROTOTIPO', '__PROTO'].every(q =>
+    leer('public/css/arranque.css').indexOf(q) === -1 && leer('public/js/componentes/arranque.js').indexOf(q) === -1 && APP.indexOf(q) === -1));
+
+  // ── E — LOS TEXTOS ────────────────────────────────────────────────────────
+  R.seccion('E — los textos de las novedades y el CHANGELOG.md');
   // CHANGELOGS es un `const` del modulo: no queda como propiedad del sandbox, se lee dentro del contexto.
-  const CL = vm.runInContext('CHANGELOGS', X), version = require(path.join(REPO, 'package.json')).version;
-  R.check('D5 las novedades de la version actual se muestran completas (titulo + texto = la linea original)', Array.isArray(CL[version]) && CL[version].length > 0 &&
-    CL[version].every(it => { const p = X.v4nPartir(it); return p.titulo ? (p.titulo.replace(/\.$/, '').length > 0 && p.texto.length > 0) : p.texto === String(it); }), version);
-  const ncss = acss;
-  R.check('D6 la lista tipografica: marca gris, titulo en negrita, "Entendido" principal abajo', ncss.indexOf('.v4n-lista li > svg { margin-top: 2px; stroke: var(--ink-3); }') !== -1 &&
-    ncss.indexOf('.v4n-lista b { display: block; font-weight: 600; color: var(--ink); }') !== -1 &&
-    /\.v4n-ok \{[^}]*background: var\(--inverse-bg\); color: var\(--inverse-ink\);/.test(ncss));
-  R.check('D7 nada del prototipo en produccion', ['v4-forzar', 'proto-chip', 'v4-embebido', 'PROTOTIPO', '__PROTO'].every(s =>
-    leer('public/css/arranque.css').indexOf(s) === -1 && leer('public/js/componentes/arranque.js').indexOf(s) === -1 && APP.indexOf(s) === -1));
+  const CL = vm.runInContext('CHANGELOGS', X), version = require(path.join(REPO, 'package.json')).version, todas = Object.keys(CL);
+  R.check('E1 la version que corre tiene sus novedades, y es la primera de la ventana', Array.isArray(CL[version]) && CL[version].length > 0 && X.nvHistorial(version, CL)[0].version === version && X.nvPorMostrar(version, null, CL) === version, version);
+  R.check('E2 estan escritas de la mas nueva a la primera, por numero, con la 1.10 despues de la 1.9', todas.length >= 127 && todas.join(' ') === X.nvHistorial('999.0.0', CL).map(v => v.version).join(' ') &&
+    todas.indexOf('1.10.0') !== -1 && todas.indexOf('1.10.0') < todas.indexOf('1.9.5') && todas.every(v => /^\d+\.\d+\.\d+$/.test(v)));
+  const malos = [];
+  todas.forEach(v => {
+    if (!CL[v].length) malos.push(v + ': sin secciones');
+    if (new Set(CL[v].map(q => q[0])).size !== CL[v].length) malos.push(v + ': subtitulo repetido');
+    CL[v].forEach(q => {
+      const t = q[0], ps = q.slice(1);
+      if (typeof t !== 'string' || !t || t.length > 32 || /[.:!¡]$/.test(t)) malos.push(v + ' subtitulo: ' + t);
+      if (!ps.length) malos.push(v + ' sin parrafo: ' + t);
+      ps.forEach(x => { if (typeof x !== 'string' || !x || x.length > 300 || !/\.$/.test(x)) malos.push(v + ' parrafo (' + String(x).length + '): ' + x); });
+      [t].concat(ps).forEach(x => {
+        if (/[!¡]|\p{Extended_Pictographic}/u.test(x)) malos.push(v + ' exclamacion o emoji: ' + x);
+        if (/\b(modal|backend|frontend|hotfix|bug|fix|badge|dashboard|endpoint|commit)\b/i.test(x)) malos.push(v + ' tecnicismo: ' + x);
+        if (/\b(prestamos?|modulo|credito|interes(?!es|ad)|liquidacion|version|tambien|dias?|boton|pestana|dolares|numero|condonacion|pagina)\b/i.test(x)) malos.push(v + ' sin tilde: ' + x);
+      });
+    });
+  });
+  R.check('E3 subtitulos de hasta 32 letras, parrafos de hasta 300, sin exclamaciones, emojis ni tecnicismos, y con sus tildes', malos.length === 0, malos.slice(0, 6));
+  const MD = require('./changelog-md'), md = fs.existsSync(MD.MD) ? fs.readFileSync(MD.MD, 'utf8').replace(/\r\n/g, '\n') : '';
+  R.check('E4 el CHANGELOG.md lleva las mismas versiones, en el mismo orden', (md.match(/^## .+$/gm) || []).map(l => l.slice(3)).join(' ') === todas.join(' '));
+  R.check('E4 y los mismos textos (si falla: node tests/changelog-md.js)', md === MD.changelogMd(CL) && JSON.stringify(MD.leerNovedades()) === JSON.stringify(CL));
 
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });
-
-function boton(arbol, txt) { return nodos(arbol, n => n.tag === 'button' && unir(n).indexOf(txt) !== -1)[0]; }

@@ -68,7 +68,7 @@ import { DebtPayModal } from './modales/DebtPayModal.js';
 import { DeleteDebtModal } from './modales/DeleteDebtModal.js';
 import { ConfirmUndoModal } from './modales/ConfirmUndoModal.js';
 import { ConfirmModal } from './modales/ConfirmModal.js';
-import { V4Arranque, NovedadesModal, NOVEDADES_RETARDO_MS } from './componentes/arranque.js';
+import { V4Arranque, NovedadesModal, NOVEDADES_RETARDO_MS, NV_CLAVE_VISTA, nvPorMostrar } from './componentes/arranque.js';
 import { esAbono, esCuotaRegular } from './core/ids.js';
 import { opBuscarGlobal } from './core/operacion.js';
 
@@ -196,32 +196,31 @@ function App(){
     var unsub=window.electronAPI.onUpdateStatus(function(data){setGlobalUpdate(data);});
     return unsub;
   },[]);
-  // ── Changelog post-actualización ──────────────────────────────────────────
-  var s23=useState(null); var changelogDlg=s23[0]; var setChangelogDlg=s23[1];
-  // Rediseño v4: las novedades no se abren apenas se sabe la version (todavia cargando), sino
-  // NOVEDADES_RETARDO_MS despues de que la app entra, para no cortar la entrada del Resumen.
-  var s23b=useState(null); var novedadesPend=s23b[0]; var setNovedadesPend=s23b[1];
+  // ── La version que corre y sus novedades ──────────────────────────────────
+  var s23=useState(''); var appVersion=s23[0]; var setAppVersion=s23[1];
+  // `novedades`: la version desde la que se ven, o null si la ventana esta cerrada.
+  var s23b=useState(null); var novedades=s23b[0]; var setNovedades=s23b[1];
   useEffect(function(){
     if(typeof window.electronAPI==='undefined'||!window.electronAPI.getAppVersion) return;
-    window.electronAPI.getAppVersion().then(function(ver){
-      window._appVersion=ver;
-      var lastSeen = localStorage.getItem('lastSeenVersion');
-      // v1.12.1: se quito el guard `lastSeen &&`. El rebranding mueve userData a
-      // %APPDATA%\cartera\ -> localStorage arranca vacio (lastSeen null) y el modal
-      // de novedades nunca disparaba. Ahora dispara siempre que la version guardada
-      // difiera de la actual (incluido null) y exista changelog. El setItem de abajo
-      // garantiza que solo se muestre una vez por version.
-      if(lastSeen !== ver && CHANGELOGS[ver]){
-        setNovedadesPend({version:ver, items:CHANGELOGS[ver]});
-      }
-      localStorage.setItem('lastSeenVersion', ver);
-    });
+    window.electronAPI.getAppVersion().then(setAppVersion);
   },[]);
+  // Se abre SOLA una vez por version (tambien en el primer arranque), cuando la app ya cargo y no hay un aviso
+  // de inicio delante. Se anota como vista al abrirse, no antes: si algo la interrumpe, sale la proxima vez.
+  // Con ?novedades en la direccion se abre siempre (para revisar los textos en el navegador).
+  var novedadesListas=!loading&&!errorDlg;
   useEffect(function(){
-    if(loading||!novedadesPend) return;
-    var t=setTimeout(function(){ setChangelogDlg(novedadesPend); setNovedadesPend(null); },NOVEDADES_RETARDO_MS);
+    if(!novedadesListas||!appVersion) return;
+    var vista=null;
+    try{ vista=localStorage.getItem(NV_CLAVE_VISTA); }catch(_){ /* sin almacenamiento */ }
+    var forzar=/[?&]novedades(&|$)/.test(window.location.search);
+    var desde=forzar?appVersion:nvPorMostrar(appVersion,vista,CHANGELOGS);
+    if(!desde) return;
+    var t=setTimeout(function(){
+      setNovedades(desde);
+      try{ localStorage.setItem(NV_CLAVE_VISTA,appVersion); }catch(_){ /* sin almacenamiento */ }
+    },NOVEDADES_RETARDO_MS);
     return function(){ clearTimeout(t); };
-  },[loading,novedadesPend]);
+  },[novedadesListas,appVersion]);
 
   var toastTimer=React.useRef(null);
   function showToast(msg,type){
@@ -1083,8 +1082,7 @@ function App(){
           var id=item[0],icon=item[1],label=item[2];
           return h('button',{key:id,className:'nav-item'+(view===id?' active':''),onClick:function(){navTo(id);}},
             h(Ico,{name:icon,size:18}),label);
-        })),
-      h('div',{className:'sidebar-footer'},'v'+(window._appVersion||''))),
+        }))),
     // ── Main Area ── (encabezado: clases .mh-* de base.css)
     h('div',{className:'main-area'},
       h('div',{className:'main-header'},
@@ -1101,6 +1099,8 @@ function App(){
             h(Ico,{name:'bell',size:12}),metrics.mora.length,' mora'),
           h('button',{className:'mh-btn',onClick:openGSearch},
             h(Ico,{name:'search',size:14})),
+          // La version que corre: abre «Novedades», la misma ventana que sale sola al actualizar.
+          appVersion&&h('button',{type:'button',className:'cab-version',onClick:function(){setNovedades(appVersion);},'aria-haspopup':'dialog','aria-label':'Versión '+appVersion+': ver las novedades',title:'Novedades de cada versión'},'v'+appVersion),
           h('button',{className:'mh-btn',onClick:toggleTheme,title:theme==='dark'?'Tema claro':'Tema oscuro'},
             h(Ico,{name:theme==='dark'?'sun':'moon',size:14})))),
       globalUpdate&&globalUpdate.status==='available'&&h('div',{style:{background:'var(--green-bg)',border:'1px solid var(--green-bd)',padding:'10px 20px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexShrink:0}},
@@ -1193,8 +1193,8 @@ function App(){
     confirmDlg&&h(ConfirmModal,Object.assign({},confirmDlg,{onCancel:function(){setConfirmDlg(null);}})),
     // "La Bestia" Fase 2 — confirmacion de deshacer, con los candados C (>24h) y D (recibo).
     undoDlg&&h(ConfirmUndoModal,{entry:undoDlg,onConfirm:confirmarUndo,onClose:function(){setUndoDlg(null);}}),
-    // Rediseño v4: las novedades de la version (componentes/arranque.js), medio segundo despues de entrar.
-    changelogDlg&&h(NovedadesModal,{version:changelogDlg.version,items:changelogDlg.items,onClose:function(){setChangelogDlg(null);}}),
+    // Las novedades de cada version (componentes/arranque.js): solas tras actualizar o desde la pildora.
+    novedades&&h(NovedadesModal,{desde:novedades,changelogs:CHANGELOGS,onClose:function(){setNovedades(null);}}),
     errorDlg&&h('div',{className:'modal-overlay',onClick:function(){setErrorDlg(null);}},
       h('div',{className:'modal-panel',onClick:function(e){e.stopPropagation();},style:{maxWidth:400}},
         h('div',{className:'modal-handle'}),
