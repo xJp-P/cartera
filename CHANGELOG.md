@@ -2,6 +2,20 @@
 
 Lo que cambió en cada versión, de la más nueva a la primera. Son los mismos textos de la ventana «Novedades» de la app.
 
+## 4.5.0
+
+### Novedades de cada versión
+
+La versión de la app se ve arriba a la derecha, junto al botón del tema. Al hacer clic se abre la ventana «Novedades», con los cambios de todas las versiones.
+
+También aparece sola, una vez, después de cada actualización.
+
+### Cierre de las ventanas
+
+Ninguna ventana se cierra con un clic afuera ni con la tecla Esc: solo con su botón. Así un clic por error no cierra lo que estás haciendo.
+
+La búsqueda de la lupa tiene ahora su propia × para cerrarla.
+
 ## 4.4.0
 
 ### PDF desde el Historial

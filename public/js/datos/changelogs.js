@@ -12,6 +12,10 @@
 //   - solo versiones PUBLICADAS: lo de una version que no llego a salir va en la siguiente que si.
 
 export const CHANGELOGS = {
+  '4.5.0': [
+    ['Novedades de cada versión', 'La versión de la app se ve arriba a la derecha, junto al botón del tema. Al hacer clic se abre la ventana «Novedades», con los cambios de todas las versiones.', 'También aparece sola, una vez, después de cada actualización.'],
+    ['Cierre de las ventanas', 'Ninguna ventana se cierra con un clic afuera ni con la tecla Esc: solo con su botón. Así un clic por error no cierra lo que estás haciendo.', 'La búsqueda de la lupa tiene ahora su propia × para cerrarla.'],
+  ],
   '4.4.0': [
     ['PDF desde el Historial', 'Cada pago, cobro, liquidación, corte, condonación o unificación que hagas desde esta versión tiene un botón para volver a generar su documento, aunque no lo hayas generado ese día.', 'Conserva las cifras y la fecha originales. Si deshiciste la acción, sale con el sello «ANULADO».'],
     ['Cambio de día', 'Si dejas la app abierta de un día para otro, se actualiza sola y marca las cuotas que vencieron.', 'Se corrigió que un abono a capital hecho a la mañana siguiente cambiara el interés de la cuota vencida la noche anterior.'],
