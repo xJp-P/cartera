@@ -28,6 +28,17 @@ const { Reporter }          = require('./lib/report');
 const { copiaDeProduccion } = require('./lib/db');
 const { REPO }              = require('./lib/paths');
 
+// Calendario congelado: la suite necesita cuotas vencidas (con el 31-jul-2026 del fixture no hay) y que a ninguno
+// de sus prestamos le venza una cuota ESE dia, porque entonces el cobro empieza por su interes y el plan de la
+// seccion B ya no es un unico abono. Con el reloj del equipo fallo el 31-dic-2026.
+// Se congela `new Date()`, no `Date.now()` (ids unicos).
+const RelojReal = Date;
+const INSTANTE_FIJO = new RelojReal(2026, 11, 24, 12, 0, 0);
+global.Date = class extends RelojReal {
+  constructor(...a) { if (a.length === 0) super(INSTANTE_FIJO.getTime()); else super(...a); }
+  static now() { return RelojReal.now(); }
+};
+
 const R = new Reporter('condonacion');
 const PORT = 3974;   // NUNCA 3420 (la app real) ni 3971-3973 (cascada-cobro)
 
@@ -57,7 +68,7 @@ function cargarDominio() {
   const orden = [], vistos = new Set();
   aplanar(path.join(REPO, 'public', 'js', 'core', 'dominio.js'), vistos, orden);
   aplanar(path.join(REPO, 'public', 'js', 'core', 'cascada.js'), vistos, orden);
-  const sb = { console };
+  const sb = { console, Date: global.Date };   // el mismo reloj: la cascada mira que cuota vence hoy
   sb.globalThis = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(orden.join('\n'), ctx);
