@@ -1195,8 +1195,9 @@ function App(){
     undoDlg&&h(ConfirmUndoModal,{entry:undoDlg,onConfirm:confirmarUndo,onClose:function(){setUndoDlg(null);}}),
     // Las novedades de cada version (componentes/arranque.js): solas tras actualizar o desde la pildora.
     novedades&&h(NovedadesModal,{desde:novedades,changelogs:CHANGELOGS,onClose:function(){setNovedades(null);}}),
-    errorDlg&&h('div',{className:'modal-overlay',onClick:function(){setErrorDlg(null);}},
-      h('div',{className:'modal-panel',onClick:function(e){e.stopPropagation();},style:{maxWidth:400}},
+    // Ninguna ventana se cierra con un clic afuera ni con Escape, solo con su boton (regla del PO; `modales` I).
+    errorDlg&&h('div',{className:'modal-overlay'},
+      h('div',{className:'modal-panel',style:{maxWidth:400}},
         h('div',{className:'modal-handle'}),
         h('div',{style:{textAlign:'center',marginBottom:14}},
           h('div',{style:{marginBottom:6}},h(Ico,{name:'alert',size:28,color:'var(--yellow)'})),
@@ -1206,11 +1207,12 @@ function App(){
             return h('div',{key:i,style:{padding:'8px 12px',marginBottom:6,background:'var(--yellow-bg)',border:'1px solid var(--yellow)',borderRadius:8,fontSize:13,color:'var(--text)',whiteSpace:'pre-wrap'}},msg);
           })),
         h('button',{onClick:function(){setErrorDlg(null);},style:{width:'100%',padding:'10px 0',background:'var(--bg4)',color:'var(--text)',border:'1px solid var(--border)',borderRadius:10,fontWeight:700,fontSize:14,cursor:'pointer'}},'Entendido'))),
-    gSearch&&h('div',{className:'gsearch-overlay',onClick:closeGSearch},
-      h('div',{className:'gsearch-box',onClick:function(e){e.stopPropagation();}},
+    gSearch&&h('div',{className:'gsearch-overlay'},
+      h('div',{className:'gsearch-box'},
         h('div',{style:{position:'relative'}},
           h('div',{style:{position:'absolute',left:14,top:'50%',transform:'translateY(-50%)',display:'flex'}},h(Ico,{name:'search',size:16,color:'var(--green)'})),
-          h('input',{className:'gsearch-input',value:gQ,onChange:function(e){setGQ(e.target.value);},placeholder:'Buscar cliente, préstamo, pago o código FC-…',autoFocus:true})),
+          h('input',{className:'gsearch-input',value:gQ,onChange:function(e){setGQ(e.target.value);},placeholder:'Buscar cliente, préstamo, pago o código FC-…',autoFocus:true}),
+          h('button',{type:'button',className:'gsearch-x',onClick:closeGSearch,title:'Cerrar','aria-label':'Cerrar'},h(Ico,{name:'x',size:14,sw:2.4}))),
         gResults.length>0&&h('div',{className:'gsearch-results'},
           gResults.map(function(r,i){
             var catColor=r.type==='deudor'?'var(--blue)':r.type==='prestamo'?'var(--green)':r.type==='factura'?'var(--purple)':'var(--yellow)';

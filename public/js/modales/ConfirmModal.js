@@ -3,8 +3,8 @@
 // El estado global sigue en `App` y baja por PROPS; los callbacks suben igual. Sin Context API y sin store.
 //
 // Props: title, message, detail, checkLabel, okLabel, `tono` del boton de aceptar ('peligro' para lo
-// irreversible, 'aviso', o 'pri' por defecto), onConfirm(checked) y onCancel. Un clic en el fondo
-// cancela (a diferencia de `Modal`: aqui no hay formulario que perder). Aspecto en modales.css.
+// irreversible, 'aviso', o 'pri' por defecto), onConfirm(checked) y onCancel. Solo la cierran sus
+// botones: ni un clic en el fondo ni Escape (regla del PO para todas las ventanas). Aspecto en modales.css.
 
 import { h, useState } from '../core/react.js';
 import { Ico } from '../componentes/iconos.js';
@@ -14,8 +14,8 @@ export function ConfirmModal(props){
   var onOk = props.onConfirm, onNo = props.onCancel, okLabel = props.okLabel || 'Aceptar';
   var tono = props.tono === 'peligro' || props.tono === 'aviso' ? props.tono : 'pri';
   var chk = useState(false); var checked = chk[0], setChecked = chk[1];
-  return h('div', { className: 'v4m-overlay confirm', onClick: onNo },
-    h('div', { className: 'v4m-sheet v4m-confirm', role: 'alertdialog', 'aria-modal': 'true', onClick: function(e){ e.stopPropagation(); } },
+  return h('div', { className: 'v4m-overlay confirm' },
+    h('div', { className: 'v4m-sheet v4m-confirm', role: 'alertdialog', 'aria-modal': 'true' },
       h('div', { className: 'v4m-confirm-c' },
         h('span', { className: 'v4m-confirm-ico ' + tono }, h(Ico, { name: tono === 'pri' ? 'check' : 'alert', size: 18, sw: 2.3 })),
         h('div', { className: 'v4m-confirm-t' }, title),

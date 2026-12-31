@@ -80,7 +80,10 @@
   .toast.out{animation:toastOut .3s ease forwards}
   .gsearch-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100;backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;padding-top:60px}
   .gsearch-box{width:90%;max-width:460px;background:var(--bg2);border:1.5px solid var(--green);border-radius:14px;overflow:hidden}
-  .gsearch-input{width:100%;padding:14px 16px 14px 42px;font-size:15px;border:none;outline:none;color:var(--text);background:transparent;font-family:inherit}
+  .gsearch-input{width:100%;padding:14px 52px 14px 42px;font-size:15px;border:none;outline:none;color:var(--text);background:transparent;font-family:inherit}
+  .gsearch-x{position:absolute;top:50%;right:10px;transform:translateY(-50%);width:30px;height:30px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--surface-3);color:var(--ink-2);cursor:pointer}
+  .gsearch-x:hover{background:var(--bg4);color:var(--ink)}
+  .gsearch-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
   .gsearch-results{max-height:50vh;overflow-y:auto;border-top:1px solid var(--border)}
   .gsearch-item{display:flex;align-items:center;gap:10px;padding:11px 16px;cursor:pointer;border-bottom:1px solid var(--bg3);transition:background .1s}
   .gsearch-item:hover{background:var(--bg3)}

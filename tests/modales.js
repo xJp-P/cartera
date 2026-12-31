@@ -11,7 +11,7 @@
 //      `Fld` (rotulo + campo) y `ABtn` (el tono semantico como clase; apagado = sin onClick), sin estilos
 //      en linea.
 //   B. LA CONFIRMACION (modales/ConfirmModal.js): sus clases, el tono (peligro / aviso / principal), el
-//      fondo que cancela, la tarjeta que no, la casilla que viaja en onConfirm; y que App y Desarrollador
+//      cierre solo con sus botones, la casilla que viaja en onConfirm; y que App y Desarrollador
 //      la llaman con `tono` (ya no con un color).
 //   C. LOS COLORES DE ESTADO DE LA CUOTA (`ST` de componentes/iconos.js): tokens del tema, no hexadecimales.
 //   D. LOS 17 MODALES RENDERIZADOS con el fixture, en varios estados sembrados: todos dentro de la
@@ -22,6 +22,9 @@
 //   E. LA HOJA modales.css: enlazada al final, sin selectores de atributo sobre `style` ni `!important`,
 //      cada clase `v4m-` que pinta el codigo con su regla (y ninguna regla sin uso), los valores aprobados
 //      (fondo, entrada, 44 px, anillo de foco, botones) y lo que salio de styles.css.
+//   I. NINGUNA VENTANA SE CIERRA CON UN CLIC AFUERA NI CON ESCAPE, solo con su boton (regla del PO,
+//      2026-12-31): los 19 modales, la busqueda global y el aviso al iniciar (con la App entera), y un
+//      barrido de toda capa a pantalla completa, para que una ventana nueva no pueda saltarse la regla.
 //
 // Se ejecuta:
 //   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron tests/modales.js
@@ -197,7 +200,7 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     nodos(abOn, n => !!(n.props && n.props.style)).length === 0);
 
   // ── B — LA CONFIRMACION ───────────────────────────────────────────────────
-  R.seccion('B — la confirmacion: clases, tono, fondo que cancela y casilla');
+  R.seccion('B — la confirmacion: clases, tono, cierre solo con sus botones y casilla');
   const conf = [];
   const cProps = extra => Object.assign({ title: 'Eliminar préstamo', message: 'No se puede deshacer.', okLabel: 'Eliminar',
     onConfirm: c => conf.push(['ok', c]), onCancel: () => conf.push(['no']) }, extra);
@@ -218,11 +221,8 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
   R.check('B1 Cancelar es el boton neutro', clsDe(boton(c0, 'Cancelar')).join(' ') === 'v4m-btn neutro');
   okDe(c0).props.onClick();
   boton(c0, 'Cancelar').props.onClick();
-  c0.props.onClick();
-  let parada = 0;
-  tarjeta.props.onClick({ stopPropagation: () => parada++ });
-  R.eq('B2 Aceptar manda la casilla marcada; Cancelar y el fondo cancelan; la tarjeta frena el clic', conf.concat([['parada', parada]]),
-    [['ok', true], ['no'], ['no'], ['parada', 1]]);
+  R.eq('B2 Aceptar manda la casilla marcada y Cancelar cancela', conf, [['ok', true], ['no']]);
+  R.check('B2 ni el fondo ni la tarjeta escuchan clics: solo se cierra con sus botones', !c0.props.onClick && !tarjeta.props.onClick);
   const app = leer('public/js/app.js'), dev = leer('public/js/vistas/DevView.js');
   const tonos = s => (s.match(/okLabel: ?'[^']+', ?tono: ?'[a-z]+'/g) || []).map(x => x.replace(/\s/g, ''));
   R.eq('B3 App y Desarrollador llaman a la confirmacion con su tono (lo irreversible en rojo)', tonos(app).concat(tonos(dev)),
@@ -793,6 +793,70 @@ const BOTON_DE_COLOR = /background: (var\(--(green2|green|yellow|blue|red|bg4)\)
     R.check('H3 un monto mayor que lo condonable: el aviso y confirmar apagado',
       unir(excede).indexOf('solo tienen') !== -1 && boton(excede, 'Confirmar liquidación').props.disabled === true);
   }
+
+  // ── I — COMO SE CIERRAN ───────────────────────────────────────────────────
+  R.seccion('I — ninguna ventana se cierra con un clic afuera ni con Escape');
+  // Lo que cerraria sin pasar por un boton: un clic, un toque o una tecla escuchados en el fondo o en la tarjeta.
+  const oye = n => Object.keys((n && n.props) || {}).filter(k => /^on(Click|DoubleClick|Mouse(Down|Up)|Pointer(Down|Up)|Touch|Key|Blur)/.test(k) && typeof n.props[k] === 'function');
+  const sueltos = Object.entries(arboles).filter(([, a]) => clsDe(a).indexOf('v4m-overlay') === -1 || oye(a).length || a.kids.length !== 1 || oye(a.kids[0]).length).map(([n]) => n);
+  R.check('I1 los 19 modales, en sus ' + Object.keys(arboles).length + ' escenas: ni el fondo ni la tarjeta escuchan', sueltos.length === 0, sueltos);
+  const sinSalida = Object.entries(arboles).filter(([, a]) => nodos(a, n => n.tag === 'button' && !n.props.disabled && (n.props['aria-label'] === 'Cerrar' || unir(n) === 'Cancelar') && typeof n.props.onClick === 'function').length === 0).map(([n]) => n);
+  R.check('I1 y todos se pueden cerrar con un boton (la × o Cancelar)', sinSalida.length === 0, sinSalida);
+
+  // La App entera: la busqueda global y el aviso al iniciar viven dentro de ella.
+  {
+    const { montarApp, fetchVigilado } = require('./lib/montar-app');
+    const datos = { '/api/loans': loans, '/api/payments': pays, '/api/config': { trm: '4100' } };
+    const { fetch: pedirApp, quieto } = fetchVigilado(async u => new Response(JSON.stringify(datos[String(u).split('?')[0]] || []), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const Y = cargarFrontend({ silenciarConsola: true, fetch: pedirApp }).sandbox;
+    Y.Date = Date;
+    Y.window.electronAPI = Object.assign({}, Y.window.electronAPI, { getStartupErrors: () => Promise.resolve([{ message: 'Aviso de prueba' }]) });
+    const app = montarApp(Y);
+    app.pintar(); await quieto();
+    const conCls = (n, c, r) => { r = r || []; if (n && typeof n === 'object') { if (((n.props || {}).className || '').split(' ').indexOf(c) !== -1) r.push(n); (n.children || []).forEach(x => conCls(x, c, r)); } return r; };
+    const capa = c => conCls(app.pintar(), c)[0] || null;
+    const aviso = capa('modal-overlay');
+    R.check('I2 el aviso al iniciar se abre, y ni el fondo ni la tarjeta escuchan', !!aviso && app.texto().indexOf('Aviso de prueba') !== -1 && oye(aviso).length === 0 && oye(capa('modal-panel')).length === 0, aviso && oye(aviso));
+    app.clic('Entendido');
+    R.check('I2 lo cierra «Entendido»', !capa('modal-overlay'));
+    conCls(app.pintar(), 'mh-btn')[0].props.onClick();
+    const busca = capa('gsearch-overlay');
+    R.check('I3 la busqueda global se abre, y ni el fondo ni la caja escuchan', !!busca && oye(busca).length === 0 && oye(capa('gsearch-box')).length === 0 && oye(capa('gsearch-input')).length === 0, busca && oye(busca));
+    capa('gsearch-input').props.onChange({ target: { value: 'a' } });
+    app.clic('Cerrar');
+    R.check('I3 la cierra su ×', !capa('gsearch-overlay'));
+    conCls(app.pintar(), 'mh-btn')[0].props.onClick();
+    R.check('I3 al volver a abrirla empieza vacia', capa('gsearch-input').props.value === '');
+    capa('gsearch-input').props.onChange({ target: { value: 'gabriela' } });
+    const res = capa('gsearch-item');
+    if (res) res.props.onClick();
+    R.check('I3 elegir un resultado la cierra', !!res && !capa('gsearch-overlay'));
+  }
+
+  // El barrido: toda capa a pantalla completa que declaren las hojas o el codigo, exista hoy o no.
+  const hojas = fs.readdirSync(path.join(REPO, 'public/css')).filter(f => /\.css$/.test(f)).map(f => leer('public/css/' + f).replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+  const capas = new Set();
+  (hojas.match(/[^{}]+\{[^{}]*\}/g) || []).forEach(regla => {
+    const [sel, cuerpo] = regla.split('{');
+    if (/position:\s*fixed/.test(cuerpo) && /inset:\s*0\s*[;}]/.test(cuerpo)) (sel.split(',').map(q => (q.trim().match(/\.([\w-]+)[^.]*$/) || [])[1]).filter(Boolean)).forEach(c => capas.add(c));
+  });
+  R.eq('I4 las capas a pantalla completa de las hojas (si aparece una nueva: que no se cierre sola, y agregarla aqui)', [...capas].sort(),
+    ['gsearch-overlay', 'modal-overlay', 'nv-fondo', 'superpuesto', 'v4a', 'v4m-overlay']);
+  const fuentes = ['public/js', 'public/js/modales', 'public/js/componentes', 'public/js/vistas'].reduce((r, d) =>
+    r.concat(fs.readdirSync(path.join(REPO, d)).filter(f => /\.js$/.test(f)).map(f => [d + '/' + f, leer(d + '/' + f).replace(/\/\/[^\n]*/g, '')])), []);
+  const OYENTE = /\bon(Click|DoubleClick|Mouse(Down|Up)|Pointer(Down|Up)|Touch\w+|Key\w+)\s*:/;
+  const conClic = [];
+  let vistas = 0;
+  fuentes.forEach(([f, s]) => {
+    // Las propiedades del elemento: desde su `className` (o su estilo) hasta que cierra la llave que las abrio.
+    const revisar = i => { let p = i; while (s[p] !== '{') p--; let k = p, nivel = 0; do { if (s[k] === '{') nivel++; if (s[k] === '}') nivel--; k++; } while (nivel > 0 && k < s.length);
+      vistas++; if (OYENTE.test(s.slice(p, k))) conClic.push(f + ': ' + s.slice(p, k).slice(0, 120)); };
+    [...capas].forEach(c => { const re = new RegExp("className:\\s*[^,}]*'[^']*(?<![\\w-])" + c + "(?![\\w-])", 'g'); let m; while ((m = re.exec(s))) revisar(m.index); });
+    const enLinea = /style:\s*\{\s*position:\s*'fixed',\s*inset:\s*0/g; let m; while ((m = enLinea.exec(s))) revisar(m.index);
+  });
+  R.check('I4 ninguna de esas capas escucha clics ni teclas (' + vistas + ' en el codigo)', vistas >= 8 && conClic.length === 0, conClic.concat([vistas]));
+  // El teclado: el unico que lo escucha es «Novedades», para el Tab y para FRENAR Escape (lo prueba `arranque` D5).
+  R.eq('I5 ninguna ventana escucha el teclado, salvo «Novedades»', fuentes.filter(([, s]) => /Escape|['"]key(down|up|press)['"]|onKey(Down|Up|Press)|keyCode/.test(s)).map(([f]) => f), ['public/js/componentes/arranque.js']);
 
   process.exit(R.finalizar());
 })().catch(e => { console.error(e); process.exit(1); });
